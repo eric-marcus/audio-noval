@@ -32,3 +32,5 @@ description: 通用首章技术测试：完整 TXT 接入后，限定一至两�
 交接只保留原文、索引、实际选声、剧本、渲染缓存/记录和音频。测试模式不允许正式 Bible 批准、批量生产、听审批准、版本晋升或交付。需转正式制作时执行 `set-workflow --mode production --project <配置>`，再走 [audiobook-production](../audiobook-production/SKILL.md)；旧测试稿及缓存可作参考素材，必须按正式 Bible 生成/复核新稿，不能直接把测试标记删除后宣称验收。
 
 汇报：范围、模型、实际请求/缓存、产物路径、技术验证、待试听问题；不要把测试扩大为全书制作。
+
+需要比较候选时使用 [试镜流程](../../docs/CASTING.md)。按测试范围运行章节分析、盲评和同场合选，把推荐的 test_casting 文件交给 set-workflow。保留试听未覆盖项。合成和 Astra 评分分别按授权预算执行。

@@ -18,6 +18,13 @@
 
 通用入口是 `tools/audiobook.py`。它不依赖某本书的角色名、Bible Markdown 章节或固定目录结构。当前支持 Fish Audio 合成，模型调用支持 DeepSeek API、CCode 和 Claude CLI。剧本和听审格式独立于服务商；其他 TTS 服务商需要新增渲染适配器。
 
+## 试镜、表演和自动质检
+
+- [选角与盲听试镜](docs/CASTING.md) 支持 `casting-catalog` 查询、分析驱动的试镜计划、缓存试演、盲评与同场角色合选。
+- [场景表演](docs/SCENE_DIRECTION.md) 记录情绪变化、潜台词和关键句，并在提示预算内复用前章演绎经验。
+- [三级机器质检](docs/MACHINE_QUALITY.md) 用 `machine-qc` 检查最终音频，支持本地 ASR 和有预算的 Astra 重点听审。
+- [多章制作](docs/AUTO_PRODUCE.md) 用 `auto-produce` 预演、绑定批次审批、断点续跑和定向重录，输出供人工听审的候选。默认新合成和 Astra 音频输入预算均为零。
+
 ## 安装
 
 需要 Python 3.10+（Linux/macOS；章节锁使用 `fcntl`）。渲染另外需要 `ffmpeg`、`ffprobe` 和 `FISH_API_KEY`。声音 QC 推荐 Python 3.11 或 3.12，并安装独立的 QC 依赖。
@@ -108,7 +115,7 @@ python tools/audiobook.py render --project books/my-book/project.json --chapter 
 python tools/audiobook.py qc --project books/my-book/project.json --chapter chapter-001 --run-dir 'artifacts/chapter-001/renders/<运行目录>' --takes
 ```
 
-`--timeout` 控制单次模型调用超时。初编生成器没有分块续跑缓存；已有稿返工用 `patch-plan` 绑定 SHA 和编辑白名单。渲染保留 run/take 素材缓存与独立位置选择；已有批准基线后，`--redo 'sc01#2'` 或 `--select 'sc01#2=1'` 同时需要 `--scope 'sc01#2'`。新候选完整听审后经 `revision-accept` 显式晋升才能交付；支持批准快照和祖先回滚，详见[多轮打磨](docs/REVISIONS.md)。
+`--timeout` 控制单次模型调用超时。初编可加 `--resume-chunks` 复用相同提示下已校验的分块；已有稿返工用 `patch-plan` 绑定 SHA 和编辑白名单。渲染保留 run/take 素材缓存与独立位置选择；已有批准基线后，`--redo 'sc01#2'` 或 `--select 'sc01#2=1'` 同时需要 `--scope 'sc01#2'`。新候选完整听审后经 `revision-accept` 显式晋升才能交付；支持批准快照和祖先回滚，详见[多轮打磨](docs/REVISIONS.md)。
 通用编剧现按原文行分块，`--chunk-chars` 为硬上限，保留原始空白和重复内容；单行超限会要求明确拆行或调整预算。上下文只取当前角色、相关规则和有时间位置的状态，不注入整章/全书摘要。默认完整提示最多 12,000 字符、补充资料最多 3,000 字符；配置、检查及回查见 [CONTEXT.md](docs/CONTEXT.md)。
 
 剧本审查使用 [review schema](schemas/review.schema.json)：记录当前 plan SHA、reviewer、决定及带位置的问题。问题类别固定为 `voice_drift/emotion/pronunciation/pacing/missing_text/speaker/other`。提交后存为独立回执，不自动改稿或花费额度。`approved` 不能含 `open` 问题。成品另用 [Listening Review](schemas/listening-review.schema.json)，通过 `quality-template/listen-review/quality/deliver` 绑定最终音频、run 和八维完整听审，重录或换 take 后须重新确认。

@@ -1,0 +1,459 @@
+"""Machine evidence for an exact chapter render and its final, decoded mix."""
+
+import fcntl
+import json
+import math
+import tempfile
+from pathlib import Path
+
+import astra_audio
+import audio_measurements
+import local_asr
+from fish_audiobook import plan_runs
+from pipeline_contract import file_sha256, local_path, read_json, sha256, write_json
+from production_quality import snapshot
+from revision_control import current, version
+
+
+VERSION = "1.0"
+ASTRA_RUBRIC_VERSION = "1.0"
+ASTRA_CONTEXT_SECONDS = 1.0
+TIMELINE_TOLERANCE_SECONDS = 0.15
+SILENT_RUN_FRACTION = 0.8
+SUSPECT_PAUSE_SECONDS = 0.75
+ASTRA_CATEGORIES = {"intelligibility", "pronunciation", "identity", "acting", "pacing", "continuity", "mix"}
+
+
+def _binding(project, chapter, run_dir):
+    if not Path(run_dir).is_absolute():
+        raise ValueError("machine quality requires an absolute render directory")
+    path = project.plan_path(chapter)
+    raw = path.read_bytes()
+    plan, plan_sha = json.loads(raw), sha256(raw)
+    project.validate_plan(plan, chapter)
+    directory, run, binding = snapshot(project, chapter, plan, plan_sha,
+                                       Path(run_dir).resolve().relative_to(project.root))
+    digest = run.get("render_manifest_sha256")
+    if not digest:
+        raise ValueError("machine quality requires a published render manifest v3")
+    manifest = read_json(directory / "manifest.json")
+    if manifest.get("manifest_version") != 3 or manifest.get("rework_status") != "complete":
+        raise ValueError("machine quality requires a complete render manifest v3")
+    audio = local_path(directory, manifest["audio_file"])
+    if (audio != (directory / Path(run["audio"]).name).resolve() or
+            binding["audio"]["sha256"] != manifest["audio_sha256"] or
+            file_sha256(directory / "plan.json") != plan_sha):
+        raise ValueError("render audio or copied plan differs from its published hash")
+    if (manifest["plan_sha256"] != plan_sha or manifest["final_duration"] != run["duration"] or
+            manifest["config"] != run["config"] or manifest["model"] != run["model"] or
+            plan.get("workflow") != run.get("workflow")):
+        raise ValueError("run metadata differs from its published manifest or plan")
+    keys = ("id", "speaker", "status", "segments", "take", "start", "duration", "output")
+    if len(run["runs"]) != len(manifest["scenes"]) or any(
+            not math.isfinite(row["start"]) or not math.isfinite(row["duration"]) or row["start"] < 0 or
+            any(row[key] != published[key] for key in keys)
+            for row, published in zip(run["runs"], manifest["scenes"])):
+        raise ValueError("run timing and take selection differ from the published manifest")
+    active = current(project, chapter)
+    if run.get("baseline_version") != active:
+        accepted = version(project, chapter, active) if active else None
+        if not accepted or accepted["run"]["sha256"] != binding["run_sha256"]:
+            raise ValueError("render was based on a stale accepted version")
+    binding.update(render_manifest_sha256=digest, source_sha256=plan["source"]["sha256"], accepted_version=active)
+    return plan, run, binding, directory, audio
+
+
+def current_binding(project, chapter, run_dir):
+    """Recompute a machine report's binding before consuming it."""
+    return _binding(project, chapter, run_dir)[2]
+
+
+def _issue(tier, severity, code, reason, row=None, start=None, end=None, *, retryable=False):
+    item = {"tier": tier, "severity": severity, "code": code, "reason": reason,
+            "run_id": row["id"] if row else None, "retryable": retryable}
+    if start is None and row:
+        start, end = row["start"], _end(row)
+    if start is not None:
+        item.update(start=round(start, 6), end=round(end, 6))
+    return item
+
+
+def _end(row):
+    return row["start"] + row["duration"]
+
+
+def _overlap(spans, start, end):
+    return [(max(start, a), min(end, b)) for a, b in spans if a < end and start < b]
+
+
+def _objective_timing(rows, found, issues):
+    clipping = _merged(found["clipping"])
+    silence = found["silence"]
+    duration = found["duration"]
+    coverage = []
+    for row in rows:
+        start, end = row["start"], min(_end(row), duration)
+        if end <= start:
+            continue
+        pauses = _overlap(silence, start, end)
+        clipped = _overlap(clipping, start, end)
+        silent_time = sum(b - a for a, b in pauses)
+        if silent_time >= row["duration"] * SILENT_RUN_FRACTION:
+            issues.append(_issue("objective", "fail", "mostly_silent_run", "Most of the run is silent.",
+                                 row, pauses[0][0], pauses[-1][1], retryable=True))
+        else:
+            for a, b in pauses:
+                if b - a >= SUSPECT_PAUSE_SECONDS:
+                    issues.append(_issue("objective", "review", "long_pause", "Long silence within spoken audio.",
+                                         row, a, b))
+        if clipped:
+            issues.append(_issue("objective", "fail", "clipping", "Samples reached digital full scale.",
+                                 row, clipped[0][0], clipped[-1][1]))
+        coverage.append({"run_id": row["id"], "start": round(start, 6), "end": round(end, 6),
+                         "silence_seconds": round(silent_time, 6), "clipped": bool(clipped)})
+    if clipping and not any(item["clipped"] for item in coverage):
+        issues.append(_issue("objective", "fail", "clipping", "Samples outside the run spans reached digital full scale.",
+                             start=clipping[0][0], end=clipping[-1][1]))
+    return coverage
+
+
+def _objective(audio, run, issues):
+    row_count = len(run["runs"])
+    tier = {"status": "fail", "covered_runs": 0, "total_runs": row_count, "coverage": []}
+    try:
+        found = audio_measurements.measure(audio)
+    except audio_measurements.AudioError as exc:
+        issues.append(_issue("objective", "fail", "unreadable_audio", str(exc)))
+        return tier
+    actual = found["duration"]
+    if abs(actual - run["duration"]) > TIMELINE_TOLERANCE_SECONDS or (
+            _end(run["runs"][-1]) - actual > TIMELINE_TOLERANCE_SECONDS):
+        issues.append(_issue("objective", "fail", "duration_mismatch",
+                             "Decoded audio duration differs from the published timeline."))
+    if found["sample_peak"] <= 10 ** (audio_measurements.SILENCE_DBFS / 20) and (
+            not found["silence"] or found["silence"][0][0] > 0.01):
+        found["silence"] = [(0.0, actual)]
+    assembly = run["config"].get("assembly", {})
+    true_peak, lufs = found["true_peak_dbtp"], found["integrated_lufs"]
+    if found["sample_peak"] > 0 and (lufs is None or true_peak is None):
+        issues.append(_issue("objective", "review", "missing_mix_measurement",
+                             "FFmpeg did not report loudness and true peak."))
+    if true_peak is not None and assembly.get("true_peak") is not None and true_peak > assembly["true_peak"] + 0.25:
+        issues.append(_issue("objective", "review", "true_peak_ceiling", "Measured true peak exceeds the mix ceiling."))
+    if lufs is not None and assembly.get("target_lufs") is not None and abs(lufs - assembly["target_lufs"]) > 4:
+        issues.append(_issue("objective", "review", "loudness_target", "Measured loudness differs from the mix target."))
+    coverage = _objective_timing(run["runs"], found, issues)
+    tier.update(status=_status(issues), coverage=coverage, covered_runs=len(coverage),
+                duration_seconds=round(actual, 6), integrated_lufs=lufs, true_peak_dbtp=true_peak,
+                sample_peak=found["sample_peak"], sample_rate=found["sample_rate"], channels=found["channels"],
+                ffmpeg_version=found["ffmpeg_version"],
+                clipped_samples=sum(count for _, _, count in found["clipping"]),
+                clipping_ranges=[[_round(a), _round(b)] for a, b in _merged(found["clipping"])],
+                silence_ranges=[[_round(a), _round(b)] for a, b in found["silence"]],
+                silence_threshold_dbfs=audio_measurements.SILENCE_DBFS,
+                clip_threshold_pcm=audio_measurements.CLIP_LEVEL)
+    return tier
+
+
+def _merged(windows):
+    spans = []
+    for start, end, _ in windows:
+        if spans and start <= spans[-1][1]:
+            spans[-1][1] = end
+        else:
+            spans.append([start, end])
+    return spans
+
+
+def _round(value):
+    return round(value, 6)
+
+
+def _status(issues):
+    if any(issue["severity"] == "fail" for issue in issues):
+        return "fail"
+    return "review" if issues else "pass"
+
+
+def _run_context(plan, run):
+    expected = plan_runs(plan, run["config"].get("compile", {"speaker_tag": True}))
+    scenes = {scene["id"]: scene for scene in plan["scenes"]}
+    result = []
+    for row, compiled in zip(run["runs"], expected):
+        scene = scenes[compiled["scene"]]
+        segments = [scene["segments"][idx - 1] for idx in row["segments"]]
+        result.append({**row, "scene": scene["id"], "script": segments,
+                       "source_range": scene.get("source_range")})
+    return result
+
+
+def _transcript(project, command, clip, adapter):
+    if not adapter:
+        return local_asr.transcribe(command, clip), False
+    fingerprint, assets = adapter
+    local_asr.verify_assets(assets)
+    material = {"clip_sha256": file_sha256(clip), **fingerprint}
+    digest = sha256(json.dumps(material, sort_keys=True).encode())
+    path = project.output / ".machine-quality" / "asr" / f"{digest}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if path.exists():
+            try:
+                saved = read_json(path)
+                if saved["input"] == material:
+                    local_asr.verify_assets(assets)
+                    return local_asr.validated_transcript(saved["transcript"]), True
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+        text = local_asr.transcribe(command, clip)
+        local_asr.verify_assets(assets)
+        write_json(path, {"input": material, "transcript": text})
+    return text, False
+
+
+def _asr(project, audio, rows, command, work, issues):
+    tier = {"status": "skipped", "covered_runs": 0, "total_runs": len(rows), "coverage": []}
+    if not command:
+        issues.append(_issue("asr", "review", "asr_not_configured", "No local ASR command was configured."))
+        return tier
+    tier["command_sha256"] = sha256(json.dumps(command, ensure_ascii=False).encode())
+    first_issue = len(issues)
+    try:
+        adapter = local_asr.identify_adapter(command)
+    except local_asr.ASRError as exc:
+        issues.append(_issue("asr", "review", "asr_unavailable", str(exc)))
+        tier["status"] = "review"
+        return tier
+    if adapter:
+        tier["adapter"] = adapter[0]
+    for row in rows:
+        try:
+            clip = work / "asr.wav"
+            audio_measurements.extract(audio, clip, row["start"], _end(row))
+            supplied, cached = _transcript(project, command, clip, adapter)
+            expected = " ".join(segment["text"] for segment in row["script"])
+            alignment = local_asr.align(expected, supplied["text"])
+        except (audio_measurements.AudioError, local_asr.ASRError) as exc:
+            if getattr(exc, "global_failure", False):
+                issues.append(_issue("asr", "review", "asr_unavailable", str(exc)))
+                break
+            issues.append(_issue("asr", "review", "asr_unavailable", str(exc), row))
+            continue
+        if alignment["changes"]:
+            reliable = supplied.get("confidence", 0) >= 0.9 and alignment["difference_ratio"] >= 0.25
+            code = "asr_fidelity" if reliable else "asr_mismatch"
+            kinds = ", ".join(sorted({change["kind"] for change in alignment["changes"]}))
+            issues.append(_issue("asr", "fail" if reliable else "review", code,
+                                 f"ASR alignment identified {kinds}.", row, retryable=reliable))
+        tier["coverage"].append({"run_id": row["id"], "start": row["start"], "end": _round(_end(row)),
+                                 "expected_text": expected, "transcript": supplied["text"],
+                                 "confidence": supplied.get("confidence"), "cached": cached, **alignment})
+    tier.update(status=_status(issues[first_issue:]), covered_runs=len(tier["coverage"]))
+    return tier
+
+
+def _focus_list(focus, rows, issues):
+    if focus is None:
+        focus = [{"run_id": item["run_id"], "reason": item["reason"]} for item in issues
+                 if item["run_id"] and item["code"] in {"long_pause", "asr_mismatch"}]
+    selected, known = {}, {row["id"] for row in rows}
+    if not isinstance(focus, (list, tuple)):
+        raise ValueError("Astra focus must be a list of run IDs and reasons")
+    for item in focus:
+        if (not isinstance(item, dict) or not isinstance(item.get("run_id"), str) or
+                item["run_id"] not in known or not isinstance(item.get("reason"), str) or
+                not 0 < len(item["reason"].strip()) <= 1000):
+            raise ValueError("Astra focus must refer to existing runs with nonempty reasons")
+        selected.setdefault(item["run_id"], item["reason"].strip())
+    return selected
+
+
+def _script_context(row, limit, tail):
+    segments = reversed(row["script"]) if tail else row["script"]
+    script = []
+    for segment in segments:
+        if limit <= 0:
+            break
+        text = segment["text"][-limit:] if tail else segment["text"][:limit]
+        cue = {"speaker": segment["speaker"], "text": text}
+        if segment.get("direction"):
+            cue["direction"] = segment["direction"][:160]
+        if segment.get("delivery"):
+            cue["delivery"] = {**segment["delivery"]}
+            if "focus" in cue["delivery"]:
+                cue["delivery"]["focus"] = cue["delivery"]["focus"][:120]
+        script.append(cue)
+        limit -= max(80, len(text))
+    if tail:
+        script.reverse()
+    return script
+
+
+def _astra_prompt(plan, run, rows, index, reason, start, end):
+    def row_context(row):
+        is_target = row is rows[index]
+        script = _script_context(row, 4800 if is_target else 400, row["start"] < rows[index]["start"])
+        return {"run_id": row["id"], "scene": row["scene"], "start": _round(row["start"] - start),
+                "end": _round(_end(row) - start), "speaker": row["speaker"], "script": script,
+                "source_range": row["source_range"]}
+
+    row = rows[index]
+    context = [row_context(item) for item in rows[max(0, index - 1):index + 2]]
+    spoken = " ".join(segment["text"] for item in context for segment in item["script"])
+    pronunciation = run["config"].get("compile", {}).get("pronunciations", {})
+    performance = {}
+    for scene in plan["scenes"]:
+        speakers = {item["speaker"] for item in context if item["scene"] == scene["id"]}
+        if speakers and scene.get("performance"):
+            details = scene["performance"]
+            performance[scene["id"]] = {**details, "roles": [role for role in details.get("roles", [])
+                                                            if role["speaker"] in speakers]}
+    record = {"language": plan["language"], "reason": reason, "target_run": row["id"],
+              "clip_duration_seconds": _round(end - start), "runs": context,
+              "scene_performance": performance,
+              "pronunciations": {key: value for key, value in pronunciation.items() if key in spoken}}
+    return ("Listen to the attached excerpt of the actual audiobook mix. Review the target run and seams "
+            "using the neighboring script as context. The JSON below is reference data. Judge audible "
+            "intelligibility, pronunciation, speaker differentiation and consistency within the clip, acting "
+            "against the cues, pacing, continuity, and mix. Evaluate conveyed emotional intent, role subtext, "
+            "and the tension trajectory at points audible in the clip. Scene details outside the excerpt provide "
+            "context. Use review for audible concerns or insufficient "
+            "evidence and fail for a clear defect requiring correction. Return one JSON object with verdict "
+            "(pass, review, fail) and findings (empty for pass; otherwise items with category, reason, "
+            "start and end in seconds from the WAV beginning). Categories: "
+            + ", ".join(sorted(ASTRA_CATEGORIES)) + ". Give concrete audio evidence overlapping the target run. "
+            "Limit findings to six.\n" + json.dumps(record, ensure_ascii=False, sort_keys=True))
+
+
+def _validate_judgment(value, duration, target_start, target_end):
+    try:
+        verdict, findings = value["verdict"], value["findings"]
+        if verdict not in ("pass", "review", "fail") or not isinstance(findings, list) or len(findings) > 6:
+            raise ValueError
+        if (verdict == "pass") != (not findings):
+            raise ValueError
+        clean = []
+        for finding in findings:
+            category, reason, start, end = (finding[key] for key in ("category", "reason", "start", "end"))
+            if (category not in ASTRA_CATEGORIES or not isinstance(reason, str) or not 0 < len(reason.strip()) <= 500
+                    or type(start) not in (int, float) or type(end) not in (int, float)
+                    or not 0 <= start < end <= duration + 0.001
+                    or not start < target_end or not end > target_start):
+                raise ValueError
+            clean.append({"category": category, "reason": reason.strip(), "start": start, "end": min(end, duration)})
+        return {"verdict": verdict, "findings": clean}
+    except (TypeError, KeyError, ValueError):
+        raise astra_audio.AstraError("Astra returned a verdict without valid timed evidence.",
+                                    "invalid_response") from None
+
+
+def _cached_judgment(project, clip, prompt, duration, target, before_send, stop):
+    material = {"clip_sha256": file_sha256(clip), "prompt_sha256": sha256(prompt.encode("utf-8")),
+                "model": astra_audio.MODEL, "transport": astra_audio.TRANSPORT_VERSION, "rubric": ASTRA_RUBRIC_VERSION}
+    digest = sha256(json.dumps(material, sort_keys=True).encode())
+    path = project.output / ".machine-quality" / "astra" / f"{digest}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if path.exists():
+            try:
+                saved = read_json(path)
+                if saved["input"] == material:
+                    return _validate_judgment(saved["judgment"], duration, *target), digest, True
+            except (OSError, ValueError, TypeError, KeyError, astra_audio.AstraError):
+                pass
+        if stop:
+            raise stop
+        judgment = astra_audio.evaluate(prompt, [clip], before_send=before_send)
+        judgment = _validate_judgment(judgment, duration, *target)
+        write_json(path, {"input": material, "judgment": judgment})
+    return judgment, digest, False
+
+
+def _astra(project, audio, plan, run, rows, selected, budget, actual, work, reserve_seconds, issues):
+    tier = {"status": "not_needed", "model": astra_audio.MODEL, "transport_version": astra_audio.TRANSPORT_VERSION,
+            "rubric_version": ASTRA_RUBRIC_VERSION, "budget_seconds": budget, "charged_seconds": 0.0,
+            "covered_runs": 0, "selected_runs": list(selected), "coverage": []}
+    if not selected:
+        return tier
+    if _status(issues) == "fail":
+        tier["status"] = "blocked"
+        return tier
+    by_id = {row["id"]: i for i, row in enumerate(rows)}
+    first_issue = len(issues)
+    paused = None
+    for run_id, reason in selected.items():
+        index = by_id[run_id]
+        row = rows[index]
+        start, end = max(0, row["start"] - ASTRA_CONTEXT_SECONDS), min(actual, _end(row) + ASTRA_CONTEXT_SECONDS)
+        clip = work / "astra.wav"
+
+        def charge():
+            if reserve_seconds:
+                reserve_seconds(seconds)
+            tier["charged_seconds"] += seconds
+
+        try:
+            if end - start > min(astra_audio.MAX_CLIP_SECONDS, (astra_audio.MAX_AUDIO_BYTES - 1024) / 32000):
+                raise astra_audio.AstraError("The selected run exceeds the Astra clip duration limit.", "audio_error")
+            seconds = audio_measurements.extract(audio, clip, start, end)
+            stop = paused
+            if not stop and tier["charged_seconds"] + seconds > budget:
+                # The cache may still cover the excerpt. No credential or request is needed in that case.
+                stop = astra_audio.AstraError("The Astra audio budget cannot cover the target and context.",
+                                             "budget_exhausted")
+            prompt = _astra_prompt(plan, run, rows, index, reason, start, end)
+            target = (row["start"] - start, min(end, _end(row)) - start)
+            judgment, digest, cached = _cached_judgment(project, clip, prompt, seconds, target, charge, stop)
+        except audio_measurements.AudioError as exc:
+            issues.append(_issue("astra", "review", "astra_audio_error", str(exc), row))
+            continue
+        except astra_audio.AstraError as exc:
+            issues.append(_issue("astra", "review", f"astra_{exc.kind}", str(exc), row))
+            if exc.kind in {"auth", "quota", "rate_limit", "unavailable", "invalid_response"}:
+                paused = exc
+            continue
+        tier["coverage"].append({"run_id": run_id, "start": _round(start), "end": _round(start + seconds),
+                                 "selection_reason": reason, "cache_key": digest, "cached": cached,
+                                 "verdict": judgment["verdict"]})
+        for finding in judgment["findings"]:
+            category = finding["category"]
+            verdict = judgment["verdict"]
+            item = _issue("astra", verdict, "astra_finding", finding["reason"], row,
+                          start + finding["start"], start + finding["end"],
+                          retryable=verdict == "fail" and category in {
+                              "intelligibility", "pronunciation", "identity", "acting", "pacing"})
+            item["category"] = category
+            issues.append(item)
+    tier.update(status=_status(issues[first_issue:]), covered_runs=len(tier["coverage"]),
+                charged_seconds=_round(tier["charged_seconds"]))
+    return tier
+
+
+def assess(project, chapter, run_dir, *, asr_command=None, astra_seconds=0, focus=None, reserve_seconds=None):
+    """Assess an exact render. Only uncovered Astra uploads incur the seconds budget."""
+    try:
+        valid_budget = type(astra_seconds) in (int, float) and math.isfinite(astra_seconds) and astra_seconds >= 0
+    except OverflowError:
+        valid_budget = False
+    if not valid_budget:
+        raise ValueError("Astra audio budget must be a finite nonnegative number of seconds")
+    local_asr.validate_command(asr_command)
+    plan, run, binding, directory, audio = _binding(project, chapter, run_dir)
+    rows = _run_context(plan, run)
+    if focus is not None:
+        _focus_list(focus, rows, [])
+    issues = []
+    objective = _objective(audio, run, issues)
+    with tempfile.TemporaryDirectory(prefix="audio-noval-qc-") as folder:
+        asr = {"status": "blocked", "covered_runs": 0, "total_runs": len(rows), "coverage": []}
+        if not any(item["code"] in {"unreadable_audio", "duration_mismatch"} for item in issues):
+            asr = _asr(project, audio, rows, asr_command, Path(folder), issues)
+        selected = _focus_list(focus, rows, issues)
+        astra = _astra(project, audio, plan, run, rows, selected, astra_seconds,
+                       objective.get("duration_seconds", 0), Path(folder), reserve_seconds, issues)
+    if current_binding(project, chapter, directory) != binding:
+        raise ValueError("plan, render, audio or current version changed during machine quality assessment")
+    return {"schema_version": VERSION, **binding, "status": _status(issues), "issues": issues,
+            "tiers": {"objective": objective, "asr": asr, "astra": astra}}

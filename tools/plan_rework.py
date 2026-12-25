@@ -24,6 +24,7 @@ def target(plan, identity):
 
 def apply(project, chapter, base, base_sha, patch, allowed=None):
     from audiobook import check
+    from scene_direction import prune_roles
     validate_schema(patch, "plan-patch")
     if patch["base_plan_sha256"] != base_sha:
         raise ValueError("patch base SHA differs from current plan")
@@ -32,7 +33,7 @@ def apply(project, chapter, base, base_sha, patch, allowed=None):
         raise ValueError("patch editing whitelist differs from dispatched targets")
     for identity in whitelist:
         target(base, identity)
-    result, seen = copy.deepcopy(base), set()
+    result, seen, speaker_edits = copy.deepcopy(base), set(), {}
     for operation in patch["edits"]:
         identity = operation["at"]
         if identity not in whitelist or identity in seen:
@@ -51,10 +52,13 @@ def apply(project, chapter, base, base_sha, patch, allowed=None):
         if changed == original:
             raise ValueError("patch edit changes nothing; retain the base instead")
         scene["segments"][index] = changed
+        if changed["speaker"] != original["speaker"]:
+            speaker_edits[scene["id"]] = scene
     # No scene insertion/reindexing or implicit content rewrite is supported.
-    # The only permitted writes above are exact segment fields.
     if not seen:
         raise ValueError("rework did not produce any concrete edits")
+    for scene in speaker_edits.values():
+        prune_roles(scene)
     used = {seg["speaker"] for scene in result["scenes"] for seg in scene["segments"]}
     result["voices"] = {name: copy.deepcopy(base["voices"][name]) if name in base["voices"] else
                         {k: v for k, v in project.voices[name].items() if k in ("id", "title")} for name in sorted(used)}

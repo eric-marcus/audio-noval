@@ -9,13 +9,17 @@ MODEL = 's3-pro-free'
 TAGS = ('whisper', 'emphasis', 'soft', 'fast', 'slow', 'stress', 'forceful')
 ACTIONS = {'remind':'quiet, restrained reminder', 'question':'quietly questioning',
            'warn':'firm warning', 'comfort':'soft, reassuring', 'hesitate':'hesitant',
-           'narrate':'calm, measured narration', 'urgent':'urgent, quick delivery'}
+           'narrate':'calm, measured narration', 'urgent':'urgent, quick delivery',
+           'admit':'low, reluctant admission', 'deflect':'light, carefully evasive',
+           'plead':'quiet, imploring plea', 'recover':'release a breath, regain composure',
+           'resolve':'steady, quiet resolve', 'reveal':'measured disclosure, weighted final words'}
 PROMPT = (
     'Use optional delivery instead of direction. Omit for ordinary narration. '
     'delivery is an object. Optional action: ' + '|'.join(ACTIONS) +
     '. Optional intensity: slight or strong only with action. Optional focus: exact unique '
     'substring of spoken text plus effect: ' + '|'.join(TAGS) +
-    '. No tags or phonemes in text. One action at a meaningful change only. '
+    '. Put a cue on a pivot or a meaningful shift only. Keep the intervening lines natural. '
+    'No tags or phonemes in text. '
     'Examples: plain narration omit delivery; reminder {"action":"remind"}; '
     'for 灯先别关 use {"focus":"别","effect":"emphasis"}. Keep segments within one thought and under 1200 UTF-8 bytes.\n')
 
@@ -60,7 +64,7 @@ def segment(seg, table):
             (cue and d) or not isinstance(cue, str) or re.search(r'[<>\[\]()\r\n]',cue)):
         raise ValueError('invalid delivery or direction')
     if 'action' in d:
-        if d['action'] not in ACTIONS:
+        if not isinstance(d['action'], str) or d['action'] not in ACTIONS:
             raise ValueError('unsupported delivery action')
         cue = ACTIONS[d['action']]
         if 'intensity' in d:
@@ -72,7 +76,8 @@ def segment(seg, table):
     focus, effect = d.get('focus'), d.get('effect')
     start=end=-1
     if 'focus' in d or 'effect' in d:
-        if not focus or not focus.strip() or effect not in TAGS or text.find(focus)<0 or text.find(focus)!=text.rfind(focus):
+        if (not isinstance(focus, str) or not focus.strip() or effect not in TAGS or
+                text.find(focus) < 0 or text.find(focus) != text.rfind(focus)):
             raise ValueError('focus requires one unique exact span and a supported effect')
         start=text.index(focus)
         end=start+len(focus)
