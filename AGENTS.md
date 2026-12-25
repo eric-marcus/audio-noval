@@ -1,5 +1,7 @@
 # Audio Novel Pipeline
 
+首次接手任务请先读 [Agent 操作指南](AGENT_GUIDE.md)。
+
 ## 通用项目
 
 新书与工作流集成以 `README.md`、`tools/audiobook.py` 和 `schemas/*.schema.json` 为准。`project.json` 提供书籍、语言、角色、规则和章节索引；通用入口不读取旧版 Bible 的 Markdown 小节，也不使用写死的角色别名。
