@@ -1,0 +1,452 @@
+"""Small disposable production workers, with a separate director review gate."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+
+from context_builder import ContextBuilder, compact, source_chunks
+from pilot_production import chapter_range, checked_ref, validate_style
+from pipeline_contract import (
+    atomic_write,
+    file_sha256,
+    local_path,
+    read_json,
+    validate_schema,
+    write_json,
+)
+from preproduction import file_ref, load_chapter, relative
+
+
+@contextmanager
+def exclusive(path):
+    import fcntl
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as stream:
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("batch/worker is already active")
+        yield
+
+
+def director_packet(project, members, budget):
+    """More narrative context for the director, never sent to production models."""
+    packet = {"role": "director_only", "instruction": "Review story/character continuity and style. Do not produce chapters. Future arcs here must not be forwarded to workers.",
+              "materials": [], "references": [], "omitted": 0}
+    # Material paths remain available for explicit bounded follow-up. The
+    # packet itself, including metadata, has a hard serialized character cap.
+    candidates = []
+    seen_volumes = set()
+    for chapter in members:
+        volume = chapter.get("volume_id")
+        if volume and volume not in seen_volumes:
+            seen_volumes.add(volume)
+            path = project.output / "preproduction" / "volumes" / f"{volume}.json"
+            if path.exists():
+                doc = read_json(path)
+                candidates.append({"kind": "volume_arc", "volume_id": volume, "summary": doc["summary"]})
+        doc, _ref = load_chapter(project, chapter)
+        candidates.append({"kind": "chapter", "chapter_id": chapter["id"], "summary": doc["summary"],
+                           "beats": [{k: b[k] for k in ("id", "emotion", "tension", "event")} for b in doc["beats"]]})
+        for char in doc["characters"]:
+            candidates.append({"kind": "character_arc", "chapter_id": chapter["id"],
+                               **{k: char[k] for k in ("name", "state_before", "state_after", "relationships", "knowledge")}})
+        for thread in doc["threads"]:
+            candidates.append({"kind": "thread", "chapter_id": chapter["id"],
+                               **{k: thread[k] for k in ("name", "status", "note")}})
+        if len(packet["references"]) < 6:
+            packet["references"].append(_ref)
+    from preproduction import analysis_path, ranges
+    ids = {c["id"] for c in members}
+    for identity, chapters in ranges(project).items():
+        if ids.intersection(c["id"] for c in chapters):
+            path = analysis_path(project, "range", identity)
+            doc = read_json(path)
+            candidates.append({"kind": "range_arc", "range_id": identity, "summary": doc["summary"]})
+    # Cover summaries first instead of allowing one chapter's character list
+    # to displace the narrative outline of every later chapter.
+    candidates.sort(key=lambda c: c["kind"] not in ("volume_arc", "range_arc", "chapter"))
+    for item in candidates:
+        packet["materials"].append(item)
+        if len(compact(packet)) > budget:
+            packet["materials"].pop()
+            packet["omitted"] += 1
+    if len(compact(packet)) > budget:
+        raise ValueError("director metadata exceeds supervisor character budget")
+    return packet
+
+
+def create(project, args, result):
+    if not 1 <= args.chapters_per_worker <= 3 or not 1 <= args.parallel <= 4:
+        raise ValueError("workers allow 1..3 chapters per lifetime and parallelism 1..4")
+    if not 2000 <= args.worker_input_chars <= 48000 or not 2000 <= args.supervisor_chars <= 16000:
+        raise ValueError("worker input budget must be 2000..48000 and director budget 2000..16000 chars")
+    if args.chunk_chars <= 0:
+        raise ValueError("chunk chars must be positive")
+    approval_path = local_path(project.root, args.style_approval)
+    approval = read_json(approval_path)
+    selection = validate_style(project, approval)
+    members = chapter_range(project, args.from_chapter, args.to_chapter)
+    if not {c["id"] for c in members}.issubset(selection["chapter_ids"]):
+        raise ValueError("batch range lies outside the auditioned style scope")
+    batch_id = uuid.uuid4().hex
+    folder = project.output / "batches" / batch_id
+    builder = ContextBuilder(project, directives=[approval["style"]["direction"]])
+    chapters = []
+    for chapter in members:
+        chunks = source_chunks(project.source(chapter)[1], args.chunk_chars)
+        prompts = []
+        for i, chunk in enumerate(chunks, 1):
+            prompt, context = builder.prepare(chapter, chunk["start_line"], chunk["end_line"], i, len(chunks))
+            validate_schema(context, "context")
+            path = folder / "contexts" / chapter["id"] / f"chunk-{i:03d}.json"
+            write_json(path, context)
+            prompts.append({"context": file_ref(project, path), "chars": len(prompt), "sha256": context["prompt_sha256"]})
+        size = sum(p["chars"] for p in prompts)
+        if size > args.worker_input_chars:
+            raise ValueError(f"chapter {chapter['id']} exceeds worker lifetime input budget; explicitly adjust the limit")
+        chapters.append({"chapter_id": chapter["id"], "volume_id": chapter.get("volume_id"),
+                         "input_chars": size, "prompts": prompts})
+    jobs, current = [], []
+    for chapter in chapters:
+        if current and (len(current) >= args.chapters_per_worker or
+                        sum(c["input_chars"] for c in current) + chapter["input_chars"] > args.worker_input_chars or
+                        chapter["volume_id"] != current[-1]["volume_id"]):
+            jobs.append(current)
+            current = []
+        current.append(chapter)
+    if current:
+        jobs.append(current)
+    spec = {"schema_version": "1.0", "id": batch_id, "project_id": project.id,
+            "style_approval": file_ref(project, approval_path),
+            "limits": {"chapters_per_worker": args.chapters_per_worker, "parallel": args.parallel,
+                       "worker_input_chars": args.worker_input_chars, "chunk_chars": args.chunk_chars}, "jobs": []}
+    for i, members in enumerate(jobs, 1):
+        job_id = f"worker-{i:03d}"
+        ticket = {"batch_id": batch_id, "job_id": job_id, "chapters": members,
+                  "directives": [approval["style"]["direction"]]}
+        path = folder / "tickets" / f"{job_id}.json"
+        write_json(path, ticket)
+        spec["jobs"].append({"id": job_id, "ticket": file_ref(project, path)})
+    packet = director_packet(project, chapter_range(project, args.from_chapter, args.to_chapter), args.supervisor_chars)
+    atomic_write(folder / "director.json", compact(packet).encode())
+    spec["director"] = file_ref(project, folder / "director.json")
+    validate_schema(spec, "batch")
+    write_json(folder / "batch.json", spec)
+    state = {"spec_sha256": file_sha256(folder / "batch.json"),
+             "jobs": {job["id"]: {"status": "pending", "attempts": [], "outputs": [], "reviews": []} for job in spec["jobs"]}}
+    write_json(folder / "state.json", state)
+    result["artifacts"].update(batch=relative(project, folder / "batch.json"), director=relative(project, folder / "director.json"))
+    result["metrics"].update(jobs=len(jobs), chapters=len(chapters), director_chars=len(compact(packet)),
+                              max_worker_chapters=max(len(job) for job in jobs),
+                              max_worker_input_chars=max(sum(c["input_chars"] for c in job) for job in jobs))
+
+
+def load(project, value):
+    path = local_path(project.root, value)
+    if not path.parent.is_relative_to(project.output / "batches") or path.name != "batch.json":
+        raise ValueError("batch must be a generated batch.json inside output/batches")
+    spec, state = read_json(path), read_json(path.with_name("state.json"))
+    validate_schema(spec, "batch")
+    if spec["project_id"] != project.id or state["spec_sha256"] != file_sha256(path):
+        raise ValueError("batch identity/specification changed")
+    validate_style(project, read_json(checked_ref(project, spec["style_approval"])))
+    checked_ref(project, spec["director"])
+    for entry in state["jobs"].values():
+        for review_ref in entry["reviews"]:
+            checked_ref(project, review_ref)
+        if entry["status"] in ("approved", "awaiting_supervisor"):
+            for output in entry["outputs"]:
+                checked_ref(project, output["plan"])
+    return path, spec, state
+
+
+def authorize(project, args, chapter):
+    ticket_path = local_path(project.root, args.worker_ticket)
+    _batch_path, spec, state = load(project, relative(project, ticket_path.parent.parent / "batch.json"))
+    ticket = read_json(ticket_path)
+    job = next((j for j in spec["jobs"] if j["id"] == ticket["job_id"]), None)
+    if job is None or checked_ref(project, job["ticket"]) != ticket_path or ticket["batch_id"] != spec["id"]:
+        raise ValueError("worker ticket differs from batch")
+    entry = state["jobs"][job["id"]]
+    if entry["status"] != "running" or not entry["attempts"] or entry["attempts"][-1]["id"] != args.worker_attempt:
+        raise ValueError("worker lifetime has ended or lease is not active; start a fresh worker")
+    dispatched = read_json(checked_ref(project, entry["attempts"][-1]["dispatch"]))
+    if dispatched["job_id"] != job["id"] or dispatched["batch_id"] != spec["id"]:
+        raise ValueError("worker dispatch identity differs from batch")
+    members = dispatched["chapters"]
+    if len(members) > spec["limits"]["chapters_per_worker"] or sum(c["input_chars"] for c in members) > spec["limits"]["worker_input_chars"]:
+        raise ValueError("worker lifetime budget exceeded")
+    member = next((c for c in members if c["chapter_id"] == chapter["id"]), None)
+    if member is None or args.chunk_chars != spec["limits"]["chunk_chars"]:
+        raise ValueError("chapter/chunk size is outside this worker ticket")
+    return {"directives": dispatched["directives"], "corrections": dispatched["corrections"], "prompts": member["prompts"],
+            "mode": member.get("mode", "generate"), "base_plan": member.get("base_plan"), "windows": member.get("windows", []),
+            "provenance": {"batch_id": spec["id"], "job_id": job["id"], "attempt_id": args.worker_attempt,
+                           "style_approval": spec["style_approval"]}}
+
+
+def verify_prompts(project, authorized, prepared):
+    if [p[1]["prompt_sha256"] for p in prepared] != [p["sha256"] for p in authorized["prompts"]]:
+        raise ValueError("worker prompt changed after director dispatch; create a new batch")
+    for prompt in authorized["prompts"]:
+        checked_ref(project, prompt["context"])
+
+
+def prepare_dispatch(project, folder, spec, job, entry, attempt):
+    """Budget corrections before starting any model or worker process."""
+    ticket = read_json(checked_ref(project, job["ticket"]))
+    corrections = []
+    if entry["reviews"]:
+        review = read_json(checked_ref(project, entry["reviews"][-1]))
+        if review["decision"] == "needs_changes":
+            corrections = review.get("corrections", [])
+    baseline = ContextBuilder(project, directives=ticket["directives"])
+    revised = ContextBuilder(project, directives=ticket["directives"], window_directives=corrections)
+    members = []
+    for member in ticket["chapters"]:
+        chapter = project.chapter(member["chapter_id"])
+        prompts = []
+        if entry.get("rework") or entry["status"] == "needs_changes":
+            from plan_rework import prompt_for, windows
+            bases = entry["rework_bases"] if entry.get("rework") else entry["outputs"]
+            ref = next(r["plan"] for r in bases if r["chapter_id"] == chapter["id"])
+            base = read_json(checked_ref(project, ref))
+            local_corrections = [c for c in corrections if c["chapter_id"] == chapter["id"]]
+            selected = windows(project, chapter, base, local_corrections, member["prompts"])
+            for index, window in enumerate(selected, 1):
+                prompt, packet = prompt_for(project, chapter, base, ref["sha256"], window, ticket["directives"])
+                path = folder / "attempts" / attempt / chapter["id"] / f"patch-{index:03d}.json"
+                write_json(path, packet)
+                prompts.append({"context": file_ref(project, path), "chars": len(prompt), "sha256": packet["prompt_sha256"]})
+            members.append({**member, "mode": "rework" if selected else "reuse", "base_plan": ref,
+                            "windows": selected, "prompts": prompts, "input_chars": sum(p["chars"] for p in prompts)})
+            continue
+        for index, original in enumerate(member["prompts"], 1):
+            context = read_json(checked_ref(project, original["context"]))
+            lo, hi = context["source"]["start_line"], context["source"]["end_line"]
+            if baseline.prepare(chapter, lo, hi, index, len(member["prompts"]))[1]["prompt_sha256"] != original["sha256"]:
+                raise ValueError("worker prompt changed after director dispatch; create a new batch")
+            prompt, packet = revised.prepare(chapter, lo, hi, index, len(member["prompts"]))
+            path = folder / "attempts" / attempt / chapter["id"] / f"chunk-{index:03d}.json"
+            write_json(path, packet)
+            prompts.append({"context": file_ref(project, path), "chars": len(prompt), "sha256": packet["prompt_sha256"]})
+        members.append({**member, "prompts": prompts, "input_chars": sum(p["chars"] for p in prompts)})
+    if sum(c["input_chars"] for c in members) > spec["limits"]["worker_input_chars"]:
+        raise ValueError("director corrections exceed worker lifetime input budget")
+    dispatch = {**ticket, "chapters": members, "corrections": corrections}
+    path = folder / "attempts" / attempt / "dispatch.json"
+    write_json(path, dispatch)
+    return file_ref(project, path)
+
+
+def worker_main(project, args):
+    """One OS process per ticket/attempt; each model request is also stateless."""
+    path, spec, _state = load(project, args.batch)
+    job = next(j for j in spec["jobs"] if j["id"] == args.job)
+    ticket_path = checked_ref(project, job["ticket"])
+    ticket = read_json(checked_ref(project, _state["jobs"][args.job]["attempts"][-1]["dispatch"]))
+    outputs, errors = [], []
+    with exclusive(path.parent / "locks" / f"{args.job}.lock"):
+        for member in ticket["chapters"]:
+            chapter = project.chapter(member["chapter_id"])
+            authorize(project, SimpleNamespace(worker_ticket=relative(project, ticket_path),
+                      worker_attempt=args.attempt, chunk_chars=spec["limits"]["chunk_chars"]), chapter)
+            plan_path = project.plan_path(chapter)
+            # A fresh process may recover an already finished chapter from a
+            # crashed attempt, but cannot adopt unrelated existing production.
+            if member.get("mode") == "reuse":
+                if file_sha256(plan_path) != member["base_plan"]["sha256"]:
+                    raise ValueError("unaffected chapter changed after review")
+                outputs.append({"chapter_id": chapter["id"], "plan": file_ref(project, plan_path)})
+                continue
+            if plan_path.exists() and (not args.redo or (read_json(plan_path).get("rework_parent_sha256") == member.get("base_plan", {}).get("sha256")
+                                                        and read_json(plan_path).get("production", {}).get("batch_id") == spec["id"])):
+                from audiobook import check
+                plan = read_json(plan_path)
+                provenance = plan.get("production", {})
+                if provenance.get("batch_id") != spec["id"] or provenance.get("job_id") != args.job:
+                    errors.append(f"existing plan outside this batch: {chapter['id']}")
+                    break
+                check(project, chapter, plan)
+                outputs.append({"chapter_id": chapter["id"], "plan": file_ref(project, plan_path)})
+                continue
+            command = [sys.executable, str(PathHere / "audiobook.py"), "generate", "--project", str(project.path),
+                       "--chapter", chapter["id"], "--worker-ticket", relative(project, ticket_path),
+                       "--worker-attempt", args.attempt, "--chunk-chars", str(spec["limits"]["chunk_chars"]),
+                       "--engine", args.engine, "--timeout", str(args.timeout)]
+            if args.model:
+                command += ["--model", args.model]
+            if args.redo:
+                command += ["--force"]
+            proc = subprocess.run(command, text=True, capture_output=True, check=False,
+                                  timeout=max(60, len(member["prompts"]) * args.timeout * 3 + 60))
+            if proc.stderr:
+                print(proc.stderr[-3000:], file=sys.stderr)
+            try:
+                receipt = json.loads(proc.stdout)
+            except ValueError:
+                errors.append(f"invalid worker result for {chapter['id']}")
+                break
+            if proc.returncode:
+                errors.extend(receipt["errors"])
+                break
+            outputs.append({"chapter_id": chapter["id"], "plan": file_ref(project, plan_path)})
+    return {"job_id": args.job, "attempt_id": args.attempt, "retired": True, "outputs": outputs, "errors": errors}
+
+
+def run(project, args, result):
+    path, spec, state = load(project, args.batch)
+    with exclusive(path.parent / "dispatch.lock"):
+        # An interrupted coordinator can be retried only once its old worker
+        # no longer holds the job lock. Reuse of its attempt/session is forbidden.
+        blocked = [k for k, j in state["jobs"].items() if j["status"] in ("running", "failed", "needs_changes", "awaiting_supervisor")]
+        if blocked and not args.retry:
+            raise ValueError("director review or explicit --retry required before the next wave: " + ", ".join(blocked))
+        ready = [j for j in spec["jobs"] if state["jobs"][j["id"]]["status"] in
+                 (("failed", "needs_changes", "running") if args.retry else ("pending",))]
+        ready = ready[:spec["limits"]["parallel"]]
+        if not ready:
+            result["metrics"].update(started=0, complete=all(j["status"] == "approved" for j in state["jobs"].values()))
+            return
+        if args.dry_run:
+            for job in ready:
+                prepare_dispatch(project, path.parent, spec, job, state["jobs"][job["id"]], "preview-" + uuid.uuid4().hex)
+            result["status"] = "dry_run"
+            result["metrics"].update(started=0, next_jobs=[j["id"] for j in ready], process_policy="fresh process, no session reuse")
+            result["artifacts"]["director"] = spec["director"]["path"]
+            return
+        if args.timeout <= 0:
+            raise ValueError("timeout must be positive")
+        children = []
+        try:
+            for job in ready:
+                entry = state["jobs"][job["id"]]
+                with exclusive(path.parent / "locks" / f"{job['id']}.lock"):
+                    redo = entry.get("rework", False) or entry["status"] == "needs_changes"
+                    entry["rework"] = redo
+                    if entry["status"] == "needs_changes":
+                        entry["rework_bases"] = []
+                        for output in entry["outputs"]:
+                            previous = checked_ref(project, output["plan"])
+                            snapshot_path = path.parent / "rework-bases" / uuid.uuid4().hex / previous.name
+                            atomic_write(snapshot_path, previous.read_bytes())
+                            entry["rework_bases"].append({"chapter_id": output["chapter_id"], "plan": file_ref(project, snapshot_path)})
+                    attempt = uuid.uuid4().hex
+                    dispatch = prepare_dispatch(project, path.parent, spec, job, entry, attempt)
+                    entry.update(status="running")
+                    entry["attempts"].append({"id": attempt, "retired": False, "dispatch": dispatch})
+                    write_json(path.with_name("state.json"), state)
+                    command = [sys.executable, str(PathHere / "batch_worker.py"), "--project", str(project.path),
+                               "--batch", args.batch, "--job", job["id"], "--attempt", attempt,
+                               "--engine", args.engine, "--timeout", str(args.timeout)]
+                    if args.model:
+                        command += ["--model", args.model]
+                    if redo:
+                        command += ["--redo"]
+                    # The per-job lock is released before the worker starts its
+                    # own work; the attempt lease is already persisted.
+                proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                        start_new_session=True)
+                children.append((job, proc, attempt))
+            for job, proc, attempt in children:
+                stdout, stderr = proc.communicate()
+                entry = state["jobs"][job["id"]]
+                try:
+                    report = json.loads(stdout)
+                    if report["attempt_id"] != attempt or report["job_id"] != job["id"] or not report["retired"]:
+                        raise ValueError("worker returned wrong lifetime identity")
+                except (ValueError, KeyError):
+                    report = {"outputs": [], "errors": ["worker exited without valid retirement report"]}
+                if proc.returncode and not report["errors"]:
+                    report["errors"].append("worker process failed")
+                expected = read_json(checked_ref(project, job["ticket"]))["chapters"]
+                if (not report["errors"] and
+                        [o["chapter_id"] for o in report["outputs"]] != [c["chapter_id"] for c in expected]):
+                    report["errors"].append("worker did not return every assigned chapter in order")
+                for output in report["outputs"]:
+                    chapter = project.chapter(output["chapter_id"])
+                    if file_ref(project, project.plan_path(chapter)) != output["plan"]:
+                        report["errors"].append("worker output hash/path differs from current plan")
+                entry["outputs"] = report["outputs"]
+                entry["status"] = "failed" if report["errors"] else "awaiting_supervisor"
+                if not report["errors"]:
+                    entry["rework"] = False
+                entry["attempts"][-1].update(retired=True, exit_code=proc.returncode, errors=report["errors"])
+                write_json(path.parent / "reports" / f"{attempt}.json", report)
+                if stderr:
+                    (path.parent / "reports" / f"{attempt}.log").write_text(stderr, encoding="utf-8")
+                write_json(path.with_name("state.json"), state)
+        finally:
+            for _job, proc, _attempt in children:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                        proc.wait()
+        result["artifacts"].update(state=relative(project, path.with_name("state.json")), director=spec["director"]["path"])
+        result["metrics"].update(started=len(children), awaiting_supervisor=[k for k, j in state["jobs"].items() if j["status"] == "awaiting_supervisor"])
+        failed = [k for k, j in state["jobs"].items() if j["status"] == "failed"]
+        if failed:
+            result["status"] = "partial"
+            result["errors"].append("worker failures: " + ", ".join(failed))
+
+
+def review(project, args, result):
+    from audiobook import check
+    path, spec, state = load(project, args.batch)
+    incoming = read_json(local_path(project.root, args.input))
+    validate_schema(incoming, "batch-review")
+    entry = state["jobs"].get(incoming["job_id"])
+    if entry is None or entry["status"] != "awaiting_supervisor":
+        raise ValueError("job is not awaiting director review")
+    if not incoming["reviewer"].strip() or not incoming["note"].strip():
+        raise ValueError("director review needs a named reviewer and continuity/style note")
+    if len(incoming["chapters"]) != len(entry["outputs"]) or {c["chapter_id"] for c in incoming["chapters"]} != {c["chapter_id"] for c in entry["outputs"]}:
+        raise ValueError("director review must cover every chapter in this worker output")
+    for item in entry["outputs"]:
+        chapter = project.chapter(item["chapter_id"])
+        current = project.plan_path(chapter)
+        if file_ref(project, current) != item["plan"]:
+            raise ValueError("director must review the exact worker output version")
+        check(project, chapter, read_json(current))
+        comment = next(c for c in incoming["chapters"] if c["chapter_id"] == chapter["id"])
+        if comment["plan_sha256"] != item["plan"]["sha256"] or not comment["note"].strip():
+            raise ValueError("director chapter note/hash does not match worker output")
+    assigned = {item["chapter_id"] for item in entry["outputs"]}
+    if incoming["decision"] == "needs_changes" and not incoming.get("corrections"):
+        raise ValueError("rework requires explicit bounded corrections, not a request to regenerate chapters")
+    for correction in incoming.get("corrections", []):
+        if correction["chapter_id"] not in assigned or not correction["text"].strip():
+            raise ValueError("director correction is outside this worker's chapters")
+        lines = project.source(project.chapter(correction["chapter_id"]))[1].splitlines()
+        if not 1 <= correction["start_line"] <= correction["end_line"] <= len(lines):
+            raise ValueError("director correction source range is invalid")
+    destination = path.parent / "director-reviews" / f"{uuid.uuid4().hex}.json"
+    write_json(destination, incoming)
+    if incoming["decision"] == "needs_changes":
+        job = next(j for j in spec["jobs"] if j["id"] == incoming["job_id"])
+        # Reject ambiguous targets or oversized patches while the job can still
+        # receive corrected director feedback, before changing its state.
+        preview = {**entry, "status": "needs_changes", "rework": False,
+                   "reviews": [*entry["reviews"], file_ref(project, destination)]}
+        prepare_dispatch(project, path.parent, spec, job, preview, "review-preview-" + uuid.uuid4().hex)
+    entry["reviews"].append(file_ref(project, destination))
+    entry["status"] = "approved" if incoming["decision"] == "approved" else "needs_changes"
+    write_json(path.with_name("state.json"), state)
+    result["artifacts"]["director_review"] = relative(project, destination)
+    result["metrics"].update(job_id=incoming["job_id"], decision=incoming["decision"])
+
+
+def operate(project, args, result):
+    {"batch-create": create, "batch-run": run, "batch-review": review}[args.command](project, args, result)
+
+
+PathHere = Path(__file__).resolve().parent

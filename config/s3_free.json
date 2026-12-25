@@ -1,0 +1,4 @@
+{
+  "compile": {"profile":"s3-pro-free","speaker_tag":false,"max_bytes":1800,"pronunciations":{}},
+  "request": {"format":"wav","sample_rate":44100,"normalize":true,"latency":"balanced"}
+}

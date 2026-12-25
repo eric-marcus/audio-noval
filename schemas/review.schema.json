@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Human listening/script review v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "chapter_id", "plan_sha256", "reviewer", "decision", "issues"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "project_id": {"type": "string"}, "chapter_id": {"type": "string"},
+    "plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "reviewer": {"type": "string", "minLength": 1},
+    "decision": {"enum": ["approved", "needs_changes"]},
+    "issues": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["at", "category", "status", "note"],
+        "properties": {
+          "at": {"type": "string", "pattern": "^sc[0-9]+#[0-9]+(-[0-9]+)?$"},
+          "category": {"enum": ["voice_drift", "emotion", "pronunciation", "pacing", "missing_text", "speaker", "other"]},
+          "status": {"enum": ["open", "fixed", "accepted"]},
+          "note": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

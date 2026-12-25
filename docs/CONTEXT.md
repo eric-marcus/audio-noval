@@ -1,0 +1,88 @@
+# 精简 Bible 与有预算的编剧上下文
+
+资料按原文、章节分析、卷级分析独立保存；Bible 维护制作设定、已确认音色、别名和疑问处置，并以路径及 SHA 引用分析。**摘要没有替代原文，编剧也不会接收整份 Bible 或所有总结。**
+
+新编译产物为 Bible v1.1。`chapters/volumes` 的值只有 `path/sha256`，角色通过 `profile_refs` 指向独立分析，不再复制整条人物弧光和章节摘要。可读的 `FINAL_BIBLE.md` 是设定与资料索引；详细情绪起伏、关系和知情变化保留在章节/卷级 JSON。旧版内嵌 Bible v1 仍可读取，不会被自动改写成新版本或使原批准静默失效。
+
+## 每次编剧拿到什么
+
+必需输入是当前原文片段、相关角色规范名/实际出现的别名、全局制作规则和命中的专项规则。音色 ID 由后端按已确认配置填入，不浪费模型上下文反复传输。
+
+补充资料按以下优先级装入剩余预算，超限时省略完整条目并记录数量：
+
+1. 当前相关人物最近可用的简短状态快照。
+2. 当前人物的已确认声音描述。
+3. 证据范围完全位于当前片段内的情绪/张力提示，并标明适用行号。
+4. 当前片段之前的少量原文，用于衔接与发话归属。
+5. 逐条独立装入人物的知情事实与关系，避免长列表挤掉简短状态与表演资料。
+
+不会默认注入整章摘要、整卷梗概、全书伏笔兑现表、所有角色、所有别名或 `project.context` 中未标明时间位置的全局背景。完整资料仍在原文件中，可沿回执引用再查。
+
+当前工具按原文行窗口组装输入；还没有独立的预设场景 ID。需要精确场景上下文时，明确指定该场原文的起止行即可。
+
+## 时间边界
+
+新批准产物进一步采用 Bible v1.2：音色锁外置为姓名索引与逐角色文件，当前操作只读取用到的声音资料。详细用法与精品听审流程见 [PRODUCTION_QUALITY.md](PRODUCTION_QUALITY.md)。
+
+Analysis v1.1 的人物条目可包含 `as_of_line`：该条 `state_after/relationships/knowledge` 截至哪一行成立。一个角色发生变化时可有多条快照，支持证据不能晚于该时间点。
+
+编写从 L30 开始的片段，只能用 `as_of_line < 30` 的本章状态。默认还回看紧邻的 1 个已完成章节；角色的旧版全章状态只能在该章结束后的编剧任务使用。当前章节没有时间标记的旧分析不会被当作即时知情状态注入。
+
+情绪提示按证据所在行应用，不会把章末情绪当成章首状态；原文位置后的分析条目、未来章节内容及全章结局摘要均不进入提示。原文中的回忆、倒叙和人物是否真的获知某条事实仍需人工核对，行号边界本身不证明语义正确。
+
+## 预算配置
+
+`project.json` 可配置：
+
+```json
+{
+  "context_budget": {
+    "max_prompt_chars": 12000,
+    "max_support_chars": 3000,
+    "previous_chapters": 1,
+    "neighbor_lines": 2,
+    "max_references": 6,
+    "max_lookup_chars": 4000
+  }
+}
+```
+
+`max_prompt_chars` 检查**序列化后的完整编剧提示**，包括原文、规则、角色和补充资料；`max_support_chars` 另限补充资料。这里按 Unicode 字符计算，不宣称是精确 token 数，也不包含模型 CLI 自行添加的系统提示或工具定义。
+
+- 不会静默删除或截断必需的原文、全局规则和命中的专项规则。它们本身超限时，在调用模型前报错，要求减少 `--chunk-chars`、精简规则或显式调整预算。
+- 分块保留原文字符、空白、重复段落和行号，不重叠。单行超过 `--chunk-chars` 时会报错，不擅自切断该行；可按句读明确拆行后重做来源分析，或显式调整分块与提示预算。
+- `max_support_chars=0` 可关闭所有可选补充，必需规则继续生效。
+- 预算与回看长度属于取用策略，调整它们不要求重选音色或重批 Bible；原文、分析和已确认制作规则的改动仍遵循版本失效规则。
+
+## 将长规则拆成相关规则
+
+全局 `rules` 应保留简短且全书适用的制作约束。专项内容用 `scoped_rules`：
+
+```json
+{
+  "scoped_rules": [
+    {"id": "harbor-term", "terms": ["harbor"], "text": "保留该专名的既定拼写。"},
+    {"id": "keeper-style", "speakers": ["keeper"], "text": "该角色语气克制，不额外添加夸张感叹。"},
+    {"id": "arrival-style", "chapter_ids": ["arrival"], "text": "维持本章安静的开场节奏。"}
+  ]
+}
+```
+
+任一 `terms/speakers/chapter_ids` 条件命中即选用；命中后属于必需规则，不因补充预算不足而丢弃。新增或修改专项规则会使已确认 Bible 失效，需要复核后重新确认。不要继续把整个故事梗概塞进全局 `rules` 来绕过时间边界。
+
+## 检查与回查
+
+```bash
+# 展示与实际生成相同的输入选择，不调用模型
+python tools/audiobook.py context --project examples/minimal/project.json --chapter arrival --start-line 1 --end-line 2
+
+# 定向回查原文，不需要先有已确认 Bible，也不调用模型
+python tools/audiobook.py lookup --project examples/minimal/project.json --chapter arrival --start-line 2 --end-line 2
+
+# 检查整章每个实际分块的输入
+python tools/audiobook.py generate --project examples/minimal/project.json --chapter arrival --dry-run
+```
+
+`context` 生成 `prompt.txt/context.json`；`generate` 的每块保存 `chunk-NNN.txt/chunk-NNN.context.json`，真实模型调用与预演都留存。Context v1 记录原文范围和 SHA、Bible SHA、实际字符数、预算、选中的资料、按类别统计的省略数、回查路径和提示 SHA。省略项不会触发付费重试或自动扩容。
+
+`lookup` 返回指定范围的原文及来源 SHA；超出 `max_lookup_chars` 时要求缩小范围。现在的模型传输不提供自动工具调用，回查是显式的 CLI 操作，不会自动把整章资料补进后续模型请求。

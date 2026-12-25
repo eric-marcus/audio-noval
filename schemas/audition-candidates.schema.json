@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "chapter_id", "plan_sha256", "target_run", "candidates"],
+  "properties": {
+    "schema_version": {"const": "1.0"}, "project_id": {"type": "string"}, "chapter_id": {"type": "string"},
+    "plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "target_run": {"type": "string", "minLength": 1},
+    "candidates": {"type": "array", "minItems": 2, "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "run_sha256", "audio", "take", "run_id", "start", "duration"],
+      "properties": {"id": {"type": "string", "minLength": 1}, "run_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "audio": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+          "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
+        "take": {"type": "integer", "minimum": 1}, "run_id": {"type": "string"}, "start": {"type": "number", "minimum": 0}, "duration": {"type": "number", "exclusiveMinimum": 0}}}}
+  }
+}

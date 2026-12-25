@@ -1,0 +1,210 @@
+"""Versioned contracts and file operations shared by the generic CLI."""
+import hashlib
+import json
+import re
+import tempfile
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def validate_schema(value, name):
+    validator = Draft202012Validator(read_json(SCHEMAS / f"{name}.schema.json"))
+    errors = sorted(validator.iter_errors(value), key=lambda e: str(e.json_path))
+    if errors:
+        raise ValueError("; ".join(f"{e.json_path}: {e.message}" for e in errors[:10]))
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def atomic_write(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            temp = Path(stream.name)
+            stream.write(data)
+        temp.replace(path)
+    finally:
+        if temp:
+            temp.unlink(missing_ok=True)
+
+
+def write_json(path, value):
+    atomic_write(path, (json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
+
+
+def local_path(root, value):
+    """All project file paths are relative to the config's directory.
+
+    The root is resolved exactly once so macOS symlinked locations (for
+    example /var vs /private/var) compare consistently.
+    """
+    if Path(value).is_absolute():
+        raise ValueError(f"path must be relative to project: {value}")
+    root = Path(root).resolve()
+    path = (root / value).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"path escapes project: {value}")
+    return path
+
+
+class Project:
+    def __init__(self, path):
+        self.path = Path(path).resolve()
+        self.root = self.path.parent
+        self.data = read_json(self.path)
+        validate_schema(self.data, "project")
+        self.id = self.data["id"]
+        self.output = local_path(self.root, self.data["output_dir"])
+        if self.output == self.root:
+            raise ValueError("output_dir must be a dedicated subdirectory")
+        ids = [c["id"] for c in self.data["chapters"]]
+        if len(set(ids)) != len(ids):
+            raise ValueError("chapter IDs must be unique")
+        ranges = self.data.get("preproduction", {}).get("ranges", [])
+        if len({r["id"] for r in ranges}) != len(ranges):
+            raise ValueError("analysis range IDs must be unique")
+        for item in ranges:
+            if item["from_chapter"] not in ids or item["to_chapter"] not in ids or ids.index(item["from_chapter"]) > ids.index(item["to_chapter"]):
+                raise ValueError("analysis range must follow the catalog order")
+        inputs = [self.path]
+        for chapter in self.data["chapters"]:
+            for key in ("source", "legacy_plan"):
+                if key in chapter:
+                    inputs.append(local_path(self.root, chapter[key]))
+        config = self.data.get("render", {}).get("config")
+        if config:
+            inputs.append(local_path(self.root, config))
+        if any(p.is_relative_to(self.output) for p in inputs):
+            raise ValueError("output_dir must not contain project inputs")
+        if "voice_catalog" in self.data:
+            from voice_catalog import VoiceCatalog
+            self.voices = VoiceCatalog(self, self.data["voice_catalog"])
+            self.aliases = self.voices.aliases
+        else:
+            self.voices = self.data["voices"]
+            self.aliases = self.data.get("aliases", {})
+        for alias, speaker in self.aliases.items():
+            if speaker not in self.voices or (alias in self.voices and alias != speaker):
+                raise ValueError(f"alias {alias!r} points to unknown speaker {speaker!r}")
+        preparation = self.data.get("preproduction", {})
+        if preparation.get("bible"):
+            bible = local_path(self.root, preparation["bible"])
+            if not bible.is_relative_to(self.output):
+                raise ValueError("derived bible must be stored inside output_dir")
+
+    def chapter(self, chapter_id):
+        for chapter in self.data["chapters"]:
+            if chapter["id"] == chapter_id:
+                return chapter
+        raise ValueError(f"unknown chapter: {chapter_id}")
+
+    def source(self, chapter):
+        path = local_path(self.root, chapter["source"])
+        if not path.is_file():
+            raise ValueError(f"missing source file for chapter {chapter['id']!r}: {chapter['source']}")
+        raw = path.read_bytes()
+        text = raw.decode("utf-8-sig")
+        if not text.strip():
+            raise ValueError(f"empty source: {chapter['source']}")
+        return raw, text
+
+    def plan_path(self, chapter):
+        return local_path(self.root, f"{self.data['output_dir']}/{chapter['id']}/plan.json")
+
+    def validate_plan(self, plan, chapter):
+        validate_schema(plan, "plan")
+        from source_ingest import guard, test_mode
+        guard(self, chapter)
+        if test_mode(self):
+            if plan.get("workflow") != self.data["workflow"]:
+                raise ValueError("plan does not match the current test workflow/scope/casting")
+        elif "workflow" in plan:
+            raise ValueError("test plan requires production analysis and a new plan; it cannot be promoted as approved")
+        from preproduction import approved_bible
+        _bible, bible_sha = approved_bible(self)
+        if bible_sha is not None and plan.get("bible_sha256") != bible_sha:
+            raise ValueError("plan is not based on the currently approved Final Bible")
+        raw, _ = self.source(chapter)
+        expected = {"project_id": self.id, "chapter_id": chapter["id"], "language": self.data["language"],
+                    "source": {"path": chapter["source"], "sha256": sha256(raw)}}
+        for key, value in expected.items():
+            if plan[key] != value:
+                raise ValueError(f"plan {key} does not match project/current source")
+        scene_ids = [s["id"] for s in plan["scenes"]]
+        if len(scene_ids) != len(set(scene_ids)):
+            raise ValueError("scene IDs must be unique")
+        used = set()
+        for scene in plan["scenes"]:
+            span = scene.get("source_range")
+            if span and not 1 <= span["start_line"] <= span["end_line"] <= len(raw.decode("utf-8").splitlines()):
+                raise ValueError("scene source range is invalid")
+            for segment in scene["segments"]:
+                used.add(segment["speaker"])
+                if not segment["text"].strip():
+                    raise ValueError("segment text must not be blank")
+                # Renderers own provider tags, not the spoken text contract.
+                if re.search(r"<\|.*?\|>|[\[\]]", segment["text"]):
+                    raise ValueError("spoken text must not contain provider control tags or brackets")
+                if segment.get("direction") and re.search(r"[\[\]<>]", segment["direction"]):
+                    raise ValueError("direction must be plain text")
+        if used != set(plan["voices"]):
+            raise ValueError("plan voices must exactly cover used speakers")
+        for speaker, voice in plan["voices"].items():
+            locked = self.voices.get(speaker)
+            if not locked or not locked["id"]:
+                raise ValueError(f"missing approved voice ID for {speaker}")
+            if voice["id"] != locked["id"]:
+                raise ValueError(f"voice differs from project: {speaker}")
+
+    def envelope(self, body, chapter):
+        raw, _ = self.source(chapter)
+        result = {**body, "schema_version": "1.0", "project_id": self.id, "chapter_id": chapter["id"],
+                  "source": {"path": chapter["source"], "sha256": sha256(raw)}}
+        from preproduction import approved_bible
+        _bible, bible_sha = approved_bible(self)
+        if bible_sha:
+            result["bible_sha256"] = bible_sha
+        from source_ingest import guard, test_mode
+        guard(self, chapter)
+        if test_mode(self):
+            result["workflow"] = self.data["workflow"]
+        return result
+
+    def publish(self, plan, chapter, force=False):
+        self.validate_plan(plan, chapter)
+        path = self.plan_path(chapter)
+        if path.exists():
+            if not force:
+                raise ValueError("plan already exists; use --force to archive and replace it")
+            old = path.read_bytes()
+            atomic_write(path.parent / "history" / f"{sha256(old)}.json", old)
+        lines = [f"# {plan['title']}", "", f"Project: {self.id} | Chapter: {chapter['id']}", ""]
+        for scene in plan["scenes"]:
+            lines.extend([f"## {scene['id']}", ""])
+            for number, seg in enumerate(scene["segments"], 1):
+                cue = seg.get("direction") or ""
+                if seg.get("delivery"):
+                    cue = json.dumps(seg["delivery"], ensure_ascii=False, separators=(",", ":"))
+                lines.append(f"{number}. **{seg['speaker']}** ({cue}): {seg['text']}")
+        atomic_write(path.with_name("review.md"), ("\n".join(lines) + "\n").encode())
+        write_json(path, plan)
+        return path

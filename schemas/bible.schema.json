@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Derived production bible v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "title", "language", "status", "sources", "inputs", "production_sha256", "volumes", "chapters", "characters", "casting", "reviewer", "resolutions"],
+  "properties": {
+    "schema_version": {"enum": ["1.0", "1.1", "1.2"]}, "project_id": {"type": "string"}, "title": {"type": "string"},
+    "language": {"type": "string"}, "status": {"enum": ["draft", "approved"]},
+    "production_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "sources": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "inputs": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "volumes": {"type": "object", "additionalProperties": {"type": "object"}},
+    "ranges": {"type": "object", "additionalProperties": {"$ref": "#/$defs/ref"}},
+    "chapters": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object"}},
+    "characters": {"type": "object", "additionalProperties": {"type": "object"}},
+    "casting": {"type": "object", "additionalProperties": {"type": "object"}},
+    "reviewer": {"type": ["string", "null"]},
+    "resolutions": {"type": "array", "items": {"type": "object"}},
+    "questions": {"type": "array", "items": {"type": "string"}},
+    "voice_catalog": {"$ref": "#/$defs/ref"}
+  },
+  "allOf": [{"if": {"properties": {"schema_version": {"enum": ["1.1", "1.2"]}}}, "then": {
+    "required": ["questions"],
+    "properties": {
+      "chapters": {"additionalProperties": {"$ref": "#/$defs/ref"}},
+      "volumes": {"additionalProperties": {"$ref": "#/$defs/ref"}}
+    }
+  }}, {"if": {"properties": {"schema_version": {"const": "1.2"}}}, "then": {
+    "required": ["voice_catalog"], "properties": {"casting": {"maxProperties": 0}, "status": {"const": "approved"}}
+  }}],
+  "$defs": {"ref": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+    "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}}
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audio-bound production listening review v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "chapter_id", "plan_sha256", "run_sha256", "audio", "reviewer", "decision", "listened_ranges", "checks", "issues"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "project_id": {"type": "string"}, "chapter_id": {"type": "string"},
+    "plan_sha256": {"$ref": "#/$defs/sha"}, "run_sha256": {"$ref": "#/$defs/sha"},
+    "audio": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+      "properties": {"path": {"type": "string"}, "sha256": {"$ref": "#/$defs/sha"}}},
+    "reviewer": {"type": "string"},
+    "decision": {"enum": ["pending", "approved", "needs_changes"]},
+    "listened_ranges": {"type": "array", "items": {"$ref": "#/$defs/range"}},
+    "checks": {"type": "object", "additionalProperties": false,
+      "required": ["fidelity", "identity", "acting", "pronunciation", "pacing", "continuity", "sound_design", "mix"],
+      "properties": {
+        "fidelity": {"$ref": "#/$defs/check"}, "identity": {"$ref": "#/$defs/check"},
+        "acting": {"$ref": "#/$defs/check"}, "pronunciation": {"$ref": "#/$defs/check"},
+        "pacing": {"$ref": "#/$defs/check"}, "continuity": {"$ref": "#/$defs/check"},
+        "sound_design": {"$ref": "#/$defs/check"}, "mix": {"$ref": "#/$defs/check"}
+      }},
+    "issues": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["run_id", "category", "start", "end", "status", "note"],
+      "properties": {
+        "run_id": {"type": "string"}, "category": {"type": "string", "minLength": 1},
+        "start": {"type": "number", "minimum": 0}, "end": {"type": "number", "minimum": 0},
+        "status": {"enum": ["open", "fixed", "accepted"]}, "note": {"type": "string", "minLength": 1}
+      }}}
+  },
+  "$defs": {
+    "sha": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "range": {"type": "object", "additionalProperties": false, "required": ["start", "end"],
+      "properties": {"start": {"type": "number", "minimum": 0}, "end": {"type": "number", "exclusiveMinimum": 0}}},
+    "check": {"type": "object", "additionalProperties": false, "required": ["status", "note", "evidence"],
+      "properties": {"status": {"enum": ["pending", "pass", "fail"]}, "note": {"type": "string"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/range"}}}}
+  }
+}

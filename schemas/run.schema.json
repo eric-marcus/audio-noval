@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audiobook render run v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "chapter_id", "plan_sha256", "source_sha256", "status", "provider", "model", "config", "audio", "duration", "lufs", "runs"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "project_id": {"type": "string"},
+    "chapter_id": {"type": "string"},
+    "plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "status": {"enum": ["ok", "partial"]},
+    "provider": {"type": "string"},
+    "model": {"type": "string"},
+    "config": {"type": "object"},
+    "audio": {"type": "string"},
+    "duration": {"type": "number", "minimum": 0},
+    "lufs": {"type": ["number", "null"]},
+    "render_manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "rework_status": {"enum": ["complete", "failed"]}, "failures": {"type": "array"},
+    "impact": {"type": "object"}, "baseline_version": {"type": ["object", "null"]},
+    "workflow": {"type": "object"},
+    "runs": {
+      "type": "array", "items": {
+        "type": "object", "required": ["id", "speaker", "status", "segments", "take", "start", "duration", "output"],
+        "properties": {
+          "id": {"type": "string"}, "speaker": {"type": "string"}, "status": {"enum": ["ok", "failed"]},
+          "segments": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+          "take": {"type": ["integer", "null"]}, "start": {"type": ["number", "null"]},
+          "duration": {"type": ["number", "null"]}, "output": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

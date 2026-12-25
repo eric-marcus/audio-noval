@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false, "required": ["base_plan_sha256", "allowed", "edits"],
+  "properties": {
+    "base_plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "allowed": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^sc[0-9]+#[1-9][0-9]*$"}},
+    "edits": {"type": "array", "minItems": 1, "items": {
+      "type": "object", "additionalProperties": false, "required": ["at", "anchor", "changes"],
+      "properties": {"at": {"type": "string"}, "anchor": {"type": "string", "minLength": 1},
+        "changes": {"type": "object", "additionalProperties": false, "minProperties": 1,
+          "properties": {"speaker": {"type": "string", "minLength": 1}, "text": {"type": "string", "minLength": 1},
+            "delivery": {"type":["object","null"],"additionalProperties":false,"minProperties":1,
+                "properties":{"action":{"enum":["remind","question","warn","comfort","hesitate","narrate","urgent"]},
+                "intensity":{"enum":["slight","strong"]},"focus":{"type":"string","minLength":1},
+                "effect":{"enum":["whisper","emphasis","soft","fast","slow","stress","forceful"]}}},
+                "direction": {"type": ["string", "null"]}}}}
+    }}
+  }
+}

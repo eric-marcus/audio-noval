@@ -1,0 +1,10 @@
+{
+  "title": "Arrival",
+  "summary": "A quiet arrival",
+  "language": "en",
+  "scenes": [{"id": "sc01", "segments": [
+    {"speaker": "narrator", "text": "The harbor was quiet."},
+    {"speaker": "Keeper", "text": "Welcome home,", "direction": "Warm and unhurried"},
+    {"speaker": "narrator", "text": "the keeper said."}
+  ]}]
+}

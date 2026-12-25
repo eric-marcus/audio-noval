@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://audio-noval.local/schemas/project.schema.json",
+  "title": "Audiobook project v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "title", "language", "output_dir", "chapters"],
+  "oneOf": [{"required": ["voices"], "not": {"required": ["voice_catalog"]}},
+            {"required": ["voice_catalog"], "not": {"anyOf": [{"required": ["voices"]}, {"required": ["aliases"]}]}}],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "id": {"$ref": "#/$defs/id"},
+    "title": {"type": "string", "minLength": 1},
+    "language": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$"},
+    "output_dir": {"type": "string", "minLength": 1},
+    "context": {"type": "string"},
+    "workflow": {"type": "object", "additionalProperties": false, "required": ["mode", "chapter_ids"],
+      "properties": {"mode": {"const": "test"}, "chapter_ids": {"type": "array", "minItems": 1, "maxItems": 2,
+        "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "casting": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+          "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}}},
+    "voice_catalog": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+      "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
+    "context_budget": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "max_prompt_chars": {"type": "integer", "minimum": 1024, "maximum": 200000},
+        "max_support_chars": {"type": "integer", "minimum": 0, "maximum": 100000},
+        "previous_chapters": {"type": "integer", "minimum": 0, "maximum": 2},
+        "neighbor_lines": {"type": "integer", "minimum": 0, "maximum": 5},
+        "max_references": {"type": "integer", "minimum": 0, "maximum": 20},
+        "max_lookup_chars": {"type": "integer", "minimum": 1, "maximum": 20000}
+      }
+    },
+    "scoped_rules": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["id", "text"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1}, "text": {"type": "string", "minLength": 1},
+        "terms": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "speakers": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "chapter_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+      },
+      "anyOf": [{"required": ["terms"]}, {"required": ["speakers"]}, {"required": ["chapter_ids"]}]
+    }},
+    "preproduction": {
+      "type": "object", "additionalProperties": false, "required": ["required"],
+      "properties": {"required": {"type": "boolean"}, "bible": {"type": "string", "minLength": 1},
+                     "ranges": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                       "required": ["id", "from_chapter", "to_chapter"], "properties": {
+                         "id": {"$ref": "#/$defs/id"}, "from_chapter": {"$ref": "#/$defs/id"}, "to_chapter": {"$ref": "#/$defs/id"}}}},
+                     "bible_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+    },
+    "rules": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "aliases": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+    "voices": {
+      "type": "object", "minProperties": 1, "required": ["narrator"],
+      "propertyNames": {"minLength": 1},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["id"],
+        "properties": {
+          "id": {"type": ["string", "null"], "minLength": 1},
+          "title": {"type": "string"},
+          "description": {"type": "string"}
+        }
+      }
+    },
+    "render": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "provider": {"const": "fish"},
+        "model": {"type": "string", "minLength": 1},
+        "config": {"type": "string", "minLength": 1}
+      }
+    },
+    "chapters": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "title", "source"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "title": {"type": "string", "minLength": 1},
+          "volume_id": {"$ref": "#/$defs/id"},
+          "volume_title": {"type": "string", "minLength": 1},
+          "source": {"type": "string", "minLength": 1},
+          "legacy_plan": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  },
+  "$defs": {"id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"}}
+}

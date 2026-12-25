@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scoped disposable production batch v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "id", "project_id", "style_approval", "limits", "jobs", "director"],
+  "properties": {
+    "schema_version": {"const": "1.0"}, "id": {"type": "string"}, "project_id": {"type": "string"},
+    "style_approval": {"$ref": "#/$defs/ref"}, "director": {"$ref": "#/$defs/ref"},
+    "limits": {"type": "object", "additionalProperties": false,
+      "required": ["chapters_per_worker", "parallel", "worker_input_chars", "chunk_chars"],
+      "properties": {
+        "chapters_per_worker": {"type": "integer", "minimum": 1, "maximum": 3},
+        "parallel": {"type": "integer", "minimum": 1, "maximum": 4},
+        "worker_input_chars": {"type": "integer", "minimum": 2000, "maximum": 48000},
+        "chunk_chars": {"type": "integer", "minimum": 1}
+      }},
+    "jobs": {"type": "array", "minItems": 1, "items": {
+      "type": "object", "additionalProperties": false, "required": ["id", "ticket"],
+      "properties": {"id": {"type": "string"}, "ticket": {"$ref": "#/$defs/ref"}}
+    }}
+  },
+  "$defs": {"ref": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+    "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}}
+}

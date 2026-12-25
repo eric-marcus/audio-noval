@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Accepted audio version v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "chapter_id", "parent", "plan", "run", "manifest", "audio", "review", "acceptance"],
+  "properties": {
+    "schema_version": {"const": "1.0"}, "project_id": {"type": "string"}, "chapter_id": {"type": "string"},
+    "parent": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ref"}]},
+    "plan": {"$ref": "#/$defs/ref"}, "run": {"$ref": "#/$defs/ref"}, "manifest": {"$ref": "#/$defs/ref"},
+    "audio": {"$ref": "#/$defs/ref"}, "review": {"$ref": "#/$defs/ref"}, "acceptance": {"$ref": "#/$defs/ref"}
+  },
+  "$defs": {"ref": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+    "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}}
+}

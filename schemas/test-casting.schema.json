@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Automatic casting provenance for technical tests",
+  "type": "object", "additionalProperties": false,
+  "required": ["method", "note", "voices", "aliases"],
+  "properties": {
+    "method": {"enum": ["mcp-recommended", "api-recommended", "user-supplied"]},
+    "note": {"type": "string", "minLength": 1, "maxLength": 2000},
+    "voices": {"type": "object", "required": ["narrator"], "minProperties": 1,
+      "propertyNames": {"minLength": 1}, "additionalProperties": {"type": "object", "additionalProperties": false,
+        "required": ["id"], "properties": {"id": {"type": "string", "minLength": 1}, "title": {"type": "string"}, "description": {"type": "string"}}}},
+    "aliases": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}}
+  }
+}

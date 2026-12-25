@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Human casting and bible approval v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "bible_sha256", "reviewer", "voices", "aliases", "resolutions"],
+  "properties": {
+    "schema_version": {"const": "1.0"}, "project_id": {"type": "string"},
+    "bible_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "reviewer": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "voices": {"type": "object", "required": ["narrator"], "additionalProperties": {
+      "type": "object", "additionalProperties": false, "required": ["id", "title", "description"],
+      "properties": {"id": {"type": ["string", "null"], "minLength": 1}, "title": {"type": "string"},
+                     "description": {"type": "string", "minLength": 1}}
+    }},
+    "aliases": {"type": "object", "additionalProperties": {"type": "string"}},
+    "resolutions": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["issue", "decision"],
+      "properties": {"issue": {"type": "string", "minLength": 1}, "decision": {"type": "string", "minLength": 1, "pattern": "\\S"}}
+    }}
+  }
+}

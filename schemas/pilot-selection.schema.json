@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evidence-backed scoped pilot selection v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "production_sha256", "render_sha256", "bible_sha256", "chapter_ids", "sources", "inputs", "samples", "requested_count", "sample_chars"],
+  "properties": {
+    "schema_version": {"const": "1.0"}, "project_id": {"type": "string"},
+    "production_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "render_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "bible_sha256": {"type": ["string", "null"]},
+    "chapter_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+    "sources": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "inputs": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "requested_count": {"type": "integer", "minimum": 2, "maximum": 8},
+    "sample_chars": {"type": "integer", "minimum": 100, "maximum": 4000},
+    "samples": {"type": "array", "minItems": 1, "maxItems": 8, "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "chapter_id", "beat_id", "start_line", "end_line", "tension", "rise", "emotion", "event", "evidence", "reason"],
+      "properties": {
+        "id": {"type": "string"}, "chapter_id": {"type": "string"}, "beat_id": {"type": "string"},
+        "start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": "integer", "minimum": 1},
+        "tension": {"type": "integer", "minimum": 1, "maximum": 5}, "rise": {"type": "integer"},
+        "emotion": {"type": "string"}, "event": {"type": "string"}, "reason": {"type": "string"},
+        "evidence": {"type": "array", "minItems": 1, "items": {"type": "object"}}
+      }
+    }}
+  }
+}

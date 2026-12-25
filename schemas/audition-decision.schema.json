@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "candidate_set", "candidate_set_sha256", "target_run", "acting_goal", "reviewer", "decision", "candidates"],
+  "properties": {
+    "schema_version": {"const": "1.0"}, "candidate_set": {"type": "string", "minLength": 1},
+    "candidate_set_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "target_run": {"type": "string", "minLength": 1},
+    "acting_goal": {"type": "string", "minLength": 1}, "reviewer": {"type": "string", "minLength": 1},
+    "decision": {"type": "string", "minLength": 1}, "candidates": {"type": "array", "minItems": 2, "maxItems": 2,
+      "items": {"type": "object", "additionalProperties": false, "required": ["id", "run_sha256", "audio_sha256", "evidence"],
+        "properties": {"id": {"type": "string", "minLength": 1}, "run_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "audio_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "evidence": {"type": "array", "minItems": 1,
+            "items": {"type": "object", "additionalProperties": false, "required": ["start", "end"],
+              "properties": {"start": {"type": "number", "minimum": 0}, "end": {"type": "number", "exclusiveMinimum": 0}}}}}}}
+  }
+}
