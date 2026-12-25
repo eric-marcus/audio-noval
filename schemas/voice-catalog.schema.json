@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Indexed immutable voice-lock catalog v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "voices", "aliases"],
+  "properties": {
+    "schema_version": {"const": "1.0"}, "project_id": {"type": "string"},
+    "voices": {"type": "object", "required": ["narrator"], "additionalProperties": {"$ref": "#/$defs/ref"}},
+    "aliases": {"type": "object", "additionalProperties": {"type": "string"}}
+  },
+  "$defs": {"ref": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+    "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}}
+}

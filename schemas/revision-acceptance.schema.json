@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["baseline", "candidate", "review", "reviewer", "decision", "note", "comparisons", "unaffected_verified", "neighbor_verified"],
+  "properties": {
+    "baseline": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ref"}]}, "candidate": {"$ref": "#/$defs/ref"},
+    "review": {"type": "string"}, "reviewer": {"type": "string"}, "decision": {"enum": ["pending", "approved", "rejected"]},
+    "note": {"type": "string", "maxLength": 2000}, "unaffected_verified": {"type": "boolean"}, "neighbor_verified": {"type": "boolean"},
+    "comparisons": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["run_id", "problem", "criterion", "result", "note", "baseline_evidence", "candidate_evidence"],
+      "properties": {"run_id": {"type": "string"}, "problem": {"type": "string", "maxLength": 800},
+        "criterion": {"type": "string", "maxLength": 800}, "note": {"type": "string", "maxLength": 1000},
+        "result": {"enum": ["pending", "improved", "accepted_tradeoff", "regressed"]},
+        "baseline_evidence": {"$ref": "#/$defs/ranges"}, "candidate_evidence": {"$ref": "#/$defs/ranges"}}
+    }}
+  },
+  "$defs": {
+    "ref": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+      "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
+    "ranges": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["start", "end"],
+      "properties": {"start": {"type": "number", "minimum": 0}, "end": {"type": "number", "exclusiveMinimum": 0}}}}
+  }
+}

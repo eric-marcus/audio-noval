@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audiobook CLI result v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "operation", "status", "project_id", "chapter_id", "artifacts", "metrics", "errors"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "operation": {"enum": ["init", "init-book", "migrate", "inspect", "index-voices", "import-plan", "generate", "validate", "render", "qc", "review", "index-sources", "split-source", "set-workflow", "analyze", "summarize-volume", "summarize-range", "build-bible", "approve-bible", "context", "lookup", "voice-check", "quality-template", "listen-review", "quality", "deliver", "pilot-select", "pilot-build", "pilot-approve", "batch-create", "batch-run", "batch-review", "patch-plan", "revision-template", "revision-accept", "revision-current", "revision-rollback", "audition-candidates", "audition-compare", "audition-promote"]},
+    "status": {"enum": ["ok", "dry_run", "partial", "error"]},
+    "project_id": {"type": ["string", "null"]},
+    "chapter_id": {"type": ["string", "null"]},
+    "artifacts": {"type": "object", "additionalProperties": {"type": "string"}},
+    "metrics": {"type": "object"},
+    "errors": {"type": "array", "items": {"type": "string"}}
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bounded script context v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "chapter_id", "bible_sha256", "source", "budgets", "metrics", "speakers", "scoped_rule_ids", "support", "omitted", "references", "prompt_sha256"],
+  "properties": {
+    "schema_version": {"const": "1.0"}, "project_id": {"type": "string"}, "chapter_id": {"type": "string"},
+    "bible_sha256": {"type": ["string", "null"]}, "source": {"type": "object"},
+    "budgets": {"type": "object"}, "metrics": {"type": "object"},
+    "speakers": {"type": "array", "items": {"type": "string"}},
+    "scoped_rule_ids": {"type": "array", "items": {"type": "string"}},
+    "support": {"type": "array", "items": {"type": "object"}},
+    "omitted": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "references": {"type": "array", "items": {"type": "object"}},
+    "prompt_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

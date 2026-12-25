@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "id": "harbor-demo",
+  "title": "The Harbor",
+  "language": "en",
+  "output_dir": "artifacts",
+  "preproduction": {"required": false},
+  "context": "A traveler meets a keeper at a quiet harbor.",
+  "rules": ["Preserve narration and dialogue verbatim. Use short, restrained delivery cues."],
+  "voices": {
+    "narrator": {"id": "demo-narrator-not-a-real-voice", "title": "Narrator"},
+    "keeper": {"id": "demo-keeper-not-a-real-voice", "title": "Keeper", "description": "Calm and welcoming"}
+  },
+  "aliases": {"Keeper": "keeper"},
+  "render": {"provider": "fish", "model": "s3-pro-free"},
+  "chapters": [{"id": "arrival", "title": "Arrival", "source": "sources/arrival.txt"}]
+}

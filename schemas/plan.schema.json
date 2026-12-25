@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://audio-noval.local/schemas/plan.schema.json",
+  "title": "Provider independent audiobook plan v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "chapter_id", "source", "title", "summary", "language", "voices", "scenes"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "bible_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "rework_parent_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "workflow": {"type": "object", "required": ["mode", "chapter_ids"], "properties": {"mode": {"const": "test"}, "chapter_ids": {"type": "array", "items": {"type": "string"}}}},
+    "production": {"type": "object", "additionalProperties": false,
+      "required": ["batch_id", "job_id", "attempt_id", "style_approval"],
+      "properties": {
+        "batch_id": {"type": "string"}, "job_id": {"type": "string"}, "attempt_id": {"type": "string"},
+        "style_approval": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+          "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}
+      }},
+    "project_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"},
+    "chapter_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"},
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+      "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+    },
+    "title": {"type": "string", "minLength": 1},
+    "summary": {"type": "string", "minLength": 1},
+    "language": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$"},
+    "voices": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["id"],
+        "properties": {"id": {"type": "string", "minLength": 1}, "title": {"type": "string"}}
+      }
+    },
+    "scenes": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "segments"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^sc[0-9]+$"},
+          "source_range": {"type": "object", "additionalProperties": false, "required": ["start_line", "end_line"],
+            "properties": {"start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": "integer", "minimum": 1}}},
+          "segments": {
+            "type": "array", "minItems": 1,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["speaker", "text"],
+              "properties": {
+                "speaker": {"type": "string", "minLength": 1},
+                "text": {"type": "string", "minLength": 1},
+                "delivery": {"type":"object","additionalProperties":false,"minProperties":1,
+                "properties":{"action":{"enum":["remind","question","warn","comfort","hesitate","narrate","urgent"]},
+                "intensity":{"enum":["slight","strong"]},"focus":{"type":"string","minLength":1},
+                "effect":{"enum":["whisper","emphasis","soft","fast","slow","stress","forceful"]}}},
+                "direction": {"type": ["string", "null"]}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

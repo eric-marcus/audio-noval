@@ -1,0 +1,31 @@
+# Local Python environment and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local books, outputs and publishing copy
+/books/
+artifacts/
+.run-cache/
+*.wav
+*.mp3
+*.ogg
+*.opus
+*.flac
+/.github-release/
+
+# Local credentials, logs and editor state
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+*.swp
+*~
+*.tmp
+*.bak
+.ccode/
