@@ -20,7 +20,7 @@ Python 和 FFmpeg 负责本地质检。章节艺术片段仍交 Gemini Flash。A
 | 定向返工 | 每章节 run 最多两次自动重录，另受批次合成数与轮数限制 | 记录 unresolved，保留最佳候选 |
 | Tier 2 和 3 | 同一范围默认合计最多 20 次，单任务含首次最多 3 次 | 返回 partial，禁止自动扩额 |
 
-范围通常为章节 ID，卷和区间汇总按各自 ID 计，试镜盲评按项目计，特批全章按章节与音频 SHA 计。`AUDIOBOOK_MAX_MODEL_CALLS` 只能调低 20 次上限。审批批次的 `--gemini-seconds` 覆盖首次和复听之和。12 分钟成品首次最多 90 秒，复听最多 60 秒，两项都受本批剩余额度约束。全章模型审核只开放给独立的 `machine-qc`，须用户对具体成品授权后同时传 `--full-review-audio-sha256` 和足额秒数。按时间线分段发送，仍受调用数、单请求大小与前两级检查限制。部分覆盖不能算全章通过。
+范围通常为章节 ID，卷和区间汇总按各自 ID 计，试镜盲评按项目计，特批全章按章节与音频 SHA 计。`AUDIOBOOK_MAX_MODEL_CALLS` 只能收紧上限。显式核准的[长篇导演批次](PREPRODUCTION.md#长篇分阶段授权)使用审批后的累计上限，其余范围仍至多 20 次。审批批次的 `--gemini-seconds` 覆盖首次和复听之和。12 分钟成品首次最多 90 秒，复听最多 60 秒，两项都受本批剩余额度约束。全章模型审核只开放给独立的 `machine-qc`，须用户对具体成品授权后同时传 `--full-review-audio-sha256` 和足额秒数。按时间线分段发送，仍受调用数、单请求大小与前两级检查限制。部分覆盖不能算全章通过。
 
 ### 双重准入与批次上限
 
@@ -30,6 +30,26 @@ Python 和 FFmpeg 负责本地质检。章节艺术片段仍交 Gemini Flash。A
 - `AUDIOBOOK_PROVIDER_FILE` 读取 `{"observed_at":1700000000,"providers":{"sol":{"authorized":true,"remaining_microusd":50000,"max_request_microusd":1000}}}`。按需分别提供 sol、luna、gemini、astra 的记录。上限与余额均为整数微美元。只有供应商保证本次请求为零费用时才能设置零上限。非零报价还需要批次授权，独立命令不能自行消费。配置文件由部署者保护，程序不会修改平台账户，也不会将 token 或音频秒数换算成 credits。
 
 `batch-create` 与 `auto-produce` 支持 `--max-model-calls` 和 `--max-provider-microusd`，默认值分别为 20 和 0。前者创建编剧批次，后者需要核对预演摘要后传 `--approved-batch-sha256`。两种批次各有独立 ID。自动制作的合成次数、Gemini 秒数、调用数及费用在同一 SQLite 写事务中核对并预留。各类工作按实际占用的维度扣减。审批条款和已有预留不能由重启或重放重置。失败和未知结果仍占用额度。账本只协调共享此项目数据库的进程。账户级硬上限需要供应商和平台另行保障。
+
+### 预算变更
+
+`cost-report` 的 `metrics.batches` 按实际发生的批次列出用量。`metrics.budgets` 的 `origin` 标识预算来源，`cumulative` 是该来源的累计用量。同一来源只看一次累计值。`budget_changes` 提供审批摘要。编剧批次取 `batch.json` 的 `id`，自动制作取 `batch_sha256`，总纲取 `director_batch_sha256`。
+
+三个操作都要求审批人、原因与项目内唯一的操作 ID。先不带确认参数预演。核对回执 `metrics.change` 的原版本、范围、路由、已结算、待核占用、增量和可用余额，再把 `metrics.change_sha256` 作为确认参数。以下示例仅为已有批次追加 5 次调用。
+
+```bash
+change=(python tools/audiobook.py batch-amend --project "$project" --batch-id "$batch"
+        --operation-id "$operation" --approver "$reviewer" --reason "$reason" --add-calls 5)
+"${change[@]}"
+"${change[@]}" --approved-change-sha256 "$reviewed_change_sha"
+```
+
+- `batch-amend` 可组合 `--add-calls`、`--add-microusd`、`--add-syntheses` 和 `--add-gemini-seconds`。只允许非负整数且至少一项为正。原合同保持不变，继续运行原命令。审批 20 次，已结算 12 次，另有 3 次待核，追加 5 次后可用 10 次。额度追加不授权全章听审或增加单项重试次数。
+- `batch-cancel` 省略上述增量参数。确认后冻结新派工与新发送。已进入发送状态的请求组可能继续完成，待核部分仍占用额度。原审批和成品记录保留。已取消的范围不能靠重新创建批次恢复余额。
+- `batch-migrate` 要求待核清零。更换编剧模型时按当前配置预演，不传 `--to`。核对新旧路线和单请求报价上限，未知报价显示为 `null`，实际发送仍需可信授权。通过后从 `metrics.change.migration.contract` 取得新批次文件。已批准章节留在原批，待审输出先审，失败任务、返工基线及尝试次数沿用。含复用与返工的混合任务先在原批完成。部分成功的普通任务可先批准已返回的连续章节，再迁移剩余章节并用 `batch-run --retry` 恢复。
+- 总纲和自动制作迁移先按当前累计上限生成目标预演，再传 `--to <目标预演SHA>`。合同内容相同、需要替代已取消合同的情况，在预演和新执行命令中都传 `--successor-of <旧批次ID>`。自动制作要求同一组章节与剧本 SHA，使用相同设置和审批的章节可保留进度。撤回后重新批准的章节重新验证并组装，可复用有效音频资产，旧听审与验收不自动继承。改变剧本 SHA 须另行审批对应范围。
+
+每次操作都在 SQLite 写事务里复核审批版本、占用和范围。相同 ID 和确认 SHA 重放返回原结果。若其他进程先改变用量或审批，重新预演。迁移先写目标快照，再原子切换账本归属。中断后重放原操作，未获得账本授权的文件无法派工。保留原批次、账本和检查点。
 
 ### 人工核销
 

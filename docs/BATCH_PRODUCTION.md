@@ -140,6 +140,8 @@ python tools/audiobook.py batch-review --project project.json --batch 'artifacts
 python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --engine auto --retry
 ```
 
+同一版本连续提交 `approved` 会分别归档，新确认沿用原有效批准引用。已批准任务可提交 `withdrawn` 撤回，仍需覆盖原任务的全部输出、SHA、具名审核人和意见。撤回后停止渲染和派工。复核后可重新批准原稿，或用 `needs_changes` 提交有行号边界的返工意见。独立剧本用 `review --director` 提交 `needs_changes` 撤回。撤回后再批准产生新引用，旧音频不会自动获得新批准。相同剧本已有自动制作范围锁时按[预算变更](EXECUTION_CONTROL.md#预算变更)迁移合同。
+
 退回任务通过局部补丁发布时保留旧剧本历史。失败/中断恢复可以复用本批次已完成且校验通过的章节文件，模型对话历史始终不续接；仍在运行的 worker 持有任务锁，禁止重复启动。全部待审核任务通过后，再运行 `batch-run` 才会安排下一波。
 
 原始批量编剧会复用已校验的分块。批次、提示和原文等输入必须一致。全部剧本获准后，可用 [auto-produce](AUTO_PRODUCE.md) 预演批量合成。核对逐章剧本 SHA、请求和整批限额后，使用本次预演的批次摘要执行或恢复。

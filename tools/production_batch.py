@@ -200,20 +200,38 @@ def load(project, value):
             validate_schema(review, "batch-review")
             if review["outline_sha256"] != spec["outline"]["sha256"] or review["job_id"] != job_id:
                 raise ValueError("director review is not bound to this outline and job")
-        if entry["status"] == "approved":
+        if entry["status"] in ("approved", "withdrawn"):
             expected = {row["chapter_id"]: row["plan"]["sha256"] for row in entry["outputs"]}
-            if (not review or review["decision"] != "approved" or not expected
-                    or expected != {c["chapter_id"]: c["plan_sha256"] for c in review["chapters"]}):
-                raise ValueError("missing or stale director approval for worker output")
-        if entry["status"] in ("approved", "awaiting_supervisor"):
+            if (not review or review["decision"] != entry["status"] or not expected
+                    or expected != reviewed_plans(review)):
+                raise ValueError("missing or stale director decision for worker output")
+        if entry["status"] in ("approved", "awaiting_supervisor", "withdrawn"):
             for output in entry["outputs"]:
                 checked_ref(project, output["plan"])
     return path, spec, state
 
 
+def reviewed_plans(review):
+    return {chapter["chapter_id"]: chapter["plan_sha256"] for chapter in review["chapters"]}
+
+
+def approval_ref(project, entry):
+    """Keep the approval reference stable until the decision or reviewed outputs change."""
+    ref = entry["reviews"][-1]
+    expected = {output["chapter_id"]: output["plan"]["sha256"] for output in entry["outputs"]}
+    for previous in reversed(entry["reviews"][:-1]):
+        review = read_json(checked_ref(project, previous))
+        if review["decision"] != "approved" or reviewed_plans(review) != expected:
+            break
+        ref = previous
+    return ref
+
+
 def authorize(project, args, chapter):
     ticket_path = local_path(project.root, args.worker_ticket)
     _batch_path, spec, state = load(project, relative(project, ticket_path.parent.parent / "batch.json"))
+    from execution_control import Ledger
+    Ledger(project).active(spec["id"])
     ticket = read_json(ticket_path)
     job = next((j for j in spec["jobs"] if j["id"] == ticket["job_id"]), None)
     if job is None or checked_ref(project, job["ticket"]) != ticket_path or ticket["batch_id"] != spec["id"]:
@@ -225,6 +243,7 @@ def authorize(project, args, chapter):
     if route_binding(args.engine, args.model) != spec.get("text_route") or spec["text_route"] != state.get("text_route"):
         raise ValueError("worker route differs from batch")
     args.approved_execution_id = spec["id"]
+    args.checkpoint_ticket = ticket.get("checkpoint_ticket", args.worker_ticket)
     args.explicit_retry = len(entry["attempts"]) > 1
     dispatched = read_json(checked_ref(project, entry["attempts"][-1]["dispatch"]))
     if dispatched["job_id"] != job["id"] or dispatched["batch_id"] != spec["id"]:
@@ -298,6 +317,8 @@ def prepare_dispatch(project, folder, spec, job, entry, attempt):
 def worker_main(project, args):
     """One OS process per ticket/attempt; each model request is also stateless."""
     path, spec, _state = load(project, args.batch)
+    from execution_control import Ledger
+    Ledger(project).active(spec["id"])
     job = next(j for j in spec["jobs"] if j["id"] == args.job)
     ticket_path = checked_ref(project, job["ticket"])
     ticket = read_json(checked_ref(project, _state["jobs"][args.job]["attempts"][-1]["dispatch"]))
@@ -359,9 +380,16 @@ def run(project, args, result):
         raise ValueError("invalid batch location")
     with exclusive(path.parent / "dispatch.lock"):
         path, spec, state = load(project, args.batch)
+        Ledger(project).active(spec["id"])
+        if any(entry.get("partial") for entry in state["jobs"].values()):
+            raise Paused("migrate the unfinished chapters of the partially approved worker")
         # An interrupted coordinator can be retried only once its old worker
         # no longer holds the job lock. Reuse of its attempt/session is forbidden.
-        blocked = [k for k, j in state["jobs"].items() if j["status"] in ("running", "failed", "needs_changes", "awaiting_supervisor")]
+        blocked = [k for k, j in state["jobs"].items()
+                   if j["status"] in ("running", "failed", "needs_changes", "awaiting_supervisor", "withdrawn")]
+        withdrawn = [k for k in blocked if state["jobs"][k]["status"] == "withdrawn"]
+        if withdrawn:
+            raise ValueError("director approval withdrawn; submit batch-review before the next wave: " + ", ".join(withdrawn))
         if blocked and not args.retry:
             raise ValueError("director review or explicit --retry required before the next wave: " + ", ".join(blocked))
         ready = [j for j in spec["jobs"] if state["jobs"][j["id"]]["status"] in
@@ -476,8 +504,19 @@ def review(project, args, result):
     if incoming.get("outline_sha256") != spec["outline"]["sha256"]:
         raise ValueError("director review must bind the current outline SHA")
     entry = state["jobs"].get(incoming["job_id"])
-    if entry is None or entry["status"] != "awaiting_supervisor":
-        raise ValueError("job is not awaiting director review")
+    decision = incoming["decision"]
+    allowed = ("approved",) if decision == "withdrawn" else ("awaiting_supervisor", "approved", "withdrawn", "needs_changes")
+    # Review the published prefix without marking the unproduced suffix as done.
+    if entry and entry["status"] == "failed" and entry["outputs"] and decision == "approved":
+        job = next(j for j in spec["jobs"] if j["id"] == incoming["job_id"])
+        members = read_json(checked_ref(project, job["ticket"]))["chapters"]
+        completed = [o["chapter_id"] for o in entry["outputs"]]
+        if (len(completed) < len(members) and not entry.get("rework")
+                and completed == [c["chapter_id"] for c in members[:len(completed)]]):
+            entry["partial"] = True
+            allowed += ("failed",)
+    if entry is None or entry["status"] not in allowed:
+        raise ValueError("job status does not allow this director decision")
     if not incoming["reviewer"].strip() or not incoming["note"].strip():
         raise ValueError("director review needs a named reviewer and continuity/style note")
     if len(incoming["chapters"]) != len(entry["outputs"]) or {c["chapter_id"] for c in incoming["chapters"]} != {c["chapter_id"] for c in entry["outputs"]}:
@@ -492,8 +531,10 @@ def review(project, args, result):
         if comment["plan_sha256"] != item["plan"]["sha256"] or not comment["note"].strip():
             raise ValueError("director chapter note/hash does not match worker output")
     assigned = {item["chapter_id"] for item in entry["outputs"]}
-    if incoming["decision"] == "needs_changes" and not incoming.get("corrections"):
+    if decision == "needs_changes" and not incoming.get("corrections"):
         raise ValueError("rework requires explicit bounded corrections, not a request to regenerate chapters")
+    if decision == "withdrawn" and incoming.get("corrections"):
+        raise ValueError("use needs_changes to submit bounded corrections")
     for correction in incoming.get("corrections", []):
         if correction["chapter_id"] not in assigned or not correction["text"].strip():
             raise ValueError("director correction is outside this worker's chapters")
@@ -502,7 +543,7 @@ def review(project, args, result):
             raise ValueError("director correction source range is invalid")
     destination = path.parent / "director-reviews" / f"{uuid.uuid4().hex}.json"
     write_json(destination, incoming)
-    if incoming["decision"] == "needs_changes":
+    if decision == "needs_changes":
         job = next(j for j in spec["jobs"] if j["id"] == incoming["job_id"])
         # Reject ambiguous targets or oversized patches while the job can still
         # receive corrected director feedback, before changing its state.
@@ -510,10 +551,10 @@ def review(project, args, result):
                    "reviews": [*entry["reviews"], file_ref(project, destination)]}
         prepare_dispatch(project, path.parent, spec, job, preview, "review-preview-" + uuid.uuid4().hex)
     entry["reviews"].append(file_ref(project, destination))
-    entry["status"] = "approved" if incoming["decision"] == "approved" else "needs_changes"
+    entry["status"] = decision
     write_json(path.with_name("state.json"), state)
     result["artifacts"]["director_review"] = relative(project, destination)
-    result["metrics"].update(job_id=incoming["job_id"], decision=incoming["decision"],
+    result["metrics"].update(job_id=incoming["job_id"], decision=decision,
                              outline_sha256=spec["outline"]["sha256"])
 
 

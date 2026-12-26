@@ -1,9 +1,10 @@
 """Bounded chapter → volume/group → book synthesis with source-backed citations."""
+import json
 from itertools import groupby
 
 from context_builder import compact
 from director_outline import beat
-from execution_control import Ledger, Paused, call_ceiling, digest
+from execution_control import Ledger, Paused, call_ceiling, digest, limits
 from pipeline_contract import atomic_write, local_path, read_json, sha256, validate_schema, write_json
 from preproduction import ask, directory, file_ref, save_prompts
 
@@ -21,9 +22,10 @@ def store(project, kind, value):
 
 def checked(project, ref):
     path = local_path(project.root, ref["path"])
-    if file_ref(project, path) != ref:
+    raw = path.read_bytes()
+    if {"path": path.relative_to(project.root).as_posix(), "sha256": sha256(raw)} != ref:
         raise ValueError("director synthesis evidence changed")
-    return read_json(path)
+    return json.loads(raw)
 
 
 def materials(project, chapters, volumes, inputs):
@@ -180,9 +182,11 @@ def synthesize_book(project, args, result, outline, groups, evidence):
     metrics.update(director_reused_volumes=coverage,
                    min_calls_before_cache=len(prompts) + 1 + sum(len(b) > 1 for b in batches),
                    max_calls_before_cache=2 * len(prompts), later_rounds=True)
-    with Ledger(project).db() as db:
+    ledger = Ledger(project)
+    with ledger.db() as db:
         used = db.execute("""SELECT COUNT(*) FROM events WHERE tier>=2 AND scope='director'
                            AND status NOT IN ('cached','paused','unsent')""").fetchone()[0]
+        owner = db.execute("SELECT batch FROM assignments WHERE scope='director'").fetchone()
     remaining = max(0, call_ceiling() - used)
     metrics["director_remaining_calls"] = remaining
     if args.dry_run:
@@ -194,12 +198,45 @@ def synthesize_book(project, args, result, outline, groups, evidence):
             raise
         metrics["director_route_blocker"] = str(exc)
         return None
+    managed = getattr(args, "director_calls", None) is not None
+    if managed:
+        contract = {"version": 1, "project_id": project.id, "inputs_sha256": outline["inputs_sha256"],
+                    "route": route, "approver": args.approver.strip(), "reuse_volumes": coverage,
+                    "prompts_sha256": digest([prompts, prompt(project, [], movement), GROUP_LIMIT, NOTE_LIMIT]),
+                    "ceilings": limits(calls=args.director_calls, fee=args.max_provider_microusd)}
+        if getattr(args, "successor_of", None):
+            contract["successor_of"] = args.successor_of
+        key = digest(contract)
+        contract_path = directory(project) / "director-budgets" / (key + ".json")
+        write_json(contract_path, contract)
+        contract_ref = file_ref(project, contract_path)
+        result["artifacts"]["director_contract"] = contract_ref["path"]
+        metrics.update(director_batch_sha256=key, director_route=route)
+        caps, charged = contract["ceilings"], limits(calls=ledger.unbatched_director_calls())
+        if owner and owner[0] == key:
+            caps, charged = ledger.active(key)["caps"], ledger.usage(key)
+        elif owner:
+            charged = ledger.usage(owner[0])
+            metrics["director_requires_migration_from"] = owner[0]
+        remaining = max(0, call_ceiling(caps["calls"]) - charged["calls"])
+        metrics.update(director_remaining_calls=remaining, director_ceilings=caps, director_used=charged)
+        if not args.dry_run:
+            if args.approved_director_sha256 != key:
+                raise ValueError("preview and confirm --approved-director-sha256 for these inputs, route and limits")
+            if "successor_of" in contract:
+                ledger.verify(key, contract)
+            ledger.approve(key, contract["ceilings"], contract, scopes=["director"])
+            args.approved_execution_id = key
+    elif owner:
+        remaining = metrics["director_remaining_calls"] = 0
+        metrics["director_budget_required"] = owner[0]
     found = sum((checkpoints / (digest([text, *route, []]) + ".json")).is_file() for text in prompts)
     metrics.update(director_leaf_checkpoints=found,
                    director_leaf_shortfall=max(0, len(prompts) - found - remaining))
     if args.dry_run:
         return None
-    if metrics["director_leaf_shortfall"] or (not found and metrics["min_calls_before_cache"] > remaining):
+    if not managed and (metrics["director_leaf_shortfall"] or
+                        (not found and metrics["min_calls_before_cache"] > remaining)):
         raise Paused("insufficient director call budget for synthesis, review dry-run or use manual outline-review")
 
     nodes = []
@@ -222,7 +259,12 @@ def synthesize_book(project, args, result, outline, groups, evidence):
                 raise ValueError("director checkpoint mismatch")
             body = doc["body"]
         else:
-            body = ask(project, args, text, f"{project.id}/director synthesis")
+            if managed and len(nodes) - hits >= remaining:
+                raise Paused("director budget exhausted: review batch-amend and resume with the same contract")
+            level = "book" if final else "reduce" if children else "leaf"
+            metrics.update(director_current_node=task, director_level=level)
+            args.explicit_retry = managed and getattr(args, "retry_director_node", None) == task
+            body = ask(project, args, text, f"{project.id}/director synthesis {level}")
         if not isinstance(body, dict):
             raise ValueError("expected a director synthesis object")
         if final:
@@ -238,7 +280,11 @@ def synthesize_book(project, args, result, outline, groups, evidence):
         else:
             ref = store(project, "interpretations", {"task": task, "route": route, "children": children, "body": body})
             write_json(checkpoint, ref)
+        metrics.pop("director_current_node", None)
+        metrics.pop("director_level", None)
         nodes.append(ref)
+        metrics.update(director_nodes=len(nodes), director_cache_hits=hits,
+                       director_remaining_calls=max(0, remaining - len(nodes) + hits))
         return body, ref["sha256"]
 
     def reduce_round(notes):

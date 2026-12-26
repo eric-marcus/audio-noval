@@ -10,7 +10,6 @@ import wave
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import fish_audiobook as fish
@@ -135,17 +134,9 @@ class RenderRevisionTests(unittest.TestCase):
         if "director_blocker" in self.cli("render", "--dry-run", *options)["metrics"]:
             approve_script(self.project, self.chapter)
         def child(command, _env=None):
-            values = {"plan": str(self.path), "config": str(self.root / "render-config.json"),
-                      "cache_dir": str(self.root / "artifacts/.run-cache"), "model": "s3-pro-free",
-                      "out_root": str(self.path.parent / "renders"), "input": None, "strict_voices": True,
-                      "expected_plan_sha256": file_sha256(self.path), "dry_run": False, "redo": None,
-                      "select": None, "scope": None, "global_remix": "--global-remix" in command}
-            for flag in ("project", "director-sha256", "redo", "select", "scope", "baseline-manifest", "legacy-manifest"):
-                if "--" + flag in command:
-                    values[flag.replace("-", "_")] = command[command.index("--" + flag) + 1]
             output = io.StringIO()
             with redirect_stdout(output):
-                code = fish.cmd_render(SimpleNamespace(**values))
+                code = fish.main(command[2:])
             return subprocess.CompletedProcess(command, code, output.getvalue(), "")
         synth = patch.object(fish, "synthesize", side_effect=fish.SceneError("requested redo failed")) if fail else patch.object(
             fish, "synthesize", return_value=(audio or tone(), [1]))

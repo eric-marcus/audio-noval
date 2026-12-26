@@ -96,8 +96,9 @@ def limits(syntheses=0, seconds=0, calls=20, fee=0):
     return amounts
 
 
-def call_ceiling():
-    limit = POLICY["model_calls_per_scope"]
+def call_ceiling(limit=None):
+    if limit is None:
+        limit = POLICY["model_calls_per_scope"]
     return max(0, min(limit, int(os.getenv("AUDIOBOOK_MAX_MODEL_CALLS", limit))))
 
 
@@ -125,6 +126,13 @@ class Ledger:
             db.execute("CREATE INDEX IF NOT EXISTS requests ON reservations(batch,request)")
 
             db.execute("CREATE TABLE IF NOT EXISTS assignments(scope TEXT PRIMARY KEY, batch TEXT NOT NULL)")
+
+            db.execute("""CREATE TABLE IF NOT EXISTS budget_heads(
+                batch TEXT PRIMARY KEY, origin TEXT NOT NULL, state TEXT NOT NULL,
+                ceilings TEXT NOT NULL, revision TEXT NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS budget_origin ON budget_heads(origin)")
+            db.execute("""CREATE TABLE IF NOT EXISTS budget_changes(
+                operation_id TEXT PRIMARY KEY, created REAL, approval TEXT UNIQUE, document TEXT)""")
 
             db.execute("""CREATE TABLE IF NOT EXISTS outcomes(
                 stage TEXT, chapter TEXT, run_sha TEXT, seconds REAL, evidence TEXT,
@@ -158,6 +166,22 @@ class Ledger:
             if not row or row[0] != digest(contract):
                 raise Paused("missing or changed batch approval")
 
+    @staticmethod
+    def terms(db, batch, *, active=True):
+        row = db.execute("""SELECT a.contract, COALESCE(h.origin,a.batch) AS origin,
+            COALESCE(h.state,'active') AS state, COALESCE(h.ceilings,a.ceilings) AS caps,
+            COALESCE(h.revision,a.contract) AS revision
+            FROM approvals a LEFT JOIN budget_heads h USING(batch) WHERE a.batch=?""", (batch,)).fetchone()
+        if not row:
+            raise Paused("unapproved batch")
+        if active and row["state"] != "active":
+            raise Paused("inactive batch: " + row["state"])
+        return {**row, "caps": json.loads(row["caps"])}
+
+    def active(self, batch):
+        with self.db() as db:
+            return self.terms(db, batch)
+
     def approve(self, identity, ceilings, contract, scopes=()):
         if not identity or set(ceilings) != set(limits()):
             raise ValueError("invalid batch approval")
@@ -173,21 +197,37 @@ class Ledger:
             db.execute("INSERT OR IGNORE INTO approvals VALUES (?,?,?)", values)
             if tuple(db.execute("SELECT * FROM approvals WHERE batch=?", (identity,)).fetchone()) != values:
                 raise Paused("batch terms or route changed")
+            self.terms(db, identity)
 
     @staticmethod
-    def _usage(db, batch):
+    def _usage(db, batch, *, pending=False, cumulative=True):
+        origin = Ledger.terms(db, batch, active=False)["origin"] if cumulative else batch
+        extra = " OR r.batch IN (SELECT batch FROM budget_heads WHERE origin=:origin)" if cumulative else ""
+        if cumulative and db.execute("""SELECT 1 FROM assignments a LEFT JOIN budget_heads h USING(batch)
+                WHERE a.scope='director' AND COALESCE(h.origin,a.batch)=?""", (origin,)).fetchone():
+            # Legacy director calls share the opening balance. Preserve their original event attribution.
+            extra += " OR (r.batch IS NULL AND stage='analysis' AND scope='director')"
+        unsettled = " AND status IN ('reserved','sending','unknown','auth','deferred')" if pending else ""
         return dict(db.execute("""SELECT COALESCE(SUM(syntheses),0) AS syntheses,
             TOTAL(gemini_seconds) AS gemini_seconds, COALESCE(SUM(calls),0) AS calls,
-            COALESCE(SUM(microusd),0) AS microusd FROM reservations WHERE batch=?""",
-            (batch,)).fetchone())
+            COALESCE(SUM(microusd),0) AS microusd FROM reservations r JOIN events ON id=event
+            WHERE (r.batch=:origin""" + extra + ")" + unsettled, {"origin": origin}).fetchone())
+
+    def unbatched_director_calls(self):
+        with self.db() as db:
+            return db.execute("""SELECT COALESCE(SUM(calls),0) FROM reservations JOIN events ON id=event
+                              WHERE batch IS NULL AND stage='analysis' AND scope='director'""").fetchone()[0]
 
     def usage(self, batch):
         with self.db() as db:
             return self._usage(db, batch)
 
     def _admit(self, db, batch, request, provider, amounts, explicit_retry=False):
+        terms = self.terms(db, batch) if batch else None
+        origin = terms["origin"] if terms else None
         previous = db.execute("""SELECT status,receipt FROM events JOIN reservations ON events.id=reservations.event
-            WHERE batch IS ? AND request=? ORDER BY event DESC LIMIT 1""", (batch, request)).fetchone()
+            WHERE (batch IS ? OR batch IN (SELECT batch FROM budget_heads WHERE origin=?))
+            AND request=? ORDER BY event DESC LIMIT 1""", (origin, origin, request)).fetchone()
         if previous and previous[0] in ("reserved", "unknown", "sending", "auth", "deferred"):
             raise Paused("request pending reconciliation: " + previous[0])
         if previous and previous[0] == "ok" and not explicit_retry and (batch or previous["receipt"]):
@@ -209,26 +249,44 @@ class Ledger:
             if held + fee > remaining:
                 raise Paused("provider balance exhausted")
         if batch:
-            row = db.execute("SELECT ceilings FROM approvals WHERE batch=?", (batch,)).fetchone()
-            if not row:
-                raise Paused("unapproved batch")
-            caps = json.loads(row[0])
+            caps = terms["caps"]
             used = self._usage(db, batch)
             for name, value in amounts.items():
                 if used[name] + value > caps[name]:
                     raise Paused("batch budget exhausted: " + name)
 
-    def sending(self, event):
+    @staticmethod
+    def _release(db, event, purpose):
+        updated = db.execute("UPDATE events SET status='unsent',purpose=? WHERE id=? AND status='reserved'",
+                             (purpose, event))
+        if updated.rowcount:
+            db.execute("""UPDATE reservations SET calls=0, gemini_seconds=0, syntheses=0,
+                          microusd=0 WHERE event=?""", (event,))
+        return bool(updated.rowcount)
+
+    def release_unsent(self, event, purpose):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return self._release(db, event, purpose)
+
+    def sending(self, event, *, validate=None):
         """Recheck authorization after queueing. Cancel only a provably unsent request."""
         refusal = None
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("""SELECT provider, microusd FROM reservations JOIN events
+            row = db.execute("""SELECT batch, provider, microusd FROM reservations JOIN events
                 ON events.id=reservations.event WHERE event=? AND status='reserved'""",
                 (event,)).fetchone()
             if not row:
                 raise Paused("request already dispatched")
-            if row["provider"]:
+            if validate:
+                validate(db)
+            if row["batch"]:
+                try:
+                    self.terms(db, row["batch"])
+                except Paused as exc:
+                    refusal = exc
+            if not refusal and row["provider"]:
                 try:
                     check_quota()
                     fee, remaining, observed = provider_quote(row["provider"])
@@ -241,9 +299,7 @@ class Ledger:
                 except Paused as exc:
                     refusal = exc
             if refusal:
-                db.execute("""UPDATE reservations SET calls=0, gemini_seconds=0, syntheses=0,
-                           microusd=0 WHERE event=?""", (event,))
-                db.execute("UPDATE events SET status='unsent',purpose=? WHERE id=?", (str(refusal), event))
+                self._release(db, event, str(refusal))
             else:
                 db.execute("UPDATE events SET status='sending' WHERE id=?", (event,))
         if refusal:
@@ -295,7 +351,7 @@ class Ledger:
 
     def reserve(self, stage, scope, task, *, target="", purpose="", amount=1, budget=None,
                 model=None, input_size=None, cached=False, actor=None, duration=None, on_admit=None,
-                batch=None, request_id=None, explicit_retry=False):
+                batch=None, request_id=None, explicit_retry=False, dispatch_binding=None):
         batch = batch or CURRENT_BATCH.get()
         tier, role, fixed = ROUTES[stage]
         provider = ("gemini" if stage in {"art", "full", "relisten"} else "astra" if stage == "blind"
@@ -319,6 +375,8 @@ class Ledger:
         reason = None
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            if stage == "worker" and not cached:
+                self.terms(db, scope)
             if stage == "audition":
                 voices = {r[0] for r in db.execute("SELECT DISTINCT target FROM events "
                           "WHERE scope=? AND stage='audition' AND status!='paused'", (scope,))}
@@ -327,10 +385,17 @@ class Ledger:
                     status = "paused"
             if not cached:
                 if tier >= 2:
-                    ceiling = call_ceiling()
-                    if (ceiling < 1 or db.execute(
-                            "SELECT COUNT(*) FROM events WHERE tier>=2 AND scope=? "
-                            "AND status NOT IN ('cached','paused','unsent')", (scope,)).fetchone()[0] >= ceiling):
+                    owner = None
+                    if stage == "analysis" and scope == "director":
+                        owner = db.execute("SELECT batch FROM assignments WHERE scope='director'").fetchone()
+                    if owner:
+                        if owner[0] != batch:
+                            raise Paused("use the approved director budget")
+                        ceiling = call_ceiling(self.terms(db, batch)["caps"]["calls"])
+                        if self._usage(db, batch)["calls"] >= ceiling:
+                            reason = "director budget exhausted"
+                    elif db.execute("""SELECT COUNT(*) FROM events WHERE tier>=2 AND scope=?
+                            AND status NOT IN ('cached','paused','unsent')""", (scope,)).fetchone()[0] >= call_ceiling():
                         reason = "scope model call budget exhausted"
                 base = " FROM events WHERE stage=? AND scope=? AND status NOT IN ('cached','paused','unsent')"
                 params = (stage, scope)
@@ -379,8 +444,8 @@ class Ledger:
                 (time.time(), stage, tier, actor or role, model or fixed, scope, target, task,
                  reason or purpose, amount, unit, budget, status, input_size, None))
             if status == "reserved" and (provider or synth):
-                db.execute("INSERT INTO reservations VALUES (?,?,?,?,?,?,?,?,NULL,NULL)",
-                           (row.lastrowid, batch, request, provider, *[amounts[k] for k in limits()]))
+                db.execute("INSERT INTO reservations VALUES (?,?,?,?,?,?,?,?,NULL,?)",
+                           (row.lastrowid, batch, request, provider, *[amounts[k] for k in limits()], dispatch_binding))
         if reason:
             raise Paused(reason)
         return row.lastrowid
@@ -396,7 +461,12 @@ class Ledger:
 
     def report(self):
         with self.db() as db:
-            batches = {row[0]: self._usage(db, row[0]) for row in db.execute("SELECT batch FROM approvals")}
+            identities = [r[0] for r in db.execute("SELECT batch FROM approvals")]
+            batches = {key: self._usage(db, key, cumulative=False) for key in identities}
+            changes = [{"approved_at": r["created"], "sha256": r["approval"], **json.loads(r["document"])["request"]}
+                       for r in db.execute("SELECT created,approval,document FROM budget_changes ORDER BY rowid")]
+            budgets = {key: {**self.terms(db, key, active=False), "cumulative": self._usage(db, key)}
+                       for key in identities}
             pending = [dict(row) for row in db.execute("""SELECT event,batch,stage,status,provider,request,microusd
                 FROM reservations JOIN events ON events.id=reservations.event
                 WHERE status IN ('reserved','sending','unknown','auth','deferred')""")]
@@ -432,7 +502,8 @@ class Ledger:
                 name: round(row["actual_microusd"] / duration, 2)
                 if duration and row["actual_microusd"] is not None and not row["unpriced_requests"] else None
                 for name, duration in hours.items()}
-        return {"output_hours": hours, "human_listening": labor, "rework": repairs, "batches": batches, "pending_requests": pending, "stages": stages, "quota": quota(), "policy": POLICY,
+        return {"output_hours": hours, "human_listening": labor, "rework": repairs, "batches": batches, "budgets": budgets,
+                "budget_changes": changes, "pending_requests": pending, "stages": stages, "quota": quota(), "policy": POLICY,
                 "model_call_ceiling_per_scope": call_ceiling()}
 
 

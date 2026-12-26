@@ -68,6 +68,18 @@ def pointer(project, chapter, plan_sha):
     return project.plan_path(chapter).parent / "director-reviews" / (plan_sha + ".json")
 
 
+def standalone_approval(project, path, bound):
+    ref = read_json(path)
+    document = read_json(checked_ref(project, ref))
+    review = read_json(checked_ref(project, document["review"]))
+    validate_schema(review, "review")
+    if (document["binding"] != bound or not document["note"].strip() or not review["reviewer"].strip()
+            or review["decision"] != "approved" or any(i["status"] == "open" for i in review["issues"])
+            or any(review[k] != bound[k] for k in ("project_id", "chapter_id", "plan_sha256"))):
+        raise ValueError("director review missing, withdrawn or stale")
+    return ref
+
+
 def record(project, chapter, plan, plan_sha, review_path, note):
     if test_mode(project) or "production" in plan:
         raise ValueError("standalone director review requires a non-batch production plan or pilot")
@@ -78,7 +90,16 @@ def record(project, chapter, plan, plan_sha, review_path, note):
              "note": note, "reviewed_at": datetime.now(timezone.utc).isoformat()}
     destination = review_path.with_suffix(".director.json")
     write_json(destination, value)
-    write_json(pointer(project, chapter, plan_sha), file_ref(project, destination))
+    path = pointer(project, chapter, plan_sha)
+    if review["decision"] == "approved" and path.is_file():
+        # Existing runs and execution contracts bind the original approval reference.
+        try:
+            standalone_approval(project, path, value["binding"])
+        except (KeyError, OSError, TypeError, ValueError):
+            pass
+        else:
+            return destination
+    write_json(path, file_ref(project, destination))
     return destination
 
 
@@ -91,7 +112,7 @@ def approval(project, chapter, plan, plan_sha):
     bound = binding(project, chapter, plan, plan_sha)
     origin = plan.get("production")
     if origin:
-        from production_batch import load
+        from production_batch import approval_ref, load
         batch = origin["batch_id"]
         _, spec, state = load(project, relative(project, project.output / "batches" / batch / "batch.json"))
         entry = state["jobs"].get(origin["job_id"])
@@ -100,19 +121,11 @@ def approval(project, chapter, plan, plan_sha):
                 or not entry or entry["status"] != "approved" or not any(
                     out["chapter_id"] == chapter["id"] and out["plan"] == expected for out in entry["outputs"])):
             raise ValueError("batch chapter requires director review of this plan first")
-        return {**bound, "review": entry["reviews"][-1]}
+        return {**bound, "review": approval_ref(project, entry)}
     path = pointer(project, chapter, plan_sha)
     if not path.is_file():
         raise ValueError("director approval required, use review --director --note for this plan SHA")
-    ref = read_json(path)
-    document = read_json(checked_ref(project, ref))
-    review = read_json(checked_ref(project, document["review"]))
-    validate_schema(review, "review")
-    if (document["binding"] != bound or not document["note"].strip() or not review["reviewer"].strip()
-            or review["decision"] != "approved" or any(i["status"] == "open" for i in review["issues"])
-            or any(review[k] != bound[k] for k in ("project_id", "chapter_id", "plan_sha256"))):
-        raise ValueError("director review missing, withdrawn or stale")
-    return {**bound, "review": ref}
+    return {**bound, "review": standalone_approval(project, path, bound)}
 
 
 def verify_run(project, chapter, plan, plan_sha, run, *, pilot=False):

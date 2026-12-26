@@ -6,7 +6,7 @@
   "properties": {
     "outline_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"},
     "job_id": {"type": "string"}, "reviewer": {"type": "string", "minLength": 1},
-    "decision": {"enum": ["approved", "needs_changes"]}, "note": {"type": "string", "minLength": 1, "maxLength": 2000},
+    "decision": {"enum": ["approved", "needs_changes", "withdrawn"]}, "note": {"type": "string", "minLength": 1, "maxLength": 2000},
     "corrections": {"type": "array", "maxItems": 8, "items": {
       "type": "object", "additionalProperties": false, "required": ["chapter_id", "start_line", "end_line", "text"],
       "properties": {"chapter_id": {"type": "string"}, "start_line": {"type": "integer", "minimum": 1},

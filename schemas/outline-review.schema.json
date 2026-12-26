@@ -11,7 +11,19 @@
     "reviewer": {"$ref": "#/$defs/text"}, "note": {"$ref": "#/$defs/text"},
     "core_roles": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"},
                    "contains": {"const": "narrator"}},
-    "body": {"type": "object"}, "resolutions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}}
+    "body": {"type": "object"}, "resolutions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}},
+    "performance_guidance": {"type": "array", "uniqueItems": true, "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["chapter_id", "start_line", "end_line", "evidence", "cue"],
+      "properties": {
+        "chapter_id": {"type": "string", "minLength": 1},
+        "start_line": {"type": "integer", "minimum": 1},
+        "end_line": {"type": "integer", "minimum": 1},
+        "evidence": {"type": "string", "pattern": "^[a-f0-9]{20}$"},
+        "cue": {"enum": ["hold_back", "build_pressure", "break_composure", "quiet_response",
+                         "measured_pace", "quicker_phrasing", "brief_pause", "gentle_emphasis", "light_breath", "clear_articulation"]}
+      }
+    }}
   },
   "$defs": {
     "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},

@@ -439,6 +439,10 @@ def markdown(bible):
 
 
 def build(project, args, result):
+    if (args.director_calls is not None or args.max_provider_microusd or args.approved_director_sha256
+            or args.approver or args.retry_director_node or args.successor_of):
+        if not args.director_model or args.director_calls is None or not (args.approver or "").strip():
+            raise ValueError("director budget requires --director-model, --director-calls and --approver")
     if args.reuse_volume_analyses and not args.director_model:
         raise ValueError("--reuse-volume-analyses requires --director-model")
     path = bible_path(project)
@@ -461,7 +465,14 @@ def build(project, args, result):
         "chapters": list(chapters), "groups": groups, "citations": citations})
     result["artifacts"]["director_evidence"] = evidence["path"]
     if args.director_model or args.dry_run:
-        document = synthesize_book(project, args, result, director, groups, citations)
+        try:
+            document = synthesize_book(project, args, result, director, groups, citations)
+        finally:
+            if getattr(args, "approved_execution_id", None):
+                from execution_control import Ledger, call_ceiling
+                used = Ledger(project).usage(args.approved_execution_id)
+                available = call_ceiling(result["metrics"]["director_ceilings"]["calls"]) - used["calls"]
+                result["metrics"].update(director_used=used, director_remaining_calls=max(0, available))
         if args.dry_run:
             return
         if inputs != all_inputs(project)[2]:

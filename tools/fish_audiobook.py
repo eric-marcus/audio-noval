@@ -41,6 +41,7 @@ from pathlib import Path
 API_TTS = os.environ.get("FISH_API_TTS", "https://api.fish.audio/v1/tts")
 API_MODELS = "https://api.fish.audio/model"
 DEFAULT_MODEL = "s3-pro-free"
+RENDER_PAUSED = 75
 
 
 class Fatal(Exception):
@@ -797,14 +798,18 @@ def sha256_file(path):
 
 def cmd_render(args):
     # Cache assets and occurrence selections are separate in manifest v3.
+    from execution_control import Paused
     from render_revision import render
     try:
         return render(args)
+    except Paused as exc:
+        log(f"PAUSED={exc}")
+        return RENDER_PAUSED
     except (ValueError, OSError) as exc:
         raise Fatal(str(exc)) from exc
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -841,9 +846,10 @@ def main():
     p_render.add_argument("--director-sha256", help="director approval digest from the project preflight")
     p_render.add_argument("--expected-requests")
     p_render.add_argument("--expected-plan-sha256", help="refuse a plan different from the approved SHA-256")
+    p_render.add_argument("--render-reservation", type=int, help=argparse.SUPPRESS)
     p_render.set_defaults(func=cmd_render)
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         return args.func(args)
     except Fatal as exc:

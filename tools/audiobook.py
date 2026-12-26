@@ -138,7 +138,7 @@ def checkpoint_dir(project, chapter, args, source_sha, prepared):
     from model_client import route_binding
     engine, model, settings = route_binding(args.engine, args.model)
     identity = [engine, model, settings, os.getenv("AUDIOBOOK_TEMPERATURE"), os.getenv("AUDIOBOOK_MAX_TOKENS"), source_sha, sha256(project.path.read_bytes()),
-                args.worker_ticket, [packet["prompt_sha256"] for _, packet in prepared]]
+                getattr(args, "checkpoint_ticket", args.worker_ticket), [packet["prompt_sha256"] for _, packet in prepared]]
     key = sha256(json.dumps(identity, sort_keys=True).encode())
     return project.plan_path(chapter).parent / "generation-checkpoints" / key
 
@@ -152,6 +152,9 @@ def operate(args, project, chapter, result):
     if args.command == "cost-report":
         from execution_control import report
         return report(project, result)
+    if args.command in ("batch-amend", "batch-cancel", "batch-migrate"):
+        from budget_control import operate as change_budget
+        return change_budget(project, args, result)
     guard(project, chapter, args.command)
     if args.command == "tts-benchmark":
         from s3_free_benchmark import operate as benchmark
@@ -435,6 +438,7 @@ def operate(args, project, chapter, result):
 
         from render_revision import prepare
         preflight = SimpleNamespace(plan=str(plan_path), config=str(config) if config else None,
+            input=str(local_path(project.root, chapter["source"])), out_root=str(plan_path.parent / "renders"),
             cache_dir=str(cache_root), model=model, strict_voices=True, expected_plan_sha256=plan_sha,
             redo=args.redo, select=effective_select, scope=args.scope, global_remix=args.global_remix,
             baseline_manifest=str(checked(project, accepted["manifest"])) if accepted else None)
@@ -471,16 +475,18 @@ def operate(args, project, chapter, result):
             return
         if args.approved_sha256 != plan_sha:
             raise ValueError("render requires --approved-sha256 matching the reviewed plan")
+        preflight.director_sha256 = digest(evidence)
+        preflight.expected_requests = str(requests)
         command = [sys.executable, str(HERE / "fish_audiobook.py"), "render", "--plan", str(plan_path),
-                   "--input", str(local_path(project.root, chapter["source"])), "--out-root",
-                   str(plan_path.parent / "renders"), "--cache-dir", str(cache_root), "--model", model,
+                   "--input", preflight.input, "--out-root", preflight.out_root,
+                   "--cache-dir", str(cache_root), "--model", model,
                    "--strict-voices", "--expected-plan-sha256", plan_sha,
-                   "--project", str(project.path), "--director-sha256", digest(evidence)]
+                   "--project", str(project.path), "--director-sha256", preflight.director_sha256]
         if config:
             command += ["--config", str(config)]
         if args.redo:
             command += ["--redo", args.redo]
-        command += ["--expected-requests", str(requests)]
+        command += ["--expected-requests", preflight.expected_requests]
         if effective_select:
             command += ["--select", effective_select]
         if accepted:
@@ -501,22 +507,35 @@ def operate(args, project, chapter, result):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("another chapter is rendering; retry after it finishes")
-            from execution_control import Ledger
+            from execution_control import CURRENT_BATCH, Ledger
+            from render_budget import check_assignment, render_binding
             if approval(project, chapter, plan, plan_sha) != evidence:
                 raise ValueError("director approval changed during preflight")
             ledger = Ledger(project)
+            with ledger.db() as db:
+                check_assignment(db, chapter["id"], plan_sha, CURRENT_BATCH.get())
             count = result["metrics"]["to_synthesize"]
             task = digest([plan_sha, args.redo, effective_select, getattr(args, "execution_round", None)])
+            binding = render_binding(project, preflight, plan_sha, request_document, impact, _cfg, _old)
             event = ledger.reserve("render", chapter["id"], task, model=model,
                                    amount=count or len(_runs), budget=count or None,
                                    input_size=sum(len(r["compiled"]) for r in _runs),
-                                   purpose=args.redo or "approved plan", cached=not count)
-            if result["metrics"]["cached"] and count:
-                ledger.reserve("render", chapter["id"], task, amount=result["metrics"]["cached"], cached=True)
-            if count:
-                ledger.sending(event)
-            proc = child(command, env)
-            ledger.finish(event, status="unknown" if proc.returncode else "ok")
+                                   purpose=args.redo or "approved plan", cached=not count,
+                                   dispatch_binding=binding)
+            proc = None
+            try:
+                if count:
+                    command += ["--render-reservation", str(event)]
+                    if result["metrics"]["cached"]:
+                        ledger.reserve("render", chapter["id"], task, amount=result["metrics"]["cached"], cached=True)
+                proc = child(command, env)
+            finally:
+                if count and not ledger.release_unsent(event, "Fish renderer exited before dispatch"):
+                    ledger.finish(event, status="unknown" if proc is None or proc.returncode else "ok")
+        if proc.returncode == fish.RENDER_PAUSED:
+            reason = next((line.removeprefix("PAUSED=") for line in proc.stdout.splitlines()
+                           if line.startswith("PAUSED=")), "Fish render dispatch paused")
+            raise Paused(reason)
         result["metrics"]["exit_code"] = proc.returncode
         for line in proc.stdout.splitlines():
             if line.startswith("OUTPUT_DIR="):
@@ -585,6 +604,19 @@ def main(argv=None):
     book.add_argument("--title", required=True)
     book.add_argument("--language", default="zh")
     book.add_argument("--root", help="override the repository root that contains books/ (default: checkout root)")
+    for action in ("batch-amend", "batch-cancel", "batch-migrate"):
+        cmd = sub.add_parser(action, help="preview a budget decision, then confirm its SHA")
+        cmd.add_argument("--project", required=True, type=Path)
+        cmd.add_argument("--batch-id", required=True)
+        cmd.add_argument("--operation-id", required=True)
+        cmd.add_argument("--approver", required=True)
+        cmd.add_argument("--reason", required=True)
+        cmd.add_argument("--approved-change-sha256")
+        if action == "batch-amend":
+            for field in ("calls", "microusd", "syntheses", "gemini-seconds"):
+                cmd.add_argument("--add-" + field, type=int, default=0)
+        if action == "batch-migrate":
+            cmd.add_argument("--to", help="target auto-produce or director preview SHA, omit for script route")
     sub.add_parser("cost-report").add_argument("--project", required=True, type=Path)
     bench = sub.add_parser("tts-benchmark", help="preview, render or blind-score repeated S3 pairs")
     bench.add_argument("--project", required=True, type=Path)
@@ -641,6 +673,7 @@ def main(argv=None):
             cmd.add_argument("--max-provider-microusd", type=int, default=0)
             cmd.add_argument("--max-syntheses", type=int, default=0, help="total new run takes including repairs")
             cmd.add_argument("--max-redos", type=int, default=1, help="extra localized renders per chapter")
+            cmd.add_argument("--successor-of", help="previous batch ID for a replacement preview")
             cmd.add_argument("--approved-batch-sha256", help="execute/resume this exact preview, otherwise dry run")
     for name in ("inspect", "index-voices", "import-plan", "generate", "validate", "render", "qc", "review", "voice-check",
                  "quality-template", "listen-review", "quality", "deliver", "patch-plan",
@@ -787,6 +820,12 @@ def main(argv=None):
             choice.add_argument("--input", help="import an external Analysis v1 instead of calling a model")
             choice.add_argument("--dry-run", action="store_true")
         if name == "build-bible":
+            cmd.add_argument("--retry-director-node", help="retry only the named uncached node after reviewing its receipt")
+            cmd.add_argument("--successor-of", help="previous batch ID for a replacement preview")
+            cmd.add_argument("--director-calls", type=int, help="preview a bounded director synthesis contract")
+            cmd.add_argument("--max-provider-microusd", type=int, default=0)
+            cmd.add_argument("--approved-director-sha256")
+            cmd.add_argument("--approver")
             cmd.add_argument("--director-model", action="store_true",
                              help="request an evidence-bound interpretation on the analysis route")
             cmd.add_argument("--reuse-volume-analyses", action="store_true",
@@ -825,7 +864,10 @@ def main(argv=None):
                 lock = stack.enter_context((project.output / ".locks" / "project.lock").open("a"))
                 try:
                     mode = fcntl.LOCK_SH if chapter or args.command == "batch-run" else fcntl.LOCK_EX
-                    fcntl.flock(lock, mode | fcntl.LOCK_NB)
+                    # Cancellation uses only the ledger write lock so an active coordinator
+                    # cannot prevent the operator from freezing subsequent dispatches.
+                    if args.command != "batch-cancel":
+                        fcntl.flock(lock, mode | fcntl.LOCK_NB)
                     if chapter:
                         chapter_lock = stack.enter_context((project.output / ".locks" / f"{args.chapter}.lock").open("a"))
                         fcntl.flock(chapter_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

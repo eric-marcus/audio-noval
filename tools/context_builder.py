@@ -2,8 +2,8 @@
 import json
 import re
 
-from local_direction import local_direction
-from pipeline_contract import local_path, read_json, sha256
+from local_direction import approved_direction, local_direction
+from pipeline_contract import local_path, sha256
 from preproduction import analysis_path, approved_bible, load_chapter, relative
 from scene_direction import SCENE_PROMPT, memory_support
 
@@ -63,9 +63,15 @@ class ContextBuilder:
         self.bible, self.bible_sha = approved_bible(project) if load_bible else (None, None)
         outline = (self.bible or {}).get("outline")
         self.directed = False
+        self.performance_guidance = []
         if outline:
-            version = read_json(local_path(project.root, outline["path"]))["schema_version"]
+            from director_synthesis import checked
+            outline = checked(project, outline)
+            version = outline["schema_version"]
             self.directed = version in ("2.0", "3.0")
+            if version == "3.0":
+                review = checked(project, outline["interpretation"])["review"]
+                self.performance_guidance = review.get("performance_guidance", [])
         self.documents = {}
         self.analysis_refs = {}
         self.performance_assets = {}
@@ -256,6 +262,7 @@ class ContextBuilder:
             description = self.project.voices[name].get("description")
             if description:
                 candidates.append({"kind": "voice_brief", "speaker": name, "description": description})
+        candidates.extend(approved_direction(self.performance_guidance, chapter["id"], start, end))
         beats = []
         if doc:
             for beat in doc["beats"]:

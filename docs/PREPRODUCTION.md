@@ -135,7 +135,22 @@ python tools/audiobook.py build-bible --project books/my-book/project.json --dir
 
 默认模型路径中，每章的情节、角色关系、知情状态、伏笔和疑问均进入材料。真实卷另含已验证的卷分析，无卷章按顺序分组，登记范围只作补充。长卷先分批归纳再卷内合并，随后跨卷综合。每次提示最多 12000 字符，中间答复最多 1800 字符，单条材料过长会报错。现有连续阶段负责定位转折，完整人物和伏笔档案从 `artifacts.director_profiles` 回查。
 
-预演只保存首层提示和本地资料，不替换 Bible。`metrics.min_calls_before_cache` 与 `max_calls_before_cache` 是冷启动调用上下界。`director_leaf_checkpoints` 统计首层已有检查点，执行时再验内容。`director_remaining_calls` 是当前导演范围的调用余额，`director_leaf_shortfall` 仅计算首层缺口。后续层数依赖实际回答。无分析路由时查看 `director_route_blocker`。模型走现有 analysis 路由和账本，来源、提示、子节点或路线变更会使关联缓存失效。首层缺口明确或无缓存时最低所需调用超过剩余额度，执行会在首次模型请求前暂停。后续额度不足保留已落盘的节点。长书超出授权时可由导演依照同一材料人工综合。
+预演只保存首层提示和本地资料，不替换 Bible。`metrics.min_calls_before_cache` 与 `max_calls_before_cache` 是冷启动调用上下界。`director_leaf_checkpoints` 统计首层已有检查点，执行时再验内容。`director_remaining_calls` 是当前导演范围的调用余额，`director_leaf_shortfall` 仅计算首层缺口。后续层数依赖实际回答。无分析路由时查看 `director_route_blocker`。模型走现有 analysis 路由和账本，来源、提示、子节点或路线变更会使关联缓存失效。沿用默认额度时，若首层缺口明确或无缓存时最低所需调用超过剩余额度，执行会在首次模型请求前暂停。后续额度不足保留已落盘的节点。长书超出授权时可由导演依照同一材料人工综合。
+
+#### 长篇分阶段授权
+
+需要按阶段放行时，指定本次全书综合的累计调用上限、费用上限和审批人。下面以首批 20 次、供应商额外费用 0 微美元为例。预演得到的 `metrics.director_batch_sha256` 同时是账本批次 ID。检查 `artifacts.director_contract`、首层提示、估计上下界和路线。第二条命令仅在人工核定后执行。
+
+```bash
+job=(python tools/audiobook.py build-bible --project "$project" --director-model
+     --director-calls 20 --max-provider-microusd 0 --approver "$reviewer")
+"${job[@]}" --dry-run
+"${job[@]}" --approved-director-sha256 "$reviewed_director_sha"
+```
+
+首层、归并层、全书终稿和每次重试共享这笔额度。合同绑定输入树、分组与提示、分析模型及端点摘要、复用选项、上限和审批人。仅此显式审批可超过默认的 20 次。历史导演请求仍占用额度。可信额度、供应商报价、环境上限与单任务重试限制仍会生效。
+
+预算耗尽会暂停并保留已校验节点。按[预算变更](EXECUTION_CONTROL.md#预算变更)追加后，沿用原参数和原 SHA 续跑。变更输入或路由时先重新预演，再核准迁移。已发送但缺少有效结果时先检查 `cost-report`，待核请求先核销。对已结算但答复未通过结构验证的单个节点，可经人工确认带上 `--retry-director-node` 与错误回执中 `metrics.director_current_node` 的值。该参数不释放上次费用，也不允许覆盖有效缓存。
 
 #### 导演审核步骤
 

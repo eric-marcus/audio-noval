@@ -78,7 +78,7 @@ def prepare(args):
             raise ValueError("legacy adoption requires a complete manifest v2")
     warnings = []
     runs = fish.plan_runs(plan, cfg["compile"])
-    project_plan = "project_id" in json.loads(raw)
+    project_plan = is_project_plan(args, json.loads(raw))
     voices = fish.resolve_voices(plan, fish.base_language(plan["language"]), warnings,
                                  strict=project_plan or special or getattr(args, "strict_voices", False))
     if legacy and [r["id"] for r in legacy["scenes"]] != [r["id"] for r in runs]:
@@ -183,6 +183,11 @@ def request_list(runs, cfg, model, plan, impact, *, plan_sha256=None):
     return document
 
 
+def is_project_plan(args, original):
+    return bool(getattr(args, "project", None) or getattr(args, "render_reservation", None) is not None
+                or {"project_id", "bible_sha256", "workflow"} & original.keys())
+
+
 def render(args):
     import fish_audiobook as fish
     # Preserve CLI defaults for direct/legacy callers as well as the generic adapter.
@@ -200,14 +205,16 @@ def render(args):
         fish.log("DRY RUN: nothing synthesized")
         return 0
     original = json.loads(raw)
-    if "project_id" in original or "bible_sha256" in original or "workflow" in original:
+    reservation = None
+    if is_project_plan(args, original):
         from director_gate import approval
-        from execution_control import digest
+        from execution_control import Ledger, Paused, digest
         from pipeline_contract import Project, local_path
+        from render_budget import dispatch, render_binding
         if not getattr(args, "project", None):
             raise ValueError("project plans require the audiobook render approval workflow")
         project = Project(args.project)
-        chapter = project.chapter(original["chapter_id"])
+        chapter = project.chapter(original.get("chapter_id"))
         project.validate_plan(original, chapter)
         config = project.data.get("render", {}).get("config")
         expected = fish.load_config(local_path(project.root, config) if config else None)[0]
@@ -216,6 +223,12 @@ def render(args):
                 or args.expected_plan_sha256 != plan_sha
                 or digest(approval(project, chapter, original, plan_sha)) != args.director_sha256):
             raise ValueError("project, rendering setup or director approval changed")
+        count = len(impact["synthesize_runs"])
+        if count:
+            reservation = getattr(args, "render_reservation", None)
+            if type(reservation) is not int or not 0 < reservation <= 2**63 - 1:
+                raise Paused("project Fish synthesis requires a render cost reservation")
+            binding = render_binding(project, args, plan_sha, requests, impact, cfg, old)
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise ValueError("ffmpeg and ffprobe are required for rendering")
     out = fish.unique_dir(out_root, f"{fish.slugify(plan['summary'])}-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
@@ -245,6 +258,9 @@ def render(args):
                 row.update(rework_status="failed", error="shared content synthesis failed")
                 failures.append({"run_id": row["id"], "error": row["error"]})
         if row["_needs_synth"]:
+            if reservation is not None:
+                dispatch(Ledger(project), reservation, chapter["id"], plan_sha, args.model, binding, count)
+                reservation = None
             try:
                 payload = request["payload"]
                 audio, attempts = fish.synthesize(payload["text"], payload["reference_id"], payload["language"],

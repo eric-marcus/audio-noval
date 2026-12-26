@@ -2,6 +2,28 @@
 from dialogue_particles import QUOTES
 
 
+APPROVED_CUES = {
+    "hold_back": "Keep the surface conversational. Let the strain register only in the last stressed word.",
+    "build_pressure": "Start restrained. Shorten the gaps and build pressure through the exchange.",
+    "break_composure": "Hold the opening steady, then let one phrase break the rhythm. Avoid a sustained shout.",
+    "quiet_response": "Let the previous line land. Answer in a quieter register with deliberate spacing.",
+    "measured_pace": "Keep an even, measured pace.",
+    "quicker_phrasing": "Move through these phrases a little faster.",
+    "brief_pause": "Leave a brief pause at a natural phrase boundary.",
+    "gentle_emphasis": "Give the stressed words a little more weight.",
+    "light_breath": "Keep breaths light between phrases.",
+    "clear_articulation": "Give each word a clear onset.",
+}
+
+
+def approved_direction(guidance, chapter_id, start, end):
+    """Project only stock, line-scoped cues out of the approved review."""
+    visible = {(row["start_line"], row["end_line"], row["cue"]) for row in guidance
+               if row["chapter_id"] == chapter_id and start <= row["start_line"] <= row["end_line"] <= end}
+    return [{"kind": "director_performance", "start_line": lo, "end_line": hi, "cue": APPROVED_CUES[cue]}
+            for lo, hi, cue in sorted(visible)]
+
+
 def pacing(beats):
     """Anchor advice only to visible beats, keeping overlapping evidence together."""
     spans = []

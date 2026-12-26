@@ -5,6 +5,7 @@ from context_builder import compact
 from director_outline import LIMIT, publish_outline
 from director_profiles import validate_profiles
 from director_synthesis import checked, materials, store, validate_book
+from local_direction import APPROVED_CUES
 from pipeline_contract import atomic_write, file_sha256, local_path, read_json, validate_schema, write_json
 from preproduction import all_inputs, bible_path, directory, relative, validate_bible
 
@@ -20,7 +21,7 @@ def template(project, bible, outline, result):
     review = {"schema_version": "1.0", "project_id": project.id, "draft_sha256": draft,
               "outline_sha256": bible["outline"]["sha256"], "evidence_sha256": bible["director_evidence"]["sha256"],
               "decision": "pending", "reviewer": "", "note": "", "core_roles": ["narrator"],
-              "body": body, "resolutions": {}}
+              "body": body, "resolutions": {}, "performance_guidance": []}
     path = directory(project) / f"outline-review-{draft[:16]}.json"
     if not path.exists():
         write_json(path, review)
@@ -48,6 +49,12 @@ def director_brief(project, bible, review, citations, result):
     for stage in body["movements"]:
         lines.extend([f"## {stage['from']} → {stage['through']}", "", stage["subtext"], "",
                       stage["delivery"], "", references(stage), ""])
+    if review.get("performance_guidance"):
+        lines.extend(["## 编剧局部表演提示", ""])
+        for row in review["performance_guidance"]:
+            anchor = references({"evidence": [row["evidence"]]})
+            lines.extend([f"{row['chapter_id']} L{row['start_line']}–{row['end_line']} · "
+                          f"{APPROVED_CUES[row['cue']]} {anchor}", ""])
     if review["resolutions"]:
         lines.extend(["## 争议处置", ""])
         for question, decision in review["resolutions"].items():
@@ -83,6 +90,16 @@ def validate_approval(project, bible, outline):
         raise ValueError("director evidence changed")
 
 
+def validate_guidance(rows, citations):
+    for row in rows:
+        evidence = citations.get(row["evidence"])
+        sources = evidence["sources"] if evidence else []
+        if (not sources or any(ref["chapter_id"] != row["chapter_id"] for ref in sources)
+                or row["start_line"] != min(ref["start_line"] for ref in sources)
+                or row["end_line"] != max(ref["end_line"] for ref in sources)):
+            raise ValueError("performance guidance must match the exact span of known single-chapter evidence")
+
+
 def review_outline(project, args, result):
     from preproduction import publish_draft
     path = bible_path(project)
@@ -114,6 +131,7 @@ def review_outline(project, args, result):
         raise ValueError("director evidence does not match verified analyses")
     body = review["body"]
     validate_book(body, outline, evidence["citations"], list(bible["chapters"]))
+    validate_guidance(review.get("performance_guidance", []), citations)
     unresolved = set(body["uncertainties"])
     unresolved.update(item["text"] for item in body["findings"] if item["kind"] == "uncertain")
     if "interpretation" in outline:

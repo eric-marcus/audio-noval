@@ -74,6 +74,8 @@ def preview(project, args, asr, result):
                 "config_sha256": file_sha256(local_path(project.root, config)) if config else None,
                 "max_syntheses": args.max_syntheses, "max_redos": args.max_redos,
                 "gemini_model": gemini_audio.MODEL, "gemini_seconds": args.gemini_seconds, "asr_argv_sha256": digest(asr), "chapters": []}
+    if getattr(args, "successor_of", None):
+        contract["successor_of"] = args.successor_of
     previews = []
     for identity in args.members:
         chapter = project.chapter(identity)
@@ -119,10 +121,13 @@ class Production:
         self.project = project
         self.ledger = Ledger(project)
         self.key = key
+        if "successor_of" in contract:
+            self.ledger.verify(key, contract)
         self.ledger.approve(key, contract["ceilings"], contract,
                             scopes=["render/" + c["chapter_id"] + "/" + c["plan_sha256"]
                                     for c in contract["chapters"]])
-        self.policy = contract
+        caps = self.ledger.active(key)["caps"]
+        self.policy = {**contract, "max_syntheses": caps["syntheses"], "gemini_seconds": caps["gemini_seconds"]}
         self.asr = asr
         self.path = folder / "progress.json"
         self.state = read_json(self.path) if self.path.exists() else {
@@ -188,7 +193,7 @@ class Production:
                 job["unresolved"] = sorted({i["run_id"] for i in reports[job["best"]]["issues"]
                                              if i.get("retryable") and i.get("run_id")})
                 self.save()
-                if len(history) > self.policy["max_redos"]:
+                if len(history) + job.get("prior_redos", 0) > self.policy["max_redos"]:
                     return
                 best = job["best"]
                 redo = repair_target(reports[best], locked, [a["redo"] for a in history])
