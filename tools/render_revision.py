@@ -77,9 +77,9 @@ def prepare(args):
         if legacy.get("manifest_version") != 2 or any(r.get("status") != "ok" or not r.get("take") for r in legacy["scenes"]):
             raise ValueError("legacy adoption requires a complete manifest v2")
     warnings = []
+    runs = fish.plan_runs(plan, cfg["compile"])
     voices = fish.resolve_voices(plan, fish.base_language(plan["language"]), warnings,
                                  strict=special or getattr(args, "strict_voices", False))
-    runs = fish.plan_runs(plan, cfg["compile"])
     if legacy and [r["id"] for r in legacy["scenes"]] != [r["id"] for r in runs]:
         raise ValueError("legacy run occurrence order differs from current plan")
     cache = fish.RunCache(Path(args.cache_dir).resolve(), cfg["request"]["format"])
@@ -164,14 +164,22 @@ def prepare(args):
     return path, raw, plan, cfg, voices, runs, cache, old, old_path, impact, warnings
 
 
-def request_list(runs, cfg, model, plan, impact):
+def request_list(runs, cfg, model, plan, impact, *, plan_sha256=None):
     import fish_audiobook as fish
-    return {"compiler": cfg["compile"].get("profile","legacy") + "/1", "model": model,
+    from delivery_trace import build
+
+    profile = cfg["compile"].get("profile", "legacy")
+    document = {"compiler": profile + "/1", "model": model,
             "runs": [{"id": r["id"], "key": r["key"], "take": r["take"],
                       "synthesize": r["id"] in impact["synthesize_runs"],
                       "mapping": r.get("mapping", []),
                       "payload": r.get("payload") or dict(cfg["request"], text=r["compiled"],
                           reference_id=[r["voice"]], language=fish.base_language(plan["language"]))} for r in runs]}
+    if trace := build(plan, runs, profile):
+        document["delivery_trace"] = trace
+        if plan_sha256:
+            document["plan_sha256"] = plan_sha256
+    return document
 
 
 def render(args):
@@ -181,7 +189,8 @@ def render(args):
     args = copy.copy(args)
     args.cache_dir = args.cache_dir or str(out_root / ".run-cache")
     path, raw, plan, cfg, voices, runs, cache, old, old_path, impact, warnings = prepare(args)
-    requests = request_list(runs, cfg, args.model, plan, impact)
+    plan_sha = sha256(raw)
+    requests = request_list(runs, cfg, args.model, plan, impact, plan_sha256=plan_sha)
     if getattr(args, "expected_requests", None) and requests != json.loads(Path(args.expected_requests).read_bytes()):
         raise ValueError("render requests changed since preflight")
     fish.log("IMPACT=" + json.dumps(impact, ensure_ascii=False))
@@ -196,13 +205,17 @@ def render(args):
     (out / "scenes").mkdir()
     atomic_write(out / "plan.json", raw)
     write_json(out / "requests.json", requests)
+    if "delivery_trace" in requests:
+        from delivery_trace import review_markdown
+
+        atomic_write(out / "delivery-trace.md", review_markdown(requests, plan_sha).encode())
     failures, ok, produced = [], [], {}
     previous = {r["id"]: r for r in old["scenes"]} if old else {}
     frozen = bool(old and not impact["global_remix"])
     gains = copy.deepcopy(old["speaker_gain_db"]) if frozen else {}
     if frozen and {r["speaker"] for r in runs} - gains.keys():
         raise ValueError("new speaker requires explicit global remix and full review")
-    for row in runs:
+    for row, request in zip(runs, requests["runs"]):
         row.update(status="ok", attempts=[], cached=not row["_needs_synth"], rework_status="complete")
         src = row.pop("_source")
         reused_from = row.pop("_reuse_from", None)
@@ -215,7 +228,9 @@ def render(args):
                 failures.append({"run_id": row["id"], "error": row["error"]})
         if row["_needs_synth"]:
             try:
-                audio, attempts = fish.synthesize(row["compiled"], row.get("payload", {}).get("reference_id", [row["voice"]]), fish.base_language(plan["language"]), args.model, cfg["request"], max_attempts=1)
+                payload = request["payload"]
+                audio, attempts = fish.synthesize(payload["text"], payload["reference_id"], payload["language"],
+                                                  args.model, cfg["request"], max_attempts=1)
                 if "payload" in row:
                     import s3_free
                     try:

@@ -31,4 +31,4 @@ description: 通用有声书剧本编辑与复核：逐句对照原文，检查�
 
 禁止以虚构编辑人、审核结论、来源证据或占位计划满足门槛。事实不足时保留未决项并交编辑者判断。
 
-按[场景表演指南](../../docs/SCENE_DIRECTION.md)提取递进、转折与高潮。在关键场景记录表演目标、转折段号、各角色的潜台词和跨章延续习惯。保证对白逐字忠实，避免泄露当前人物尚未知晓的剧情。分块编剧可用 --resume-chunks。
+按场景表演指南提取递进、转折与高潮。在关键场景记录表演目标、各角色的潜台词和跨章延续习惯。用 `performance.review_span` 标出同场中依次发生的铺垫、转折、回应。转折段使用能编译的结构化 `delivery`，或在 `performance.delivery_exception` 记录保留原演法的具体编辑理由。用 `render --dry-run` 的 `delivery_trace_review` 核对锚点、实际 run 及送入 TTS 请求的提示，再提交编辑复核。保证对白逐字忠实，避免泄露当前人物尚未知晓的剧情。分块编剧可用 `--resume-chunks`。[场景表演指南](../../docs/SCENE_DIRECTION.md)

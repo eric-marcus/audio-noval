@@ -10,7 +10,7 @@ description: 通用正式有声书制作：支持无卷章节与真实分卷、�
 1. 按 [PREPRODUCTION.md](../../docs/PREPRODUCTION.md) 逐章提取带来源证据的分析。真实卷用 `summarize-volume`；无卷章节可按有意义的章节范围执行 `summarize-range --range-id <ID> --from-chapter <首章> --to-chapter <末章>`。范围是制作资料，可重叠，不改变卷字段、章号或原文。阶段汇总不是强制的假分卷。
 2. 配置目录内各章及真实卷分析齐全后 `build-bible`；已登记范围也会校验。无卷 Bible 的 `volumes` 为 `{}`。核定人物身份、发音与真实选声后 `approve-bible`。范围汇总、原文或上游分析变更会使旧 Bible 失效；不要伪造审核人、疑问结论或声音 ID。
 3. 批量前按 [BATCH_PRODUCTION.md](../../docs/BATCH_PRODUCTION.md) 做章节范围代表性试制、真实音频听审和风格确认。只有用户已授权委派或批量生产时才启用 worker；主 agent 管剧情脉络、派发和每波审核，worker 默认最多两章/24000 字符，新任务启新进程。制作范围由章节顺序和输入预算确定，不要求小说先分卷。
-4. 编剧使用 [audiobook-script-generic](../audiobook-script-generic/SKILL.md)：通过 `context/generate/import-plan` 组装有限来源窗口，已有稿只走 SHA 绑定的 `patch-plan`。`validate` 通过后仍须逐句对照原文，检查覆盖、顺序、归属、提示、音色和未决项。复核候选 SHA 与编辑者确认状态后才能进入正式渲染；不能把“可运行”当“已编辑通过”。
+4. 编剧使用 [audiobook-script-generic](../audiobook-script-generic/SKILL.md)：通过 `context/generate/import-plan` 组装有限来源窗口，已有稿只走 SHA 绑定的 `patch-plan`。`validate` 通过后仍须逐句对照原文，检查覆盖、顺序、归属、提示、音色和未决项。复核候选 SHA 与编辑者确认状态后才能进入正式渲染；不能把“可运行”当“已编辑通过”。 对显式转折范围，在渲染预演核对铺垫、转折、回应的段号及实际请求中的转折指令。只有明确记录的编辑例外允许保留自然读法。
 5. 渲染与 QC 使用 [audiobook-render-generic](../audiobook-render-generic/SKILL.md)。先核对编辑门和 `render --dry-run`，随后以已复核的精确 plan SHA 渲染候选。逐项检查 run、manifest、模型、配置、失败标记、缓存、成品 SHA 和可解码性；技术检查不等于音频审听。
 6. 候选音频按 [PRODUCTION_QUALITY.md](../../docs/PRODUCTION_QUALITY.md) 完成八维全长真实听审，再做 A/B 比较。由授权听审者确认问题已处理、未改处与相邻处已核对后，才执行 `revision-accept` 和 `deliver`。批准版本保留独立快照；返工失败不覆盖旧批准版本；需恢复时 `revision-rollback`。
 

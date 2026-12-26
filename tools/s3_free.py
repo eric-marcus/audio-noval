@@ -19,6 +19,9 @@ PROMPT = (
     '. Optional intensity: slight or strong only with action. Optional focus: exact unique '
     'substring of spoken text plus effect: ' + '|'.join(TAGS) +
     '. Put a cue on a pivot or a meaningful shift only. Keep the intervening lines natural. '
+    'For an audible setup, turn and response, add performance.review_span '
+    '{setup_segment,pivot_segment,response_segment} with increasing 1-based scene segment numbers. '
+    'Use action or focus/effect on the pivot, or explain the choice in performance.delivery_exception. '
     'No tags or phonemes in text. '
     'Examples: plain narration omit delivery; reminder {"action":"remind"}; '
     'for 灯先别关 use {"focus":"别","effect":"emphasis"}. Keep segments within one thought and under 1200 UTF-8 bytes.\n')
@@ -52,6 +55,23 @@ def settings(user):
     return req, dict(c, speaker_tag=c.get('speaker_tag',False), max_bytes=limit)
 
 
+def action_cue(delivery):
+    if 'action' not in delivery:
+        if 'intensity' in delivery:
+            raise ValueError('intensity requires action')
+        return ''
+    action = delivery['action']
+    if not isinstance(action, str) or action not in ACTIONS:
+        raise ValueError('unsupported delivery action')
+    cue = ACTIONS[action]
+    if 'intensity' in delivery:
+        intensity = delivery['intensity']
+        if intensity not in ('slight', 'strong'):
+            raise ValueError('unsupported delivery intensity')
+        cue = {'slight': 'slightly ', 'strong': 'very '}[intensity] + cue
+    return '[' + cue + '] '
+
+
 def segment(seg, table):
     text = seg['text']
     if not isinstance(text, str) or not text.strip():
@@ -63,16 +83,7 @@ def segment(seg, table):
     if (not isinstance(d,dict) or set(d)-{'action','intensity','focus','effect'} or
             (cue and d) or not isinstance(cue, str) or re.search(r'[<>\[\]()\r\n]',cue)):
         raise ValueError('invalid delivery or direction')
-    if 'action' in d:
-        if not isinstance(d['action'], str) or d['action'] not in ACTIONS:
-            raise ValueError('unsupported delivery action')
-        cue = ACTIONS[d['action']]
-        if 'intensity' in d:
-            if d['intensity'] not in ('slight', 'strong'):
-                raise ValueError('unsupported delivery intensity')
-            cue = {'slight':'slightly ', 'strong':'very '}[d['intensity']] + cue
-    elif 'intensity' in d:
-        raise ValueError('intensity requires action')
+    cue = action_cue(d) or ('[' + cue + '] ' if cue else '')
     focus, effect = d.get('focus'), d.get('effect')
     start=end=-1
     if 'focus' in d or 'effect' in d:
@@ -92,7 +103,7 @@ def segment(seg, table):
     if start>=0:
         chars[start]='<'+effect+'>'+chars[start]
         chars[end-1]+='</'+effect+'>'
-    return ('['+cue+'] ' if cue else '')+''.join(chars)
+    return cue + ''.join(chars)
 
 
 def runs(plan, opts):
@@ -102,7 +113,10 @@ def runs(plan, opts):
     for scene in plan['scenes']:
         row=None
         for n,seg in enumerate(scene['segments'],1):
-            piece=segment(seg,table)
+            try:
+                piece=segment(seg,table)
+            except ValueError as exc:
+                raise ValueError(f"{scene['id']}#{n}: {exc}") from exc
             if len((prefix+piece).encode())>opts['max_bytes']:
                 raise ValueError(f"{scene['id']}#{n} exceeds S3 max_bytes; split segment at a sentence boundary")
             if row is None or row['speaker']!=seg['speaker'] or len((row['compiled']+'\n'+piece).encode())>opts['max_bytes']:

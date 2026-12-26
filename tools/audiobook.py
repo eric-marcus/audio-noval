@@ -430,8 +430,15 @@ def operate(args, project, chapter, result):
         _path, _raw, _plan, _cfg, _voices, _runs, _cache, _old, _old_path, impact, _warnings = prepare(preflight)
         from render_revision import request_list
         requests = plan_path.parent / "previews" / (uuid.uuid4().hex + ".json")
-        write_json(requests, request_list(_runs, _cfg, model, _plan, impact))
+        request_document = request_list(_runs, _cfg, model, _plan, impact, plan_sha256=plan_sha)
+        write_json(requests, request_document)
         result["artifacts"]["requests"] = output_artifact(project, requests)
+        if "delivery_trace" in request_document:
+            from delivery_trace import review_markdown
+
+            trace = requests.with_suffix(".delivery-trace.md")
+            atomic_write(trace, review_markdown(request_document, plan_sha).encode())
+            result["artifacts"]["delivery_trace_review"] = output_artifact(project, trace)
         result["metrics"].update(impact=impact, baseline=baseline_reference,
                                   cached=len(runs) - len(impact["synthesize_runs"]),
                                   to_synthesize=len(impact["synthesize_runs"]))

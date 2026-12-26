@@ -12,6 +12,7 @@ import sys
 import unittest
 import urllib.error
 import wave
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +22,7 @@ import local_asr
 import machine_quality
 from fish_audiobook import plan_runs
 from pipeline_contract import Project, file_sha256, read_json, write_json
+from scene_direction import focus_runs
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
@@ -107,6 +109,14 @@ else:
 
     def select(self, *indexes):
         return [{"run_id": self.rows[i]["id"], "reason": "Check the emotional turning point."} for i in indexes]
+
+    def declare_span(self):
+        span = {"setup_segment": 1, "pivot_segment": 2, "response_segment": 3}
+        self.plan["scenes"][0]["performance"].update(
+            review_span=span, delivery_exception="Use the existing unhurried delivery for the greeting.")
+        write_json(self.plan_path, self.plan)
+        self.publish(self.clean)
+        return span
 
     def test_objective_checks_decode_full_audio_and_report_sample_metrics(self):
         report = self.assess()
@@ -241,6 +251,7 @@ output = Path(args[args.index("-of") + 1] + ".json")
             evaluate.assert_not_called()
 
     def test_full_review_requires_exact_audio_and_enough_seconds(self):
+        self.declare_span()
         sha = file_sha256(self.audio)
         with self.assertRaisesRegex(ValueError, "exact final audio"):
             self.assess(full_sha="wrong", gemini_seconds=3)
@@ -254,10 +265,70 @@ output = Path(args[args.index("-of") + 1] + ".json")
             return {"model_version": gemini_audio.MODEL, "verdict": "pass", "findings": [], "dimensions": dict.fromkeys(gemini_audio.DIMENSIONS, "ok")}
 
         with patch("gemini_audio.evaluate", side_effect=review) as evaluate:
-            report = self.assess(asr_command=self.command(), full_sha=sha, gemini_seconds=3)
+            report = self.assess(asr_command=self.command(), full_sha=sha, focus=None, gemini_seconds=3)
             self.assertEqual(evaluate.call_count, 3)
             self.assertEqual(report["tiers"]["gemini"]["charged_seconds"], 3)
+            self.assertNotIn("review_windows", report["tiers"]["gemini"])
             self.assertEqual(report["status"], "pass")
+
+    def test_scene_window_uses_full_wav_and_times_findings_on_the_affected_run(self):
+        span = self.declare_span()
+        ids = [row["id"] for row in self.rows]
+        reserved = []
+
+        def review(prompt, path, before_send):
+            before_send()
+            with wave.open(str(path), "rb") as wav:
+                self.assertEqual(wav.getnframes(), 48000)
+            context = json.loads(prompt.rsplit("\n", 1)[-1])
+            self.assertEqual(context["review_span"], span)
+            self.assertEqual(context["target_runs"], ids)
+            self.assertEqual(context["anchor_runs"], dict(zip(span, ids)))
+            self.assertEqual([row["start"] for row in context["runs"]], [0, 1, 2])
+            self.assertEqual([row["segments"] for row in context["runs"]], [[1], [2], [3]])
+            return {"model_version": gemini_audio.MODEL, "verdict": "review",
+                    "dimensions": dict.fromkeys(gemini_audio.DIMENSIONS, "ok"),
+                    "findings": [{"category": "emotion", "reason": "Check the response.", "start": 2, "end": 2.8}]}
+
+        with patch.dict(machine_quality.POLICY, {"chapter_fraction": 1}), \
+                patch("gemini_audio.evaluate", side_effect=review) as evaluate:
+            report = self.assess(asr_command=self.command(), focus=None, gemini_seconds=3, reserve_seconds=reserved.append)
+            evaluate.assert_called_once()
+            self.assertEqual(reserved, [3])
+            tier = report["tiers"]["gemini"]
+            self.assertEqual(tier["coverage"][0]["run_ids"], ids)
+            self.assertEqual(tier["review_windows"][0]["status"], "covered")
+            self.assertEqual(tier["covered_runs"], 3)
+            self.assertEqual(report["issues"][0]["run_id"], ids[-1])
+            report = self.assess(asr_command=self.command(), focus=None, gemini_seconds=3)
+            self.assertTrue(report["tiers"]["gemini"]["coverage"][0]["cached"])
+            evaluate.assert_called_once()
+        with patch.dict(machine_quality.POLICY, {"chapter_fraction": 1}), \
+                patch("machine_quality._cached_judgment") as cache:
+            report = self.assess(asr_command=self.command(), focus=None, gemini_seconds=2)
+            cache.assert_not_called()
+            self.assertEqual(report["issues"][0]["evidence_code"], "request_budget")
+            self.assertEqual(report["tiers"]["gemini"]["coverage"], [])
+
+    def test_scene_window_above_spot_limit_uses_no_cache_or_request(self):
+        self.declare_span()
+        with patch("machine_quality._cached_judgment") as cache:
+            report = self.assess(asr_command=self.command(), focus=None, gemini_seconds=30)
+            cache.assert_not_called()
+        tier = report["tiers"]["gemini"]
+        self.assertEqual(tier["status"], "review")
+        self.assertEqual(tier["charged_seconds"], 0)
+        self.assertEqual(tier["coverage"], [])
+        self.assertEqual(tier["review_windows"][0]["status"], "insufficient_evidence")
+        self.assertEqual(report["issues"][0]["code"], "gemini_insufficient_evidence")
+        self.assertEqual(report["issues"][0]["evidence_code"], "spot_limit")
+
+    def test_explicit_scene_focus_requires_run_ids(self):
+        self.declare_span()
+        selection = focus_runs(self.plan, self.run_record)
+        selection[0].pop("run_ids")
+        with self.assertRaisesRegex(ValueError, "must list its render run IDs"):
+            self.assess(focus=selection)
 
     def test_quota_pause_keeps_evidence_and_does_not_debit_batch(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture", "AUDIOBOOK_REQUIRE_QUOTA_METER": "1",
@@ -369,6 +440,33 @@ output = Path(args[args.index("-of") + 1] + ".json")
                 gemini_audio.evaluate("Review the audio", self.audio, before_send=lambda: None)
             self.assertEqual(error.exception.kind, "auth")
             factory.assert_not_called()
+
+
+class ReviewWindowTests(unittest.TestCase):
+    def test_spans_include_run_boundaries_intervening_runs_and_mix_silences(self):
+        span = {"setup_segment": 2, "pivot_segment": 4, "response_segment": 6}
+        plan = {"scenes": [{"id": "turn", "segments": [{} for _ in range(7)],
+                            "performance": {"beat": "turn", "review_span": span}}]}
+        rows = [{"id": f"turn#{idx}", "segments": segments, "start": float(idx), "duration": .5}
+                for idx, segments in enumerate([[1, 2], [3], [4], [5], [6, 7]])]
+        ids = [row["id"] for row in rows]
+        selection, = focus_runs(plan, {"scenes": rows})
+        self.assertEqual(selection, {"scene_id": "turn", "reason": "turn", "review_span": span, "run_ids": ids})
+        window = machine_quality.review_window(rows, selection, 40, 5)
+        self.assertEqual(window["status"], "ready")
+        self.assertEqual((window["start"], window["end"]), (0, 4.5))
+        self.assertEqual(window["anchor_runs"], dict(zip(span, ids[::2])))
+
+        bad_take = deepcopy(rows)
+        bad_take[1]["rework_status"] = "failed"
+        bad_timing = deepcopy(rows)
+        bad_timing[1]["start"] = rows[0]["start"]
+        for broken, code in [(rows[:1] + rows[2:], "missing_coverage"), (bad_take, "missing_coverage"),
+                             (bad_timing, "broken_timeline")]:
+            with self.subTest(code=code):
+                target, = focus_runs(plan, {"runs": broken})
+                window = machine_quality.review_window(broken, target, 40, 5)
+                self.assertEqual((window["status"], window["code"]), ("insufficient_evidence", code))
 
 
 class LocalASRTests(unittest.TestCase):

@@ -128,14 +128,18 @@ def split_runs(segments):
 
 
 
-def compile_run(run, speaker_tag=True):
+def compile_run(run, speaker_tag=True, *, mapping=None, first_segment=1):
     """Compile one speaker-contiguous run; a single speaker means one voice."""
     parts = []
-    for seg in run["segments"]:
+    offset = 0
+    for number, seg in enumerate(run["segments"], first_segment):
         piece = "<|speaker:0|>" if speaker_tag else ""
         if seg.get("direction"):
             piece += f"[{clean(seg['direction'])}] "
         piece += seg["text"]
+        if mapping is not None:
+            mapping.append({"segment": number, "start": offset, "end": offset + len(piece)})
+            offset += len(piece)
         parts.append(piece)
     return "".join(parts)
 
@@ -466,6 +470,14 @@ def cmd_validate(args):
         raise Fatal("plan must be a JSON object")
 
     errors, warnings = check_plan(plan, _source_beside_plan(path))
+    if not errors and any("review_span" in (scene.get("performance") or {})
+                          or "delivery_exception" in (scene.get("performance") or {})
+                          for scene in plan["scenes"]):
+        try:
+            compile_options = load_config(getattr(args, "config", None))[0]["compile"]
+            plan_runs(plan, compile_options)
+        except ValueError as exc:
+            errors.append(str(exc))
     for w in warnings:
         log(f"WARN {w}")
     for e in errors:
@@ -590,10 +602,14 @@ def plan_runs(plan, speaker_tag):
     A run id is <scene>#<first segment>-<last segment> (1-based plan segment
     numbers), so review notes and --redo map straight back to the plan.
     """
+    from delivery_trace import build
+
     if isinstance(speaker_tag, dict):
         if speaker_tag.get("profile") == DEFAULT_MODEL:
             import s3_free
-            return s3_free.runs(plan, speaker_tag)
+            runs = s3_free.runs(plan, speaker_tag)
+            build(plan, runs, DEFAULT_MODEL)
+            return runs
         speaker_tag = speaker_tag["speaker_tag"]
     if any(seg.get("delivery") for sc in plan["scenes"] for seg in sc["segments"]):
         raise ValueError("delivery requires s3-pro-free profile")
@@ -606,12 +622,17 @@ def plan_runs(plan, speaker_tag):
             first, last = idx + 1, idx + n
             idx += n
             rid = f"{sid}#{first}" if n == 1 else f"{sid}#{first}-{last}"
-            runs.append({
+            mapping = [] if "review_span" in (scene.get("performance") or {}) else None
+            row = {
                 "id": rid, "scene": sid, "speaker": run["speaker"],
                 "segments": list(range(first, last + 1)),
-                "compiled": compile_run(run, speaker_tag),
+                "compiled": compile_run(run, speaker_tag, mapping=mapping, first_segment=first),
                 "text": "".join(s["text"] for s in run["segments"]),
-            })
+            }
+            if mapping is not None:
+                row["mapping"] = mapping
+            runs.append(row)
+    build(plan, runs, "legacy")
     return runs
 
 
@@ -793,6 +814,7 @@ def main():
 
     p_validate = sub.add_parser("validate", help="check a plan before rendering")
     p_validate.add_argument("--plan", required=True)
+    p_validate.add_argument("--config", help="render config JSON for explicit delivery review")
     p_validate.set_defaults(func=cmd_validate)
 
     p_render = sub.add_parser("render", help="synthesize a plan (cached per run)")

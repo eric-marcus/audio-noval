@@ -7,6 +7,7 @@ from pipeline_contract import file_sha256, local_path, read_json, sha256, valida
 
 MAX_FOCUS_RUNS = 6
 MAX_MEMORY_CHARS = 180
+REVIEW_ANCHORS = ("setup", "pivot", "response")
 SCENE_PROMPT = (
     "For a meaningful arc add scene performance: {beat:calm|rise|turn|climax|release,"
     "opening_emotion,closing_emotion,tension_start:1..5,tension_end:1..5,"
@@ -47,32 +48,59 @@ def validate_scene(scene):
     pivot = performance.get("pivot_segment")
     if pivot is not None and pivot > len(scene["segments"]):
         raise ValueError(f"{scene['id']} performance pivot is outside the scene's segments")
+    if "review_span" in performance:
+        span = performance["review_span"]
+        keys = [f"{anchor}_segment" for anchor in REVIEW_ANCHORS]
+        if not isinstance(span, dict) or set(span) != set(keys):
+            raise ValueError(f"{scene['id']} review_span requires setup, pivot and response anchors")
+        setup, turning_point, response = (span[key] for key in keys)
+        if (any(type(number) is not int for number in (setup, turning_point, response)) or
+                not 1 <= setup < turning_point < response <= len(scene["segments"])):
+            raise ValueError(f"{scene['id']} review_span anchors must be in bounds and ordered setup < pivot < response")
+        if pivot is not None and pivot != turning_point:
+            raise ValueError(f"{scene['id']} performance pivot_segment disagrees with review_span")
     roster = {segment["speaker"] for segment in scene["segments"]}
     speakers = {role["speaker"] for role in roles}
     if speakers - roster or len(speakers) != len(roles):
         raise ValueError(f"{scene['id']} performance roles must be unique speakers in the scene")
     notes = [performance[key] for key in ("opening_emotion", "closing_emotion")]
+    if "delivery_exception" in performance:
+        if "review_span" not in performance:
+            raise ValueError(f"{scene['id']} delivery_exception requires review_span")
+        exception = performance["delivery_exception"]
+        if not isinstance(exception, str) or not exception.isprintable() or len(exception) > 180:
+            raise ValueError(f"{scene['id']} delivery_exception must be plain text of at most 180 characters")
+        notes.append(exception)
     for role in roles:
         notes.extend(role[key] for key in ("subtext", "continuity") if key in role)
-    if any(not note.strip() or any(mark in note for mark in ("\n", "\r", "<", ">", "[", "]")) for note in notes):
+    if any(not isinstance(note, str) or not note.strip() or
+           any(mark in note for mark in ("\n", "\r", "<", ">", "[", "]")) for note in notes):
         raise ValueError(f"{scene['id']} performance notes must be nonblank plain text on one line")
 
 
+def span_runs(rows, scene_id, span):
+    """Find the runs that intersect the inclusive setup-to-response segment range."""
+    return [row for row in rows if row["id"].split("#", 1)[0] == scene_id
+            and any(span["setup_segment"] <= index <= span["response_segment"] for index in row["segments"])]
+
+
 def focus_runs(plan, manifest):
-    """Select one successful run for each priority scene, up to the chapter cap."""
+    """Select one review target for each priority scene, up to the chapter cap."""
     rows = defaultdict(list)
     for run in manifest.get("runs", manifest.get("scenes", [])):
-        if run.get("status", "ok") == "ok" and run.get("rework_status", "complete") == "complete":
-            rows[run["id"].split("#", 1)[0]].append(run)
+        rows[run["id"].split("#", 1)[0]].append(run)
 
     priorities = {"climax": 0, "turn": 1, "rising_tension": 2,
-                  "emotional_shift": 3, "expressive_delivery": 4}
+                  "emotional_shift": 3, "expressive_delivery": 4, "review_span": 5}
     selected = []
     for position, scene in enumerate(plan["scenes"]):
-        eligible = rows[scene["id"]]
-        if not eligible:
-            continue
+        scene_runs = rows[scene["id"]]
+        eligible = [run for run in scene_runs if run.get("status", "ok") == "ok"
+                    and run.get("rework_status", "complete") == "complete"]
         arc = scene.get("performance", {})
+        span = arc.get("review_span")
+        if not eligible and span is None:
+            continue
         beat = arc.get("beat")
         reason = None
         if beat in ("climax", "turn"):
@@ -89,6 +117,13 @@ def focus_runs(plan, manifest):
         strongest = max((cue_strength.get(index, 0) for run in eligible for index in run["segments"]), default=0)
         if reason is None and strongest == 2:
             reason = "expressive_delivery"
+        if span is not None:
+            reason = reason or "review_span"
+            selected.append((priorities[reason], position, {
+                "scene_id": scene["id"], "review_span": dict(span), "reason": reason,
+                "run_ids": [run["id"] for run in span_runs(scene_runs, scene["id"], span)],
+            }))
+            continue
         if reason is None:
             continue
 

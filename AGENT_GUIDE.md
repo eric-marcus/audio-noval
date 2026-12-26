@@ -42,3 +42,9 @@ python tools/audiobook.py render --project "$project" --chapter arrival --dry-ru
 ## 执行预算
 
 遵循[执行控制与恢复](docs/EXECUTION_CONTROL.md)。主代理优先读结构化结果和未解决项，默认不重复听审。长任务交给后台调度器。对成品先做完整声学和本地转写检查，再按授权片段进行艺术评测。额度暂停时保留检查点，禁止自动换模型、扩大范围、重置账本或代填额度。用户明确授权具体成品后才可进行全章模型听审。结束时用 `cost-report` 汇总实耗与未知费用。
+
+## 本地表演测试 setup
+
+本地调试表演差异时，emotion2vec+ Base 值得用于 CPU 特征对照。在独立 Python 环境准备 CPU 依赖，下载并校验固定版本权重，再断网用 16 kHz 单声道 WAV 验证特征维度和有限数值。完整命令见[本地 setup 与离线验证](docs/LOCAL_EMOTION_BENCHMARK.md)。用人工盲听判断质量，暂不接入 L2。
+
+Codex Cloud 沿用既有技术检查及授权范围内的 Gemini 抽检。保留预算、完整证据边界及人工验收。

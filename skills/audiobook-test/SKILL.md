@@ -20,7 +20,7 @@ description: 通用首章技术测试：完整 TXT 接入后，限定一至两�
 
    最多两章；模型锁定 `s3-pro-free`，配置或选声记录不一致时阻断。不要改成 `preproduction.required=false` 绕过流程。
 5. 编辑走 `generate --dry-run` 检查窗口预算后调用现有引擎，或用 agent 编辑本章并 `import-plan --input <相对JSON路径>`。输入契约见 `schemas/plan.schema.json`。通用命令会补来源和测试标记。保持原文内容、顺序、发话归属；旁白逐字保留，台词只去外层引号；疑问显式记录。已有稿只用 `patch-plan` 定点修改，不反复整章生成。
-6. `validate` 后 `render --dry-run`，检查模型、实际 run 数、缓存和待合成数。既有授权允许自动测试时，复核剧本后记录真实文件 SHA，以 `render --approved-sha256 <该SHA>` 绑定本次精确输入；此参数在测试中是版本约束，不得称为真人批准。全部章节命令都须传 `--project <配置> --chapter <章ID>`。
+6. `validate` 后 `render --dry-run`，检查模型、实际 run 数、缓存和待合成数。显式 `review_span` 的铺垫、转折和回应可从 `delivery_trace_review` 核对到实际请求，确认转折段已编译出结构化提示或已记下具体编辑例外。既有授权允许自动测试时，复核剧本后记录真实文件 SHA，以 `render --approved-sha256 <该SHA>` 绑定本次精确输入。测试中记录该参数为版本约束。全部章节命令都须传 `--project <配置> --chapter <章ID>`。[场景表演指南](../../docs/SCENE_DIRECTION.md)
 7. 检查实际成品可解码、时长、响度、run 完整性；有工具就核查免费调用和花费。再次 dry-run 检查缓存复用。真实听过才写试听结论，无法听审时明确仅完成技术验证。QC 可选，缺依赖不阻止技术样本生成。
 
 ## 局部迭代与停止

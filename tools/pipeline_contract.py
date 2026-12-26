@@ -208,6 +208,11 @@ class Project:
                              f"{performance['tension_start']} → {performance['tension_end']}/5")
                 if "pivot_segment" in performance:
                     lines.append(f"Pivot segment {performance['pivot_segment']}")
+                if span := performance.get("review_span"):
+                    lines.append(f"Review span · Setup {span['setup_segment']} · Pivot {span['pivot_segment']} · "
+                                 f"Response {span['response_segment']}")
+                    if exception := performance.get("delivery_exception"):
+                        lines.extend(["", "Editorial delivery exception", "", f"    {exception}"])
                 for role in performance.get("roles", []):
                     note = f"- **{role['speaker']}** · {role['subtext']}"
                     if "continuity" in role:

@@ -64,6 +64,7 @@
     "performance": {
       "type": "object", "additionalProperties": false,
       "required": ["beat", "opening_emotion", "closing_emotion", "tension_start", "tension_end"],
+      "dependentRequired": {"delivery_exception": ["review_span"]},
       "properties": {
         "beat": {"enum": ["calm", "rise", "turn", "climax", "release"]},
         "opening_emotion": {"type": "string", "minLength": 1, "maxLength": 80},
@@ -71,6 +72,16 @@
         "tension_start": {"type": "integer", "minimum": 1, "maximum": 5},
         "tension_end": {"type": "integer", "minimum": 1, "maximum": 5},
         "pivot_segment": {"type": "integer", "minimum": 1},
+        "review_span": {
+          "type": "object", "additionalProperties": false,
+          "required": ["setup_segment", "pivot_segment", "response_segment"],
+          "properties": {
+            "setup_segment": {"type": "integer", "minimum": 1},
+            "pivot_segment": {"type": "integer", "minimum": 1},
+            "response_segment": {"type": "integer", "minimum": 1}
+          }
+        },
+        "delivery_exception": {"type": "string", "minLength": 1, "maxLength": 180},
         "roles": {"type": "array", "minItems": 1, "maxItems": 8, "items": {
           "type": "object", "additionalProperties": false, "required": ["speaker", "subtext"],
           "properties": {

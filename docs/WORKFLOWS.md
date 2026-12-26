@@ -55,3 +55,10 @@ python tools/audiobook.py set-workflow --project books/example/project.json --mo
 正式制作按 [audiobook-production](../skills/audiobook-production/SKILL.md) 做风格试制、批量编剧、听审与版本晋升。技术可播放与艺术验收是不同结果；不要为让某个阶段显示通过而补造 Bible、worker、审核记录或选声数据。
 
 正式流程在生产编排之外保留两项独立审查：[编剧编辑复核](../skills/audiobook-script-generic/SKILL.md) 对照原文、角色归属和声音提示，确认精确 plan SHA；[渲染与音频审查](../skills/audiobook-render-generic/SKILL.md) 检查技术产物并组织真实试听、A/B 和晋升。前一阶段通过不代表后一阶段通过，TTS 成功也不代表声音验收。
+
+
+## 转折场景试制与复核
+
+使用同一段原文做局部试制时，在剧本中登记铺垫、转折和回应的段号。两版固定发话归属、声音、分段与混音设置。普通读法的对照版可记录编辑例外，导演版在转折段记录可编译的段级指令。预演阶段核对实际请求、转折锚点和剧本 SHA，技术通过后才合成。人耳是否听出符合情节的转折，交给匿名试听判断。
+
+章节艺术复核按成品时间轴定位完整的转折范围，仍受已有预算、审批和本地检查约束。必要的前后文装不下时，保留证据不足的回执，并交人工对照完整短场。仅听到转折句的结果可以用于该句的表演判断。
