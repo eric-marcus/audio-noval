@@ -34,10 +34,12 @@ def exclusive(path):
         yield
 
 
-def director_packet(project, members, budget):
+def director_packet(project, members, budget, outline=None):
     """More narrative context for the director, never sent to production models."""
     packet = {"role": "director_only", "instruction": "Review story/character continuity and style. Do not produce chapters. Future arcs here must not be forwarded to workers.",
               "materials": [], "references": [], "omitted": 0}
+    if outline:
+        packet["outline"] = outline
     # Material paths remain available for explicit bounded follow-up. The
     # packet itself, including metadata, has a hard serialized character cap.
     candidates = []
@@ -61,6 +63,8 @@ def director_packet(project, members, budget):
                                **{k: thread[k] for k in ("name", "status", "note")}})
         if len(packet["references"]) < 6:
             packet["references"].append(_ref)
+            if len(compact(packet)) > budget:
+                packet["references"].pop()
     from preproduction import analysis_path, ranges
     ids = {c["id"] for c in members}
     for identity, chapters in ranges(project).items():
@@ -71,11 +75,13 @@ def director_packet(project, members, budget):
     # Cover summaries first instead of allowing one chapter's character list
     # to displace the narrative outline of every later chapter.
     candidates.sort(key=lambda c: c["kind"] not in ("volume_arc", "range_arc", "chapter"))
+    packet["omitted"] = len(candidates)
     for item in candidates:
         packet["materials"].append(item)
         if len(compact(packet)) > budget:
             packet["materials"].pop()
-            packet["omitted"] += 1
+        else:
+            packet["omitted"] -= 1
     if len(compact(packet)) > budget:
         raise ValueError("director metadata exceeds supervisor character budget")
     return packet
@@ -97,6 +103,9 @@ def create(project, args, result):
     batch_id = uuid.uuid4().hex
     folder = project.output / "batches" / batch_id
     builder = ContextBuilder(project, directives=[approval["style"]["direction"]])
+    outline = (builder.bible or {}).get("outline")
+    if not outline:
+        raise ValueError("build and approve a Bible with a director outline before batch creation")
     chapters = []
     for chapter in members:
         chunks = source_chunks(project.source(chapter)[1], args.chunk_chars)
@@ -124,7 +133,7 @@ def create(project, args, result):
         jobs.append(current)
     from execution_control import limits
     from model_client import route_binding
-    spec = {"text_route": route_binding("auto", None), "ceilings": limits(
+    spec = {"outline": outline, "text_route": route_binding("auto", None), "ceilings": limits(
                 calls=args.max_model_calls, fee=args.max_provider_microusd),
             "schema_version": "1.0", "id": batch_id, "project_id": project.id,
             "style_approval": file_ref(project, approval_path),
@@ -137,18 +146,20 @@ def create(project, args, result):
         path = folder / "tickets" / f"{job_id}.json"
         write_json(path, ticket)
         spec["jobs"].append({"id": job_id, "ticket": file_ref(project, path)})
-    packet = director_packet(project, chapter_range(project, args.from_chapter, args.to_chapter), args.supervisor_chars)
+    packet = director_packet(project, chapter_range(project, args.from_chapter, args.to_chapter),
+                             args.supervisor_chars, outline)
     atomic_write(folder / "director.json", compact(packet).encode())
     spec["director"] = file_ref(project, folder / "director.json")
     validate_schema(spec, "batch")
     from execution_control import Ledger
-    Ledger(project).approve(batch_id, spec["ceilings"], spec)
     write_json(folder / "batch.json", spec)
     state = {"spec_sha256": file_sha256(folder / "batch.json"),
              "jobs": {job["id"]: {"status": "pending", "attempts": [], "outputs": [], "reviews": []} for job in spec["jobs"]}}
     write_json(folder / "state.json", state)
-    result["artifacts"].update(batch=relative(project, folder / "batch.json"), director=relative(project, folder / "director.json"))
-    result["metrics"].update(jobs=len(jobs), chapters=len(chapters), director_chars=len(compact(packet)),
+    Ledger(project).approve(batch_id, spec["ceilings"], spec,
+                            scopes=["script/" + builder.bible_sha + "/" + c["chapter_id"] for c in chapters])
+    result["artifacts"].update(outline=outline["path"], batch=relative(project, folder / "batch.json"), director=relative(project, folder / "director.json"))
+    result["metrics"].update(outline_sha256=outline["sha256"], jobs=len(jobs), chapters=len(chapters), director_chars=len(compact(packet)),
                               max_worker_chapters=max(len(job) for job in jobs),
                               max_worker_input_chars=max(sum(c["input_chars"] for c in job) for job in jobs))
 
@@ -162,10 +173,25 @@ def load(project, value):
     if spec["project_id"] != project.id or state["spec_sha256"] != file_sha256(path):
         raise ValueError("batch identity/specification changed")
     validate_style(project, read_json(checked_ref(project, spec["style_approval"])))
+    from preproduction import approved_bible
+    bible, _ = approved_bible(project)
+    if not spec.get("outline") or spec["outline"] != (bible or {}).get("outline"):
+        raise ValueError("batch requires the current approved director outline")
     checked_ref(project, spec["director"])
-    for entry in state["jobs"].values():
+    from execution_control import Ledger
+    Ledger(project).verify(spec["id"], spec)
+    for job_id, entry in state["jobs"].items():
+        review = None
         for review_ref in entry["reviews"]:
-            checked_ref(project, review_ref)
+            review = read_json(checked_ref(project, review_ref))
+            validate_schema(review, "batch-review")
+            if review["outline_sha256"] != spec["outline"]["sha256"] or review["job_id"] != job_id:
+                raise ValueError("director review is not bound to this outline and job")
+        if entry["status"] == "approved":
+            expected = {row["chapter_id"]: row["plan"]["sha256"] for row in entry["outputs"]}
+            if (not review or review["decision"] != "approved" or not expected
+                    or expected != {c["chapter_id"]: c["plan_sha256"] for c in review["chapters"]}):
+                raise ValueError("missing or stale director approval for worker output")
         if entry["status"] in ("approved", "awaiting_supervisor"):
             for output in entry["outputs"]:
                 checked_ref(project, output["plan"])
@@ -346,7 +372,6 @@ def run(project, args, result):
         args.engine, args.model = binding[:2]
         check_quota()
         ledger = Ledger(project)
-        ledger.approve(spec["id"], spec["ceilings"], spec)
         for job in ready:
             if len(state["jobs"][job["id"]]["attempts"]) >= 3:
                 raise Paused("worker retry limit reached; unresolved " + job["id"])
@@ -435,6 +460,8 @@ def review(project, args, result):
     path, spec, state = load(project, args.batch)
     incoming = read_json(local_path(project.root, args.input))
     validate_schema(incoming, "batch-review")
+    if incoming.get("outline_sha256") != spec["outline"]["sha256"]:
+        raise ValueError("director review must bind the current outline SHA")
     entry = state["jobs"].get(incoming["job_id"])
     if entry is None or entry["status"] != "awaiting_supervisor":
         raise ValueError("job is not awaiting director review")
@@ -473,7 +500,8 @@ def review(project, args, result):
     entry["status"] = "approved" if incoming["decision"] == "approved" else "needs_changes"
     write_json(path.with_name("state.json"), state)
     result["artifacts"]["director_review"] = relative(project, destination)
-    result["metrics"].update(job_id=incoming["job_id"], decision=incoming["decision"])
+    result["metrics"].update(job_id=incoming["job_id"], decision=incoming["decision"],
+                             outline_sha256=spec["outline"]["sha256"])
 
 
 def operate(project, args, result):

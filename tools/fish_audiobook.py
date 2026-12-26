@@ -342,7 +342,8 @@ def repeated_beyond_source(plan, source_text):
     for i, scene in enumerate(plan.get("scenes") or [], 1):
         sid = scene.get("id") or f"sc{i:02d}"
         for j, seg in enumerate(scene.get("segments") or [], 1):
-            unit = norm_text(seg.get("text", ""))
+            # Audited dialogue edits consume the same source occurrence as verbatim speech.
+            unit = norm_text(seg.get("particle", {}).get("original", seg.get("text", "")))
             if unit:
                 counts[unit] = counts.get(unit, 0) + 1
                 first.setdefault(unit, []).append(f"{sid}#{j}")

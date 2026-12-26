@@ -72,6 +72,8 @@ class Project:
         self.root = self.path.parent
         self.data = read_json(self.path)
         validate_schema(self.data, "project")
+        if self.data.get("dialogue_particles") and self.data["language"].split("-")[0] != "zh":
+            raise ValueError("dialogue_particles requires Chinese (zh)")
         self.id = self.data["id"]
         self.output = local_path(self.root, self.data["output_dir"])
         if self.output == self.root:
@@ -143,7 +145,7 @@ class Project:
         _bible, bible_sha = approved_bible(self)
         if bible_sha is not None and plan.get("bible_sha256") != bible_sha:
             raise ValueError("plan is not based on the currently approved Final Bible")
-        raw, _ = self.source(chapter)
+        raw, source = self.source(chapter)
         expected = {"project_id": self.id, "chapter_id": chapter["id"], "language": self.data["language"],
                     "source": {"path": chapter["source"], "sha256": sha256(raw)}}
         for key, value in expected.items():
@@ -170,6 +172,8 @@ class Project:
                     raise ValueError("direction must be plain text")
         if used != set(plan["voices"]):
             raise ValueError("plan voices must exactly cover used speakers")
+        from dialogue_particles import validate_dialogue
+        validate_dialogue(plan, source, self.data.get("dialogue_particles", False))
         for speaker, voice in plan["voices"].items():
             locked = self.voices.get(speaker)
             if not locked or not locked["id"]:
@@ -224,6 +228,9 @@ class Project:
                 if seg.get("delivery"):
                     cue = json.dumps(seg["delivery"], ensure_ascii=False, separators=(",", ":"))
                 lines.append(f"{number}. **{seg['speaker']}** ({cue}): {seg['text']}")
+                if edit := seg.get("particle"):
+                    lines.append(f"   - 语气词复核 {scene['id']}#{number} · L{edit['line']} "
+                                 f"原句「{edit['original']}」 → 实读「{seg['text']}」 · {edit['reason']}")
         atomic_write(path.with_name("review.md"), ("\n".join(lines) + "\n").encode())
         write_json(path, plan)
         return path

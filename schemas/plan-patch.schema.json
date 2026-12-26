@@ -9,6 +9,11 @@
       "properties": {"at": {"type": "string"}, "anchor": {"type": "string", "minLength": 1},
         "changes": {"type": "object", "additionalProperties": false, "minProperties": 1,
           "properties": {"speaker": {"type": "string", "minLength": 1}, "text": {"type": "string", "minLength": 1},
+            "particle": {"type": ["object", "null"], "additionalProperties": false,
+              "required": ["line", "original", "reason"], "properties": {
+                "line": {"type": "integer", "minimum": 1},
+                "original": {"type": "string", "minLength": 1},
+                "reason": {"type": "string", "minLength": 1, "maxLength": 120}}},
             "delivery": {"type":["object","null"],"additionalProperties":false,"minProperties":1,
                 "properties":{"action":{"enum":["remind","question","warn","comfort","hesitate","narrate","urgent","admit","deflect","plead","recover","resolve","reveal"]},
                 "intensity":{"enum":["slight","strong"]},"focus":{"type":"string","minLength":1},

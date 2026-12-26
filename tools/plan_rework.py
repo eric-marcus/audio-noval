@@ -45,12 +45,19 @@ def apply(project, chapter, base, base_sha, patch, allowed=None):
             raise ValueError("patch anchor does not match the exact base text")
         changed = dict(original)
         for key, value in operation["changes"].items():
-            if key in ("direction","delivery") and value is None:
+            if key in ("direction", "delivery", "particle") and value is None:
                 changed.pop(key, None)
             else:
                 changed[key] = value
+        if "particle" in original or "particle" in changed:
+            if (original.get("particle", {}).get("original", original["text"]) !=
+                    changed.get("particle", {}).get("original", changed["text"])):
+                raise ValueError("particle patch must preserve the original dialogue")
         if changed == original:
             raise ValueError("patch edit changes nothing; retain the base instead")
+        if allowed is not None and {"speaker", "direction", "delivery"} & operation["changes"].keys():
+            from s3_free_benchmark import check_generated
+            check_generated(project, [changed])
         scene["segments"][index] = changed
         if changed["speaker"] != original["speaker"]:
             speaker_edits[scene["id"]] = scene
@@ -140,6 +147,9 @@ def prompt_for(project, chapter, base, base_sha, window, directives):
         "Fix the stated problems only; no-op edits and edits outside allowed are rejected.\n"
         + compact({"base_plan_sha256": base_sha, "allowed": window["allowed"], "editable": editable,
                    "corrections": window["corrections"]}))
+    if project.data.get("dialogue_particles"):
+        instructions = instructions.replace("changes:{speaker?,text?", "changes:{speaker?,text?,particle?", 1)
+        instructions += "\nTo undo a particle, set particle to null and restore the original text."
     builder = ContextBuilder(project, directives=[*directives, instructions])
     return builder.prepare(chapter, window["start_line"], window["end_line"], output_mode="patch")
 

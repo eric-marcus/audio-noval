@@ -9,6 +9,7 @@
     "plan_sha256": {"$ref": "#/$defs/sha"}, "run_sha256": {"$ref": "#/$defs/sha"},
     "audio": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
       "properties": {"path": {"type": "string"}, "sha256": {"$ref": "#/$defs/sha"}}},
+    "effort_seconds": {"type":"integer","minimum":1},
     "reviewer": {"type": "string"},
     "decision": {"enum": ["pending", "approved", "needs_changes"]},
     "listened_ranges": {"type": "array", "items": {"$ref": "#/$defs/range"}},

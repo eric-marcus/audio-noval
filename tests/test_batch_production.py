@@ -175,7 +175,8 @@ class BatchProductionTests(unittest.TestCase):
     def director_review(self, job_id, decision="approved", corrections=None, status=0):
         state = read_json(self.batch_folder / "state.json")
         entry = state["jobs"][job_id]
-        review = {"job_id": job_id, "reviewer": "main director fixture", "decision": decision,
+        review = {"outline_sha256": read_json(self.batch_folder / "batch.json")["outline"]["sha256"],
+                  "job_id": job_id, "reviewer": "main director fixture", "decision": decision,
                   "note": "Reviewed cross-chapter continuity and accepted style.",
                   "chapters": [{"chapter_id": item["chapter_id"], "plan_sha256": item["plan"]["sha256"],
                                 "note": "Character state and dramatic pacing reviewed."} for item in entry["outputs"]]}
@@ -246,6 +247,31 @@ class BatchProductionTests(unittest.TestCase):
         with patch("production_batch.subprocess.Popen") as start:
             self.cli("batch-run", "--batch", self.batch_path, "--dry-run")
         start.assert_not_called()
+
+    def test_outline_binds_the_review_and_overlapping_batches_keep_the_first_budget(self):
+        self.prepare()
+        self.audition()
+        result = self.batch("--parallel", "1")
+        spec = read_json(self.root / self.batch_path)
+        outline = spec["outline"]
+        self.assertEqual(outline["sha256"], result["metrics"]["outline_sha256"])
+        self.assertEqual(read_json(self.batch_folder / "director.json")["outline"], outline)
+        duplicate = self.cli("batch-create", "--style-approval", self.approval_path,
+                             "--from-chapter", "arrival", "--to-chapter", "arrival", status=3)
+        self.assertIn(spec["id"], duplicate["errors"][0])
+        with self.model():
+            self.cli("batch-run", "--batch", self.batch_path)
+        state = read_json(self.batch_folder / "state.json")
+        output = state["jobs"]["worker-001"]["outputs"][0]
+        review = {"outline_sha256": "0" * 64, "job_id": "worker-001", "decision": "approved",
+                  "reviewer": "fixture", "note": "fixture",
+                  "chapters": [{"chapter_id": "arrival", "plan_sha256": output["plan"]["sha256"], "note": "fixture"}]}
+        write_json(self.root / "wrong-outline.json", review)
+        denied = self.cli("batch-review", "--batch", self.batch_path, "--input", "wrong-outline.json", status=1)
+        self.assertIn("outline SHA", denied["errors"][0])
+        self.director_review("worker-001")
+        (self.root / outline["path"]).write_text("{}")
+        self.cli("batch-run", "--batch", self.batch_path, "--dry-run", status=1)
 
     def test_real_disposable_processes_produce_parallel_drafts_then_require_director(self):
         self.prepare(more=2)

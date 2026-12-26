@@ -153,6 +153,9 @@ def operate(args, project, chapter, result):
         from execution_control import report
         return report(project, result)
     guard(project, chapter, args.command)
+    if args.command == "tts-benchmark":
+        from s3_free_benchmark import operate as benchmark
+        return benchmark(project, args, result)
     if args.command == "casting-catalog":
         from casting_catalog import collect
         collect(project, args, result)
@@ -310,6 +313,8 @@ def operate(args, project, chapter, result):
                 else:
                     body = ask(project, args, prompt, f"{project.id}/{chapter['id']} chunk {i}")
                 partial = normalize_body(project, body)
+                from s3_free_benchmark import check_generated
+                check_generated(project, (seg for sc in partial["scenes"] for seg in sc["segments"]))
                 if partial["language"] != project.data["language"]:
                     raise ValueError("model returned the wrong language")
                 for index, scene in enumerate(partial["scenes"], 1):
@@ -559,6 +564,20 @@ def main(argv=None):
     book.add_argument("--language", default="zh")
     book.add_argument("--root", help="override the repository root that contains books/ (default: checkout root)")
     sub.add_parser("cost-report").add_argument("--project", required=True, type=Path)
+    bench = sub.add_parser("tts-benchmark", help="preview, render or blind-score repeated S3 pairs")
+    bench.add_argument("--project", required=True, type=Path)
+    bench.add_argument("--speaker", default="narrator")
+    bench.add_argument("--controls", help="comma-separated control names, default all")
+    bench.add_argument("--dialogue-particles", action="store_true",
+                       help="compare Chinese dialogue variants without delivery tags")
+    bench.add_argument("--withhold", help="with --review, exclude these cues from writer use despite winning")
+    bench.add_argument("--repeats", type=int, default=2)
+    bench.add_argument("--max-requests", type=int, default=0)
+    mode = bench.add_mutually_exclusive_group()
+    mode.add_argument("--approved-sha256")
+    mode.add_argument("--measure", action="store_true", help="measure complete cached trials locally")
+    mode.add_argument("--review", help="completed blind comparison sheet")
+    mode.add_argument("--dry-run", action="store_true")
     catalog = sub.add_parser("casting-catalog", help="query Fish public voices for the book language")
     catalog.add_argument("--project", required=True, type=Path)
     catalog.add_argument("--query", help="optional public voice title, description or tag")
@@ -618,7 +637,7 @@ def main(argv=None):
         if name == "review":
             cmd.add_argument("--input", required=True, help="relative review JSON path")
         if name == "generate":
-            cmd.add_argument("--engine", choices=["auto", "sol", "luna"], default="auto")
+            cmd.add_argument("--engine", default="auto", help="assigned text provider, default auto")
             cmd.add_argument("--model")
             cmd.add_argument("--timeout", type=int, default=900)
             cmd.add_argument("--chunk-chars", type=int, default=4000)
@@ -694,7 +713,7 @@ def main(argv=None):
             cmd.add_argument("--input", required=True)
         if name in ("pilot-build", "batch-run"):
             cmd.add_argument("--dry-run", action="store_true")
-            cmd.add_argument("--engine", choices=["auto", "sol", "luna"], default="auto")
+            cmd.add_argument("--engine", default="auto", help="assigned text provider, default auto")
             cmd.add_argument("--model")
             cmd.add_argument("--timeout", type=int, default=900)
         if name == "batch-create":
@@ -714,6 +733,7 @@ def main(argv=None):
     split.add_argument("--project", required=True, type=Path)
     split.add_argument("--input", required=True)
     split.add_argument("--destination", default="sources/chapters")
+    split.add_argument("--volume-pattern", help="anchored volume heading regex, use (?!) to disable")
     split.add_argument("--chapter-pattern", help="anchored heading regex; optional named number group enables sequence checks")
     split.add_argument("--apply", action="store_true")
     split.add_argument("--allow-number-gaps", action="store_true")
@@ -742,7 +762,7 @@ def main(argv=None):
             choice = cmd.add_mutually_exclusive_group()
             choice.add_argument("--input", help="import an external Analysis v1 instead of calling a model")
             choice.add_argument("--dry-run", action="store_true")
-            cmd.add_argument("--engine", choices=["auto", "sol", "luna"], default="auto")
+            cmd.add_argument("--engine", default="auto", help="assigned text provider, default auto")
             cmd.add_argument("--model")
             cmd.add_argument("--timeout", type=int, default=900)
         if name == "analyze":

@@ -1,4 +1,4 @@
-"""Bounded Sol and Luna chat-completion clients for the audiobook pipeline."""
+"""Task-bound chat-completion clients for the audiobook pipeline."""
 import fcntl
 import http.client
 import json
@@ -285,32 +285,62 @@ def endpoint(engine):
     return value
 
 
-def text_route(engine, model, duty="sol"):
+def assignment(duty):
+    """Resolve exactly one operator-selected provider. No search or fallback."""
     from execution_control import Paused
-    if duty not in {"sol", "luna"} or engine not in {"auto", duty}:
+    duty = {"sol": "script", "luna": "analysis"}.get(duty, duty)
+    defaults = {"script": "sol", "analysis": "luna"}
+    if duty not in defaults:
+        raise Paused("unknown text duty")
+    raw = os.getenv("AUDIOBOOK_TEXT_ROUTES")
+    if raw is None:
+        return defaults[duty], {}
+    try:
+        config = json.loads(raw)
+        task = config["tasks"][duty]
+        provider = task["provider"]
+        if provider == "auto" or not re.fullmatch("[a-z][a-z0-9_]{0,47}", provider):
+            raise ValueError
+        declared = config["providers"][provider]["capabilities"]
+        required = task["requires"]
+        if (not all(isinstance(v, list) and all(isinstance(x, str) and x for x in v)
+                    for v in (declared, required)) or not set(required) <= set(declared)):
+            raise ValueError
+        return provider, {"task": task, "capabilities": declared}
+    except (ValueError, KeyError, TypeError):
+        raise Paused(f"route_unavailable: invalid or insufficient {duty} provider configuration") from None
+
+
+def text_route(engine, model, duty="script"):
+    from execution_control import Paused
+    provider, _ = assignment(duty)
+    if engine not in {"auto", provider}:
         raise Paused("requested engine does not match assigned duty")
-    pinned = os.getenv(duty.upper() + "_MODEL", "").strip()
-    if not pinned or "astra" in pinned.lower() or model and pinned != model:
-        raise Paused(f"route_unavailable: configure {duty.upper()}_MODEL")
-    return duty, pinned
+    pinned = os.getenv(provider.upper() + "_MODEL", "").strip()
+    if not pinned or model is not None and pinned != model:
+        raise Paused(f"route_unavailable: configure {provider.upper()}_MODEL")
+    # Text duties remain explicitly limited to the configured Sol/Luna-style
+    # providers. A provider mapping may be renamed, but an Astra model must
+    # never enter the text pipeline through configuration.
+    if "astra" in pinned.lower():
+        raise Paused("route_unavailable: astra text models are not permitted")
+    return provider, pinned
 
 
-def route_binding(engine, model, duty="sol"):
+def route_binding(engine, model, duty="script"):
     from execution_control import digest
     engine, model = text_route(engine, model, duty)
-    return [engine, model, digest(endpoint(engine))]
+    return [engine, model, digest([endpoint(engine), assignment(duty)[1],
+                                   os.getenv("AUDIOBOOK_MAX_TOKENS"), os.getenv("AUDIOBOOK_TEMPERATURE")])]
 
 
-def call_engine(prompt, engine, model, timeout, tag="", max_turns=3, attempt=1):
-    from execution_control import Paused
-    if engine not in {"sol", "luna"}:
-        raise Paused("no automatic substitution")
-    text_route(engine, model, engine)
+def call_engine(prompt, engine, model, timeout, tag="", max_turns=3, attempt=1, duty="script"):
+    engine, model = text_route(engine, model, duty)
     return _call_endpoint(prompt, model, timeout, tag, attempt, engine)
 
 
 def call_with_retries(prompt, engine, model, timeout, tag="", retries=1,
-                      max_turns=3, retry_kinds=None, meter=None):
+                      max_turns=3, retry_kinds=None, meter=None, duty="script"):
     from execution_control import Paused
     retry_kinds = set(retry_kinds or _RETRYABLE_CALL_KINDS)
     for attempt in range(retries + 1):
@@ -319,7 +349,7 @@ def call_with_retries(prompt, engine, model, timeout, tag="", retries=1,
                 raise Paused("execution meter required")
             with _model_call_slot(), meter() as outcome:
                 text = call_engine(prompt, engine, model, timeout, tag,
-                                   max_turns=max_turns, attempt=attempt + 1)
+                                   max_turns=max_turns, attempt=attempt + 1, duty=duty)
                 if outcome is not None:
                     outcome["output_size"] = len(text)
                 return text

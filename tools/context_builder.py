@@ -164,7 +164,13 @@ class ContextBuilder:
             from fish_audiobook import load_config
             import s3_free
             if load_config(local_path(self.project.root, config))[0]["compile"].get("profile") == s3_free.MODEL:
-                header = header.replace("speaker,text,direction?", "speaker,text,delivery?") + s3_free.PROMPT
+                from s3_free_benchmark import writer_prompt
+                header = header.replace("speaker,text,direction?", "speaker,text,delivery?") + writer_prompt(self.project, active)
+        if self.project.data.get("dialogue_particles"):
+            from dialogue_particles import PROMPT
+            header = header.replace("Do not add spoken words or sound-effect text. ", PROMPT, 1)
+            if output_mode == "plan":
+                header = header.replace("speaker,text,", "speaker,text,particle?,", 1)
         tail = f"SOURCE {chapter['id']}:L{start}-{end}\n" + source
         baseline = header + tail
         if len(baseline) > self.budget["max_prompt_chars"]:

@@ -20,6 +20,12 @@ flowchart TD
   I --> G
 ```
 
+## 全书总纲
+
+`build-bible` 在输出选声表前，按原文顺序提炼开场、张力低谷、峰值、结尾、分段主情绪、人物初末状态和伏笔进度。总纲使用本地规则，不调用模型。它是制作人核对的依据，自动提取的张力高点仍需结合原文判断。每个 `at` 记录章节 ID、起行和止行。角色与伏笔的 `from` 和 `to` 也带相同定位。可按 Bible 的章节索引回查证据和原文。总纲绑定所有分析输入的摘要，实际序列化最多 10000 字符，容纳不下的条目由 `omitted` 分项计数。详见[总纲契约](../schemas/director-outline.schema.json)。
+
+回执以 `artifacts.outline` 和 `metrics.outline_sha256` 标明版本。先读取总纲，再按[试镜说明](CASTING.md)选角。更改原文、分析或总纲都会使旧批次失效。旧草稿缺少总纲时先重建草稿并复核选声，不能用旧批准代替新版本确认。
+
 ## 1. 从范围选出样本
 
 在完整前期制作和 Bible 确认后：
@@ -47,7 +53,7 @@ python tools/audiobook.py pilot-select --project project.json --from-chapter cha
 python tools/audiobook.py pilot-build --project project.json --selection 'artifacts/pilots/<id>/selection.json' --sample sample-01 --style styles/restrained.json --dry-run
 
 # 正式生成该样本；也可用 --input 导入外部编写的片段剧本
-python tools/audiobook.py pilot-build --project project.json --selection 'artifacts/pilots/<id>/selection.json' --sample sample-01 --style styles/restrained.json --engine sol
+python tools/audiobook.py pilot-build --project project.json --selection 'artifacts/pilots/<id>/selection.json' --sample sample-01 --style styles/restrained.json --engine auto
 ```
 
 每次构建创建独立样本项目，保存精确原文、实际提示、Context 回执与样本清单。提示取原章节当前位置的状态与角色资料，风格指令属于必需输入，也计入提示硬上限。样本不会发布为原书整章剧本。
@@ -81,7 +87,7 @@ python tools/audiobook.py pilot-approve --project project.json --selection 'arti
 python tools/audiobook.py batch-create --project project.json --style-approval 'artifacts/pilots/<id>/approvals/<approval>.json' --from-chapter chapter-001 --to-chapter chapter-020
 ```
 
-此命令不调用模型，生成 `batch.json`、`state.json`、主 agent 的 `director.json` 以及 worker tickets。编排规则为：
+此命令不调用模型。批次与 `director.json` 保留独立的全书总纲引用，批次材料超限也不会挤掉总纲。命令生成 `batch.json`、`state.json`、主 agent 的 `director.json` 以及 worker tickets。编排规则为：
 
 | 层级 | 默认输入与职责 | 限制 |
 | --- | --- | --- |
@@ -99,7 +105,7 @@ python tools/audiobook.py batch-create --project project.json --style-approval '
 python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --dry-run
 
 # 真正启动本波编剧模型调用
-python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --engine sol
+python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --engine auto
 ```
 
 主协调器只安排任务和汇集回执，不调用编剧模型。每个 ticket 启动一个新的 OS worker 进程，分章调用通用生成器；每次模型请求独立，完成分配章数后 worker 进程结束。这里实现的是无会话续接的生产 worker，不依赖某个聊天客户端的 session 删除接口，也不声称删除了模型服务商或客户端自己的日志。字符预算针对受控提示，CLI 自行添加的系统提示/工具定义另计。
@@ -108,11 +114,12 @@ python tools/audiobook.py batch-run --project project.json --batch 'artifacts/ba
 
 ## 4. 主 agent 把关，返工也换新 worker
 
-每波结束，主 agent 阅读 `director.json`、章节产物及必要的原文窗口，检查角色状态、知情边界、情绪进展、跨章衔接和既定风格。主 agent 提交审核记录，不亲自接管生产任务。记录格式见 [batch-review.schema.json](../schemas/batch-review.schema.json)：
+每波结束，主 agent 对照 `director.json` 的 `outline` 引用读取同一版全书总纲，再阅读本批材料、章节产物及必要的原文窗口，检查角色状态、知情边界、情绪进展、跨章衔接和既定风格。主 agent 提交审核记录，不亲自接管生产任务。记录格式见 [batch-review.schema.json](../schemas/batch-review.schema.json)：
 
 ```json
 {
   "job_id": "worker-001",
+  "outline_sha256": "填写 batch.json 的 outline.sha256",
   "reviewer": "main-agent",
   "decision": "needs_changes",
   "note": "记录跨章连续性与风格判断。",
@@ -121,13 +128,13 @@ python tools/audiobook.py batch-run --project project.json --batch 'artifacts/ba
 }
 ```
 
-记录须覆盖该 worker 的所有产出章节和精确剧本 SHA。`note` 等审查叙述留给主 agent；返工只将显式 `corrections` 传给新 worker，最多 8 条、每条 300 字符，并按章节/原文行窗口生效。每条须完全落在一个分块内；超预算或跨块时，在请求模型前报错。主 agent 仍需保证返工指令在语义上不泄露未来信息。
+审核记录须同时绑定总纲 SHA 和每章精确剧本 SHA。缺失或错版时保留待复核状态。`note` 等审查叙述留给主 agent；返工只将显式 `corrections` 传给新 worker，最多 8 条、每条 300 字符，并按章节/原文行窗口生效。每条须完全落在一个分块内；超预算或跨块时，在请求模型前报错。主 agent 仍需保证返工指令在语义上不泄露未来信息。
 
 ```bash
 python tools/audiobook.py batch-review --project project.json --batch 'artifacts/batches/<id>/batch.json' --input director-feedback.json
 
 # 被退回、失败或中断的任务，使用新的进程和新的尝试 ID
-python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --engine sol --retry
+python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --engine auto --retry
 ```
 
 退回任务通过局部补丁发布时保留旧剧本历史。失败/中断恢复可以复用本批次已完成且校验通过的章节文件，模型对话历史始终不续接；仍在运行的 worker 持有任务锁，禁止重复启动。全部待审核任务通过后，再运行 `batch-run` 才会安排下一波。
@@ -143,4 +150,4 @@ python tools/audiobook.py batch-run --project project.json --batch 'artifacts/ba
 
 ## 批次授权与中断处理
 
-先核对[执行预算](EXECUTION_CONTROL.md)。批次调用数默认 20，供应商费用上限默认零。使用 `--max-model-calls` 和 `--max-provider-microusd` 指定更具体的授权。审批后不可更换模型和端点。遇到结果不明的调用先查账本和供应商回执，确认后再续跑。
+先核对[执行预算](EXECUTION_CONTROL.md)。批次调用数默认 20，供应商费用上限默认零。使用 `--max-model-calls` 和 `--max-provider-microusd` 指定更具体的授权。同一版已确认 Bible 的同一章节只能归入一个编剧批次。重复建批或缩小范围再建批都会返回原批次 ID，需沿用原批次恢复。审批后不可更换模型和端点。遇到结果不明的调用先查账本和供应商回执，确认后再续跑。

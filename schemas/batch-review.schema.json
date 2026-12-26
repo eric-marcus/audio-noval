@@ -2,8 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Director review of a disposable worker's chapter outputs v1",
   "type": "object", "additionalProperties": false,
-  "required": ["job_id", "reviewer", "decision", "note", "chapters"],
+  "required": ["job_id", "reviewer", "decision", "note", "chapters", "outline_sha256"],
   "properties": {
+    "outline_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"},
     "job_id": {"type": "string"}, "reviewer": {"type": "string", "minLength": 1},
     "decision": {"enum": ["approved", "needs_changes"]}, "note": {"type": "string", "minLength": 1, "maxLength": 2000},
     "corrections": {"type": "array", "maxItems": 8, "items": {

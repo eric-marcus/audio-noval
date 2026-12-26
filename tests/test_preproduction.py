@@ -90,6 +90,27 @@ class PreproductionTests(unittest.TestCase):
         write_json(casting_path, casting)
         return self.cli("approve-bible", "--input", casting_path.relative_to(self.root).as_posix())
 
+    def test_bounded_outline_tracks_extremes_and_end_states_and_rejects_tampering(self):
+        self.analyze_all()
+        project = Project(self.config)
+        path = prep.analysis_path(project, "chapter", "loss")
+        doc = read_json(path)
+        doc["characters"].extend({**doc["characters"][0], "name": f"support-{i}"} for i in range(300))
+        write_json(path, doc)
+        self.volumes()
+        draft = self.cli("build-bible")
+        outline_path = self.root / draft["artifacts"]["outline"]
+        self.assertLessEqual(len(outline_path.read_text()), 10_000)
+        outline = read_json(outline_path)
+        self.assertEqual(outline["narration"]["peak"]["at"], ["loss", 1, 1])
+        self.assertEqual(outline["narration"]["opening"]["at"], ["arrival", 1, 1])
+        self.assertEqual(outline["characters"][0]["to"], [["loss", 1, 1], "grieving"])
+        self.assertGreater(outline["omitted"]["characters"], 0)
+        self.assertEqual(outline["threads"][0]["name"], "home")
+        outline_path.write_text("{}")
+        error = self.cli("approve-bible", "--input", draft["artifacts"]["casting"], status=1)
+        self.assertIn("outline changed", error["errors"][0])
+
     def test_new_projects_require_bible_before_prompt_or_paid_model(self):
         with patch("model_client.call_with_retries") as model:
             result = self.cli("generate", "--chapter", "arrival", "--dry-run", status=1)
@@ -169,6 +190,35 @@ class PreproductionTests(unittest.TestCase):
         plan = read_json(self.root / imported["artifacts"]["plan"])
         self.assertEqual(plan["bible_sha256"], approved["metrics"]["bible_sha256"])
         self.cli("validate", "--chapter", "arrival")
+
+    def test_future_voice_profile_is_kept_in_outline_not_global_writer_brief(self):
+        config = read_json(self.config)
+        config["voices"].pop("keeper")
+        config["aliases"] = {}
+        write_json(self.config, config)
+        self.analyze_all()
+        project = Project(self.config)
+        for key in ("arrival", "loss"):
+            path = prep.analysis_path(project, "chapter", key)
+            doc = read_json(path)
+            if key == "arrival":
+                doc["characters"] = []
+            else:
+                doc["characters"][0]["voice_profile"] = "FUTURE_PROFILE_ONLY"
+            write_json(path, doc)
+        self.volumes()
+        draft = self.cli("build-bible")
+        self.assertIn("FUTURE_PROFILE_ONLY", (self.root / draft["artifacts"]["outline"]).read_text())
+        casting_path = self.root / draft["artifacts"]["casting"]
+        casting = read_json(casting_path)
+        casting["reviewer"] = "fixture"
+        casting["voices"]["keeper"]["id"] = "fixture"
+        write_json(casting_path, casting)
+        self.cli("approve-bible", "--input", draft["artifacts"]["casting"])
+        result = self.cli("generate", "--chapter", "arrival", "--dry-run")
+        prompt = next((self.root / result["artifacts"]["prompts"]).glob("*.txt")).read_text()
+        self.assertIn("keeper", prompt)
+        self.assertNotIn("FUTURE_PROFILE_ONLY", prompt)
 
     def test_missing_voice_review_or_matching_hash_prevents_approval(self):
         result = self.draft()

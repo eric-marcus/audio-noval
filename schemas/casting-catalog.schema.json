@@ -19,6 +19,7 @@
     "roles": {"type": "object", "additionalProperties": {
       "type": "object", "additionalProperties": false,
       "properties": {
+        "tier": {"enum": ["core", "supporting"]},
         "candidates": {"type": "array", "minItems": 1, "uniqueItems": true,
           "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}},
         "trials": {"type": "array", "minItems": 2, "maxItems": 3, "items": {

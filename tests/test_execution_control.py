@@ -264,5 +264,47 @@ print(json.dumps({'metrics':{},'status':'ok'}))
         for route, duty in [("sol", "luna"), ("luna", "sol"), ("astra", "sol")]:
             with self.assertRaises(Paused):
                 model_client.route_binding(route, None, duty)
-        with patch.dict(os.environ, {"LUNA_MODEL": "astra"}), self.assertRaises(Paused):
-            model_client.route_binding("auto", None, "luna")
+        with patch.dict(os.environ, {"LUNA_MODEL": "astra"}):
+            with self.assertRaisesRegex(Paused, "astra text models"):
+                model_client.route_binding("auto", None, "analysis")
+
+    def test_custom_task_requirements_and_endpoint_binding(self):
+        config = {"tasks": {"script": {"provider": "local", "requires": ["json"]}},
+                  "providers": {"local": {"capabilities": ["json"]}}}
+        with patch.dict(os.environ, {"AUDIOBOOK_TEXT_ROUTES": json.dumps(config), "LOCAL_MODEL": "local-text",
+                                     "LOCAL_BASE_URL": "https://example.invalid/v1"}):
+            route = model_client.route_binding("auto", None)
+            self.assertEqual(route[:2], ["local", "local-text"])
+            os.environ["LOCAL_BASE_URL"] += "/other"
+            self.assertNotEqual(route, model_client.route_binding("auto", None))
+            for provider, model in (("sol", None), ("auto", "upgrade")):
+                with self.assertRaises(Paused):
+                    model_client.route_binding(provider, model)
+            config["tasks"]["script"]["requires"].append("unsupported")
+            os.environ["AUDIOBOOK_TEXT_ROUTES"] = json.dumps(config)
+            with self.assertRaises(Paused):
+                model_client.route_binding("auto", None)
+
+    def test_unit_cost_requires_receipt_and_deduplicates_accepted_hours(self):
+        from execution_control import limits
+        self.ledger.approve("one", limits(calls=2, fee=100), {}, scopes=["script/book/a"])
+        with self.assertRaises(Paused):
+            self.ledger.approve("two", limits(calls=2, fee=100), {}, scopes=["script/book/a"])
+        with patch("execution_control.provider_quote", return_value=(50, 200, time.time())):
+            event = self.ledger.reserve("script", "a", "p", model="local/test", batch="one")
+            self.ledger.sending(event)
+            self.ledger.finish(event)
+        for kind in ("technical_candidate", "artistic_accepted"):
+            self.ledger.outcome(kind, "a", "old", 3600, "evidence")
+            self.ledger.outcome(kind, "a", "new", 1800, "evidence")
+        row = self.ledger.report()["stages"][0]
+        self.assertIsNone(row["actual_microusd"])
+        self.assertIsNone(row["actual_microusd_per_hour"]["technical_candidate"])
+        self.ledger.reconcile(event, "fixture", status="ok", microusd=13)
+        for _ in range(2):
+            self.ledger.effort("review", 125)
+            self.ledger.improvement("one", "a", 1, True)
+        summary = self.ledger.report()
+        self.assertEqual(summary["stages"][0]["actual_microusd_per_hour"]["artistic_accepted"], 26)
+        self.assertEqual(summary["human_listening"]["reported_seconds"], 125)
+        self.assertEqual(summary["rework"], {"assessed": 1, "improved": 1})

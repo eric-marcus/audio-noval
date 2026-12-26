@@ -18,6 +18,7 @@ POLICY = {"version": 3, "chapter_fraction": .125, "chapter_seconds": 120,
 ROUTES = {
     "objective": (0, "qc", "ffmpeg"), "asr": (1, "qc", "local-asr"),
     "render": (0, "renderer", "s3-pro-free"), "repair": (0, "renderer", "s3-pro-free"),
+    "benchmark": (0, "lab", "s3-pro-free"),
     "audition": (0, "casting", "s3-pro-free"), "worker": (0, "scheduler", "python"),
     "analysis": (2, "analyst", None), "script": (2, "writer", None), "patch": (2, "writer", None),
     "art": (3, "artistic-reviewer", GEMINI_MODEL),
@@ -123,13 +124,52 @@ class Ledger:
                 receipt TEXT UNIQUE, detail TEXT)""")
             db.execute("CREATE INDEX IF NOT EXISTS requests ON reservations(batch,request)")
 
-    def approve(self, identity, ceilings, contract):
+            db.execute("CREATE TABLE IF NOT EXISTS assignments(scope TEXT PRIMARY KEY, batch TEXT NOT NULL)")
+
+            db.execute("""CREATE TABLE IF NOT EXISTS outcomes(
+                stage TEXT, chapter TEXT, run_sha TEXT, seconds REAL, evidence TEXT,
+                PRIMARY KEY(stage,chapter))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS labor(
+                review TEXT PRIMARY KEY, seconds INTEGER)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS improvements(
+                batch TEXT, chapter TEXT, attempt INTEGER, improved INTEGER,
+                PRIMARY KEY(batch,chapter,attempt))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS actual_fees(
+                event INTEGER PRIMARY KEY, microusd INTEGER NOT NULL)""")
+
+    def outcome(self, stage, chapter, run_sha, seconds, evidence):
+        if stage not in ("technical_candidate", "artistic_accepted") or not math.isfinite(seconds) or seconds <= 0:
+            raise ValueError("invalid production outcome")
+        with self.db() as db:
+            db.execute("INSERT OR REPLACE INTO outcomes VALUES (?,?,?,?,?)",
+                       (stage, chapter, run_sha, seconds, evidence))
+
+    def effort(self, review, seconds):
+        with self.db() as db:
+            db.execute("INSERT OR IGNORE INTO labor VALUES (?,?)", (review, seconds))
+
+    def improvement(self, batch, chapter, attempt, improved):
+        with self.db() as db:
+            db.execute("INSERT OR IGNORE INTO improvements VALUES (?,?,?,?)", (batch, chapter, attempt, int(improved)))
+
+    def verify(self, identity, contract):
+        with self.db() as db:
+            row = db.execute("SELECT contract FROM approvals WHERE batch=?", (identity,)).fetchone()
+            if not row or row[0] != digest(contract):
+                raise Paused("missing or changed batch approval")
+
+    def approve(self, identity, ceilings, contract, scopes=()):
         if not identity or set(ceilings) != set(limits()):
             raise ValueError("invalid batch approval")
         limits(ceilings["syntheses"], ceilings["gemini_seconds"], ceilings["calls"], ceilings["microusd"])
         values = (identity, digest(contract), json.dumps(ceilings, sort_keys=True))
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            for scope in scopes:
+                db.execute("INSERT OR IGNORE INTO assignments VALUES (?,?)", (scope, identity))
+                owner = db.execute("SELECT batch FROM assignments WHERE scope=?", (scope,)).fetchone()[0]
+                if owner != identity:
+                    raise Paused(f"scope already assigned: resume batch {owner}")
             db.execute("INSERT OR IGNORE INTO approvals VALUES (?,?,?)", values)
             if tuple(db.execute("SELECT * FROM approvals WHERE batch=?", (identity,)).fetchone()) != values:
                 raise Paused("batch terms or route changed")
@@ -233,6 +273,8 @@ class Ledger:
                 db.execute("UPDATE reservations SET calls=0,gemini_seconds=0,syntheses=0,microusd=0 WHERE event=?", (event,))
             db.execute("""UPDATE reservations SET receipt=?,detail=?,microusd=COALESCE(?,microusd)
                        WHERE event=?""", (receipt, reference, microusd, event))
+            if microusd is not None:
+                db.execute("INSERT INTO actual_fees VALUES (?,?)", (event, microusd))
             db.execute("UPDATE events SET status=? WHERE id=?", (status, event))
 
 
@@ -258,13 +300,13 @@ class Ledger:
         tier, role, fixed = ROUTES[stage]
         provider = ("gemini" if stage in {"art", "full", "relisten"} else "astra" if stage == "blind"
                     else (model or "").split("/")[0] if tier >= 2 else None)
-        synth = stage in {"render", "audition"}
+        synth = stage in {"render", "audition", "benchmark"}
         request = digest([stage, scope, target, request_id or task])
         amounts = dict(syntheses=amount if synth else 0, calls=int(tier >= 2),
-                       gemini_seconds=amount if provider == "gemini" else 0, microusd=0)
-        if (fixed and model and model != fixed) or (not fixed and (not model or "astra" in model.lower())):
+                       gemini_seconds=amount if stage in {"art", "relisten", "full"} else 0, microusd=0)
+        if (fixed and model and model != fixed) or (not fixed and (not model or not model.partition("/")[0] or not model.partition("/")[2])):
             raise ValueError("model outside the assigned execution tier")
-        unit = "seconds" if stage in AUDIO else "runs" if stage in {"render", "repair", "objective", "asr"} else "calls"
+        unit = "seconds" if stage in AUDIO else "runs" if stage in {"render", "benchmark", "repair", "objective", "asr"} else "calls"
         if stage in {"art", "full"} and not cached and (
                 duration is None or not math.isfinite(duration) or duration <= 0):
             raise ValueError("decoded duration required for audio budget")
@@ -317,7 +359,7 @@ class Ledger:
                 if stage == "blind" and db.execute("SELECT 1" + base +
                         " AND task=? AND status IN ('reserved','ok')", (*params, task)).fetchone():
                     reason = "blind review already completed or pending"
-                if tier >= 2 or stage in {"worker", "audition", "render"}:
+                if tier >= 2 or synth or stage == "worker":
                     attempts = db.execute("SELECT COUNT(*)" + base + " AND task=?", (*params, task)).fetchone()[0]
                     if attempts >= 1 + POLICY["repairs_per_issue"]:
                         reason = "task attempt budget exhausted"
@@ -358,6 +400,11 @@ class Ledger:
             pending = [dict(row) for row in db.execute("""SELECT event,batch,stage,status,provider,request,microusd
                 FROM reservations JOIN events ON events.id=reservations.event
                 WHERE status IN ('reserved','sending','unknown','auth','deferred')""")]
+            hours = dict(db.execute("SELECT stage,TOTAL(seconds)/3600 FROM outcomes GROUP BY stage"))
+            labor = dict(db.execute("""SELECT COUNT(*) AS reviews, SUM(seconds) AS reported_seconds,
+                                       COUNT(*) - COUNT(seconds) AS unknown_reviews FROM labor""").fetchone())
+            repairs = dict(db.execute("""SELECT COUNT(*) AS assessed, COALESCE(SUM(improved),0) AS improved
+                                         FROM improvements""").fetchone())
             stages = [dict(row) for row in db.execute("""
                 SELECT stage, tier, model, unit, COUNT(*) AS events,
                 SUM(status='cached') AS hits,
@@ -368,16 +415,24 @@ class Ledger:
                 TOTAL(CASE WHEN status NOT IN ('cached','paused','unsent') THEN amount END) AS reserved,
                 MAX(budget) AS max_event_budget,
                 SUM(credits) AS known_credits,
+                SUM(actual_fees.microusd) AS actual_microusd,
+                COUNT(CASE WHEN status NOT IN ('cached','paused','unsent') AND
+                      (reservations.provider IS NOT NULL OR stage IN ('render','audition','benchmark'))
+                      AND actual_fees.event IS NULL THEN 1 END) AS unpriced_requests,
                 COUNT(CASE WHEN status NOT IN ('cached','paused','unsent') AND credits IS NULL THEN 1 END) AS unknown_costs,
                 COUNT(CASE WHEN status NOT IN ('cached','paused','unsent') THEN 1 END)
                   - COUNT(DISTINCT CASE WHEN status NOT IN ('cached','paused','unsent') THEN length(scope) || ':' || scope || task END) AS duplicates
-                FROM events GROUP BY stage,model ORDER BY tier,stage""")]
+                FROM events LEFT JOIN reservations ON reservations.event=events.id\n                LEFT JOIN actual_fees ON actual_fees.event=events.id GROUP BY stage,model ORDER BY tier,stage""")]
         for row in stages:
             requests = max(1, row["events"] - row["paused"])
             total = row["reserved"] + row["cached_amount"]
             row["cache_hit_rate"] = round(row["cached_amount"] / total, 4) if total else 0
             row["duplicate_rate"] = round(row["duplicates"] / max(1, requests - row["hits"]), 4)
-        return {"batches": batches, "pending_requests": pending, "stages": stages, "quota": quota(), "policy": POLICY,
+            row["actual_microusd_per_hour"] = {
+                name: round(row["actual_microusd"] / duration, 2)
+                if duration and row["actual_microusd"] is not None and not row["unpriced_requests"] else None
+                for name, duration in hours.items()}
+        return {"output_hours": hours, "human_listening": labor, "rework": repairs, "batches": batches, "pending_requests": pending, "stages": stages, "quota": quota(), "policy": POLICY,
                 "model_call_ceiling_per_scope": call_ceiling()}
 
 
@@ -410,6 +465,21 @@ def report(project, result):
         lines.append(f"| {r['stage']} | {r['model']} | {r['completed']:g} / {r['reserved']:g} | {r['unit']} "
                      f"| {r['max_event_budget'] or '—'} | {r['cache_hit_rate']:.1%} | {r['duplicate_rate']:.1%} "
                      f"| {r['paused']} | {credits} | {r['unknown_costs']} |")
+    labor, repairs = summary["human_listening"], summary["rework"]
+    lines += ["", "## 产量与实耗", "",
+              f"按章各计最近一次通过的版本。技术候选 {summary['output_hours'].get('technical_candidate', 0):.4f} 小时，"
+              f"艺术验收 {summary['output_hours'].get('artistic_accepted', 0):.4f} 小时。两者不相加。",
+              f"听审申报工时（秒）{labor['reported_seconds'] if labor['reported_seconds'] is not None else '未知'}，"
+              f"未申报 {labor['unknown_reviews']} 份。已评估返工 {repairs['assessed']} 次，机审排序改善 {repairs['improved']} 次。",
+              "按项目累计实付回执除以各类产出小时数。缺回执不按报价估算。",
+              "", "| 阶段 | 模型 | 已核销微美元 | 缺费用回执 | 微美元/候选小时 | 微美元/验收小时 |",
+              "|---|---|---:|---:|---:|---:|"]
+    for row in summary["stages"]:
+        rates = row["actual_microusd_per_hour"]
+        amounts = (row["actual_microusd"], row["unpriced_requests"], rates.get("technical_candidate"),
+                   rates.get("artistic_accepted"))
+        lines.append(f"| {row['stage']} | {row['model']} | " + " | ".join(
+            "未知" if value is None else str(value) for value in amounts) + " |")
     for batch, used in summary["batches"].items():
         lines.append(f"\n批次 {batch} 已占用合成 {used['syntheses']} 次，Gemini {used['gemini_seconds']:g} 秒，"
                      f"模型 {used['calls']} 次，供应商预算 {used['microusd']} 微美元。")
