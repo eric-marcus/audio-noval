@@ -71,6 +71,7 @@ def init_book(args):
 
 def normalize_body(project, body):
     """Resolve aliases and fill locked voices; never clean or rewrite text."""
+    from scene_direction import normalize_scene
     if not isinstance(body, dict) or not isinstance(body.get("scenes"), list):
         raise TypeError("plan must be an object with scenes")
     body = copy.deepcopy(body)
@@ -81,6 +82,7 @@ def normalize_body(project, body):
             speaker = project.aliases.get(speaker, speaker)
             segment["speaker"] = speaker
             used.add(speaker)
+        normalize_scene(project, scene)
     voices = {}
     for speaker in sorted(used):
         voice = project.voices.get(speaker)
@@ -129,6 +131,19 @@ def child(command, env=None):
     return proc
 
 
+def checkpoint_dir(project, chapter, args, source_sha, prepared):
+    """Bind reusable work to the whole generation request, except the disposable worker lease."""
+    from model_client import CCODE_INSTRUCTIONS, resolve_engine
+    engine = resolve_engine(args.engine)
+    settings = {k: os.environ.get(k) for k in (
+        "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL", "DEEPSEEK_MAX_TOKENS", "DEEPSEEK_TEMPERATURE"
+    )} if engine == "deepseek" else {"cli_instructions": CCODE_INSTRUCTIONS}
+    identity = [engine, args.model, settings, source_sha, sha256(project.path.read_bytes()),
+                args.worker_ticket, [packet["prompt_sha256"] for _, packet in prepared]]
+    key = sha256(json.dumps(identity, sort_keys=True).encode())
+    return project.plan_path(chapter).parent / "generation-checkpoints" / key
+
+
 def operate(args, project, chapter, result):
     from source_ingest import guard
     if args.command in ("split-source", "set-workflow"):
@@ -136,6 +151,18 @@ def operate(args, project, chapter, result):
         (split if args.command == "split-source" else set_workflow)(project, args, result)
         return
     guard(project, chapter, args.command)
+    if args.command == "casting-catalog":
+        from casting_catalog import collect
+        collect(project, args, result)
+        return
+    if args.command.startswith("casting-"):
+        from casting import run_casting
+        run_casting(project, args, result)
+        return
+    if args.command in ("auto-produce", "machine-qc"):
+        from auto_produce import operate as automate
+        automate(project, chapter, args, result)
+        return
     if args.command.startswith("audition-"):
         from audition_control import candidate_set, compare, promote
         if args.command == "audition-candidates":
@@ -258,13 +285,34 @@ def operate(args, project, chapter, result):
                 result["status"] = "dry_run"
                 return
             merged = []
-            for i, (prompt, _packet) in enumerate(prepared, 1):
-                body = ask(project, args, prompt, f"{project.id}/{chapter['id']} chunk {i}")
+            cache = None
+            if args.resume_chunks or authorized:
+                cache = checkpoint_dir(project, chapter, args, source_sha, prepared)
+                result["artifacts"]["checkpoints"] = output_artifact(project, cache)
+                result["metrics"]["reused_chunks"] = 0
+            for i, (prompt, packet) in enumerate(prepared, 1):
+                saved = cache / f"chunk-{i:03d}.json" if cache else None
+                reuse = saved and saved.is_file()
+                if reuse:
+                    record = read_json(saved)
+                    body = record["body"]
+                    if (record["prompt_sha256"] != packet["prompt_sha256"] or
+                            record["sha256"] != sha256(json.dumps(body, sort_keys=True).encode())):
+                        raise ValueError(f"generation checkpoint changed for chunk {i}")
+                    result["metrics"]["reused_chunks"] += 1
+                else:
+                    body = ask(project, args, prompt, f"{project.id}/{chapter['id']} chunk {i}")
                 partial = normalize_body(project, body)
                 if partial["language"] != project.data["language"]:
                     raise ValueError("model returned the wrong language")
-                for scene in partial["scenes"]:
-                    scene["source_range"] = {key: prepared[i - 1][1]["source"][key] for key in ("start_line", "end_line")}
+                for index, scene in enumerate(partial["scenes"], 1):
+                    scene["id"] = f"sc{index:02d}"
+                    scene["source_range"] = {key: packet["source"][key] for key in ("start_line", "end_line")}
+                if saved:
+                    check(project, chapter, project.envelope(partial, chapter))
+                    if not reuse:
+                        write_json(saved, {"prompt_sha256": packet["prompt_sha256"], "body": partial,
+                                           "sha256": sha256(json.dumps(partial, sort_keys=True).encode())})
                 merged.extend(partial["scenes"])
             for i, scene in enumerate(merged, 1):
                 scene["id"] = f"sc{i:02d}"
@@ -380,6 +428,8 @@ def operate(args, project, chapter, result):
         result["metrics"].update(impact=impact, baseline=baseline_reference,
                                   cached=len(runs) - len(impact["synthesize_runs"]),
                                   to_synthesize=len(impact["synthesize_runs"]))
+        if getattr(args, "batch_preflight", None):
+            args.batch_preflight(result, _runs)
         if args.dry_run:
             result["status"] = "dry_run"
             return
@@ -481,6 +531,45 @@ def main(argv=None):
     book.add_argument("--title", required=True)
     book.add_argument("--language", default="zh")
     book.add_argument("--root", help="override the repository root that contains books/ (default: checkout root)")
+    catalog = sub.add_parser("casting-catalog", help="query Fish public voices for the book language")
+    catalog.add_argument("--project", required=True, type=Path)
+    catalog.add_argument("--query", help="optional public voice title, description or tag")
+    catalog.add_argument("--limit", type=int, default=30)
+    for name in ("casting-plan", "casting-audition", "casting-score", "casting-select"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--project", required=True, type=Path)
+        if name == "casting-plan":
+            cmd.add_argument("--input", required=True, help="candidate catalog relative to project")
+            cmd.add_argument("--from-chapter")
+            cmd.add_argument("--to-chapter")
+            cmd.add_argument("--max-candidates", type=int, default=3)
+        elif name == "casting-audition":
+            cmd.add_argument("--plan", required=True)
+            cmd.add_argument("--execute", action="store_true")
+            cmd.add_argument("--max-requests", type=int, default=12)
+        else:
+            cmd.add_argument("--auditions", required=True)
+            if name == "casting-score":
+                choice = cmd.add_mutually_exclusive_group()
+                choice.add_argument("--input", help="completed blind score sheet")
+                choice.add_argument("--astra", action="store_true", help="enable paid audio scoring")
+                cmd.add_argument("--max-audio-seconds", type=float, default=60)
+            else:
+                cmd.add_argument("--scores", required=True)
+    for name in ("machine-qc", "auto-produce"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--project", required=True, type=Path)
+        cmd.add_argument("--asr-command", help="JSON argv for a trusted local ASR command")
+        cmd.add_argument("--astra-seconds", type=int, default=0, help="opt-in audio input budget, default off")
+        if name == "machine-qc":
+            cmd.add_argument("--chapter", required=True)
+            cmd.add_argument("--run-dir", required=True)
+        else:
+            cmd.add_argument("--chapter", dest="members", action="append", required=True,
+                             help="repeat for each chapter with a reviewed plan")
+            cmd.add_argument("--max-syntheses", type=int, default=0, help="total new run takes including repairs")
+            cmd.add_argument("--max-redos", type=int, default=1, help="extra localized renders per chapter")
+            cmd.add_argument("--approved-batch-sha256", help="execute/resume this exact preview, otherwise dry run")
     for name in ("inspect", "index-voices", "import-plan", "generate", "validate", "render", "qc", "review", "voice-check",
                  "quality-template", "listen-review", "quality", "deliver", "patch-plan",
                  "revision-template", "revision-accept", "revision-current", "revision-rollback",
@@ -502,6 +591,7 @@ def main(argv=None):
             cmd.add_argument("--model")
             cmd.add_argument("--timeout", type=int, default=900)
             cmd.add_argument("--chunk-chars", type=int, default=4000)
+            cmd.add_argument("--resume-chunks", action="store_true", help="save and reuse validated chunks for identical prompts")
             cmd.add_argument("--worker-ticket", help="private immutable batch worker ticket")
             cmd.add_argument("--worker-attempt", help="active disposable worker lease")
         if name == "render":

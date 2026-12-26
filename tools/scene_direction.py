@@ -1,0 +1,244 @@
+"""Scene performance notes, bounded character memory, and priority QC runs."""
+
+from collections import defaultdict
+
+from pipeline_contract import file_sha256, local_path, read_json, sha256, validate_schema
+
+
+MAX_FOCUS_RUNS = 6
+MAX_MEMORY_CHARS = 180
+SCENE_PROMPT = (
+    "For a meaningful arc add scene performance: {beat:calm|rise|turn|climax|release,"
+    "opening_emotion,closing_emotion,tension_start:1..5,tension_end:1..5,"
+    "pivot_segment?:1-based,roles?:[{speaker,subtext,continuity?}]}. "
+    "Give up to 8 speaking roles distinct unspoken intents and stable vocal habits. "
+    "Carry vocal identity forward, let emotion evolve with SOURCE, and cue only meaningful changes. "
+    "Prior performance memory is historical reference. "
+)
+
+
+def normalize_scene(project, scene):
+    performance = scene.get("performance")
+    if not isinstance(performance, dict) or not isinstance(performance.get("roles"), list):
+        return
+    for role in performance["roles"]:
+        speaker = role.get("speaker") if isinstance(role, dict) else None
+        if isinstance(speaker, str):
+            role["speaker"] = project.aliases.get(speaker, speaker)
+
+
+def prune_roles(scene):
+    performance = scene.get("performance", {})
+    if "roles" not in performance:
+        return
+    speakers = {segment["speaker"] for segment in scene["segments"]}
+    roles = [role for role in performance["roles"] if role["speaker"] in speakers]
+    if roles:
+        performance["roles"] = roles
+    else:
+        del performance["roles"]
+
+
+def validate_scene(scene):
+    performance = scene.get("performance")
+    if performance is None:
+        return
+    roles = performance.get("roles", [])
+    pivot = performance.get("pivot_segment")
+    if pivot is not None and pivot > len(scene["segments"]):
+        raise ValueError(f"{scene['id']} performance pivot is outside the scene's segments")
+    roster = {segment["speaker"] for segment in scene["segments"]}
+    speakers = {role["speaker"] for role in roles}
+    if speakers - roster or len(speakers) != len(roles):
+        raise ValueError(f"{scene['id']} performance roles must be unique speakers in the scene")
+    notes = [performance[key] for key in ("opening_emotion", "closing_emotion")]
+    for role in roles:
+        notes.extend(role[key] for key in ("subtext", "continuity") if key in role)
+    if any(not note.strip() or any(mark in note for mark in ("\n", "\r", "<", ">", "[", "]")) for note in notes):
+        raise ValueError(f"{scene['id']} performance notes must be nonblank plain text on one line")
+
+
+def focus_runs(plan, manifest):
+    """Select one successful run for each priority scene, up to the chapter cap."""
+    rows = defaultdict(list)
+    for run in manifest.get("runs", manifest.get("scenes", [])):
+        if run.get("status", "ok") == "ok" and run.get("rework_status", "complete") == "complete":
+            rows[run["id"].split("#", 1)[0]].append(run)
+
+    priorities = {"climax": 0, "turn": 1, "rising_tension": 2,
+                  "emotional_shift": 3, "expressive_delivery": 4}
+    selected = []
+    for position, scene in enumerate(plan["scenes"]):
+        eligible = rows[scene["id"]]
+        if not eligible:
+            continue
+        arc = scene.get("performance", {})
+        beat = arc.get("beat")
+        reason = None
+        if beat in ("climax", "turn"):
+            reason = beat
+        elif beat == "rise" or arc.get("tension_end", 0) > arc.get("tension_start", 0):
+            reason = "rising_tension"
+        elif arc and arc["opening_emotion"].strip().casefold() != arc["closing_emotion"].strip().casefold():
+            reason = "emotional_shift"
+
+        cue_strength = {}
+        for index, segment in enumerate(scene["segments"], 1):
+            delivery = segment.get("delivery", {})
+            cue_strength[index] = 2 if delivery.get("intensity") == "strong" else bool(delivery)
+        strongest = max((cue_strength.get(index, 0) for run in eligible for index in run["segments"]), default=0)
+        if reason is None and strongest == 2:
+            reason = "expressive_delivery"
+        if reason is None:
+            continue
+
+        pivot = arc.get("pivot_segment")
+        if pivot is None:
+            pivot = ((len(scene["segments"]) + 1) // 2
+                     if reason in ("climax", "turn") else len(scene["segments"]))
+            run = min(eligible, key=lambda row: (
+                -max(cue_strength.get(index, 0) for index in row["segments"]),
+                min(abs(index - pivot) for index in row["segments"]),
+            ))
+        else:
+            run = min(eligible, key=lambda row: min(abs(index - pivot) for index in row["segments"]))
+        selected.append((priorities[reason], position, {"run_id": run["id"], "reason": reason}))
+    return [item for _, _, item in sorted(selected)[:MAX_FOCUS_RUNS]]
+
+
+def approved_chapter(builder, chapter):
+    """Read only a current accepted revision, with its asset and input bindings."""
+    from revision_control import checked, current, version
+
+    project = builder.project
+    reference = current(project, chapter)
+    if not reference:
+        return None
+    accepted = version(project, chapter, reference)
+    plan = read_json(checked(project, accepted["plan"]))
+    validate_schema(plan, "plan")
+    raw, _ = project.source(chapter)
+    expected_source = {"path": chapter["source"], "sha256": sha256(raw)}
+    if (plan.get("project_id") != project.id or plan.get("chapter_id") != chapter["id"] or
+            plan.get("source") != expected_source or plan.get("bible_sha256") != builder.bible_sha or
+            "workflow" in plan):
+        raise ValueError("accepted performance was produced for different source, Bible or workflow")
+    review = read_json(checked(project, accepted["review"]))
+    if (review.get("decision") != "approved" or
+            review.get("plan_sha256") != accepted["plan"]["sha256"] or
+            review.get("run_sha256") != accepted["run"]["sha256"] or
+            review.get("audio", {}).get("sha256") != accepted["audio"]["sha256"]):
+        raise ValueError("accepted performance review does not bind the plan, run and audio")
+    return plan, reference
+
+
+def load_accepted(builder, chapter):
+    member = chapter["id"]
+    if member not in builder.performance_assets:
+        try:
+            builder.performance_assets[member] = approved_chapter(builder, chapter), False
+        except (OSError, ValueError, KeyError, TypeError):
+            builder.performance_assets[member] = None, True
+    return builder.performance_assets[member]
+
+
+def analysis_entry(builder, member, speaker, verified, before_line=None):
+    document = builder.analysis(member)
+    if not document:
+        return None
+    project = builder.project
+    chapter_id = member["id"]
+    snapshots = []
+    for snapshot in document["characters"]:
+        if project.aliases.get(snapshot["name"], snapshot["name"]) != speaker:
+            continue
+        at = snapshot.get("as_of_line")
+        if before_line is not None and (at is None or at >= before_line):
+            continue
+        if len(snapshot["voice_profile"]) > MAX_MEMORY_CHARS:
+            continue
+        evidence = snapshot["evidence"]
+        if not evidence or any(ref["chapter_id"] != chapter_id for ref in evidence):
+            continue
+        snapshots.append((at if at is not None else float("inf"), snapshot))
+    if not snapshots:
+        return None
+    _, snapshot = max(snapshots, key=lambda item: item[0])
+    reference = builder.analysis_refs[chapter_id]
+    if chapter_id not in verified:
+        if file_sha256(local_path(project.root, reference["path"])) != reference["sha256"]:
+            raise ValueError("performance analysis changed while preparing context")
+        bible_reference = (builder.bible or {}).get("chapters", {}).get(chapter_id, {})
+        if "sha256" in bible_reference and reference != bible_reference:
+            raise ValueError("performance analysis differs from the approved Bible")
+        verified.add(chapter_id)
+    at = snapshot.get("as_of_line")
+    return {"basis": "source_analysis", "carry": snapshot["voice_profile"], "as_of_line": at}, reference
+
+
+def accepted_entry(project, asset, speaker):
+    plan, reference = asset
+    voice = plan["voices"].get(speaker)
+    if not voice or voice["id"] != project.voices[speaker]["id"]:
+        return None
+    for scene in reversed(plan["scenes"]):
+        arc = scene.get("performance", {})
+        for role in arc.get("roles", []):
+            if (role["speaker"] == speaker and role.get("continuity") and
+                    len(role["continuity"]) <= MAX_MEMORY_CHARS):
+                return {"basis": "accepted_audio", "carry": role["continuity"],
+                        "as_of_line": scene.get("source_range", {}).get("end_line")}, reference
+    return None
+
+
+def memory_support(builder, chapter, active, start):
+    """Find one evidence-backed performance memory per currently active role."""
+    if not builder.budget["max_support_chars"]:
+        return [], [], {}
+    project = builder.project
+    chapters = project.data["chapters"]
+    order = {item["id"]: index for index, item in enumerate(chapters)}
+    position = order[chapter["id"]]
+    lookback = builder.budget["previous_chapters"]
+    latest = chapters[max(0, position - lookback):position]
+    profile_refs = defaultdict(set)
+    if lookback:
+        for name, profile in (builder.bible or {}).get("characters", {}).items():
+            speaker = project.aliases.get(name, name)
+            if speaker in active:
+                profile_refs[speaker].update(member for member in profile.get("profile_refs", [])
+                                             if member in order and order[member] < position)
+
+    items, references, skipped, verified = [], [], set(), set()
+    for speaker in sorted(active):
+        earlier = {member["id"] for member in latest}
+        earlier.update(sorted(profile_refs[speaker], key=order.__getitem__, reverse=True)[:lookback])
+        prior = [chapters[order[member]] for member in sorted(earlier, key=order.__getitem__, reverse=True)]
+        # Favor listening-approved continuity over inferred delivery. Current
+        # chapter approvals are excluded, even when a prior revision exists.
+        entry = None
+        for member in prior:
+            asset, stale = load_accepted(builder, member)
+            if stale:
+                skipped.add(member["id"])
+            if asset:
+                entry = accepted_entry(project, asset, speaker)
+            if entry:
+                break
+        if entry is None:
+            for member in [chapter, *prior]:
+                try:
+                    entry = analysis_entry(builder, member, speaker, verified, start if member == chapter else None)
+                except (OSError, ValueError):
+                    skipped.add(member["id"])
+                if entry:
+                    break
+        if entry:
+            memory, reference = entry
+            items.append({"kind": "performance_memory", "speaker": speaker, "chapter_id": member["id"],
+                          **memory, "evidence": reference})
+            evidence = {"kind": "performance_memory", "chapter_id": member["id"], **reference}
+            if evidence not in references:
+                references.append(evidence)
+    omitted = {"stale_performance_memory": len(skipped)} if skipped else {}
+    return items, references, omitted

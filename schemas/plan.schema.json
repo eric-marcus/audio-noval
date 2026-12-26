@@ -38,6 +38,7 @@
         "type": "object", "additionalProperties": false, "required": ["id", "segments"],
         "properties": {
           "id": {"type": "string", "pattern": "^sc[0-9]+$"},
+          "performance": {"$ref": "#/$defs/performance"},
           "source_range": {"type": "object", "additionalProperties": false, "required": ["start_line", "end_line"],
             "properties": {"start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": "integer", "minimum": 1}}},
           "segments": {
@@ -48,7 +49,7 @@
                 "speaker": {"type": "string", "minLength": 1},
                 "text": {"type": "string", "minLength": 1},
                 "delivery": {"type":"object","additionalProperties":false,"minProperties":1,
-                "properties":{"action":{"enum":["remind","question","warn","comfort","hesitate","narrate","urgent"]},
+                "properties":{"action":{"enum":["remind","question","warn","comfort","hesitate","narrate","urgent","admit","deflect","plead","recover","resolve","reveal"]},
                 "intensity":{"enum":["slight","strong"]},"focus":{"type":"string","minLength":1},
                 "effect":{"enum":["whisper","emphasis","soft","fast","slow","stress","forceful"]}}},
                 "direction": {"type": ["string", "null"]}
@@ -56,6 +57,28 @@
             }
           }
         }
+      }
+    }
+  },
+  "$defs": {
+    "performance": {
+      "type": "object", "additionalProperties": false,
+      "required": ["beat", "opening_emotion", "closing_emotion", "tension_start", "tension_end"],
+      "properties": {
+        "beat": {"enum": ["calm", "rise", "turn", "climax", "release"]},
+        "opening_emotion": {"type": "string", "minLength": 1, "maxLength": 80},
+        "closing_emotion": {"type": "string", "minLength": 1, "maxLength": 80},
+        "tension_start": {"type": "integer", "minimum": 1, "maximum": 5},
+        "tension_end": {"type": "integer", "minimum": 1, "maximum": 5},
+        "pivot_segment": {"type": "integer", "minimum": 1},
+        "roles": {"type": "array", "minItems": 1, "maxItems": 8, "items": {
+          "type": "object", "additionalProperties": false, "required": ["speaker", "subtext"],
+          "properties": {
+            "speaker": {"type": "string", "minLength": 1},
+            "subtext": {"type": "string", "minLength": 1, "maxLength": 180},
+            "continuity": {"type": "string", "minLength": 1, "maxLength": 180}
+          }
+        }}
       }
     }
   }

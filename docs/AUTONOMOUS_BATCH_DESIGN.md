@@ -1,6 +1,6 @@
 # 自动化批量制作与 S3 Pro Free 渲染设计
 
-2026-12-25。初始化由人确认制作契约和校准样本。此后由流水线自动编审、渲染、评测、返工和出库。自动审核与出库闭环尚未实现。S3 Pro Free 专用渲染配置已可选用。
+2026-12-25。初始化由人确认制作契约和校准样本。此后由流水线自动编审、渲染、评测、返工和出库。已实现[机审和局部重录](AUTO_PRODUCE.md)，自动编审批准和出库仍为设计目标。S3 Pro Free 专用渲染配置已可选用。
 
 ## 初始化时确认一次的契约
 
@@ -18,7 +18,7 @@
 5. 台词归属问题回编剧，音色或表演问题先比较可用 take 再定点重录，混音问题走后期。复验改动、两端接缝和最终整章客观指标。超预算或无足够证据时隔离。
 6. 机器审批只给出通过、返工、隔离三个结果。通过后自动出库。记录契约、剧本、请求、运行和音频哈希，以及评测器版本、覆盖和决定。使用独立的机器评测格式，不用模型填写人工审核记录。
 
-现状差距。batch-run 只到剧本，production_quality.py 和 revision_control.py 现行流程要求全长人工听审。可保留历史人工入口，并新增自动闭环。既有试听晋升预演和正式渲染的参数分歧需先修复。
+batch-run 负责剧本，auto-produce 接续审核后的候选制作，production_quality.py 和 revision_control.py 现行流程要求全长人工听审。可保留历史人工入口，并新增自动闭环。既有试听晋升预演和正式渲染的参数分歧需先修复。
 
 ## 质量证据
 
@@ -34,7 +34,7 @@
 
 ## S3 Pro Free 专用编译器
 
-公共接口保留原文、角色、表演意图和作用范围。专用编译器负责精确的 S3 Pro Free 请求。当前 tools/fish_audiobook.py 的 compile_run 会把自由文本 direction 清洗后放进方括号，默认每段加 speaker:0，再按同人连续段拼接。实现还没有词级作用域、中文音素锁、组合校验或编译后的长度分段。
+公共接口保留原文、角色、表演意图和作用范围。专用编译器负责精确的 S3 Pro Free 请求。当前 tools/fish_audiobook.py 的 compile_run 会把自由文本 direction 清洗后放进方括号，默认每段加 speaker:0，再按同人连续段拼接。专用 s3-pro-free 配置已支持词级作用域、中文发音词典、组合校验和长度分段。
 
 - 以 [S3 Pro 模型卡](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro)、[情绪控制](https://docs.fish.audio/developer-guide/best-practices/emotion-control) 和 [中文音素控制](https://docs.fish.audio/developer-guide/core-features/fine-grained-control/chinese) 为规范核验入口。仓库整理见 [Fish 指南](reference/audio-model.md)。分别记录官方要求、项目风格限制和免费档实测行为。Drama 3 多说话人示例不作为 S3 Pro Free 的验证结果。
 - 由编译器生成方括号指令、词级作用域标签、speaker 索引和经批准的 tone3 发音。验证配对、位置、包含范围、音色索引、正文字符和长度预算。模型只能选择表演意图和词区间。中文发音改写保留原文字与编译文本的映射。

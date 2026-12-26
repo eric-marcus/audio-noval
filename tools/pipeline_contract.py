@@ -152,8 +152,10 @@ class Project:
         scene_ids = [s["id"] for s in plan["scenes"]]
         if len(scene_ids) != len(set(scene_ids)):
             raise ValueError("scene IDs must be unique")
+        from scene_direction import validate_scene
         used = set()
         for scene in plan["scenes"]:
+            validate_scene(scene)
             span = scene.get("source_range")
             if span and not 1 <= span["start_line"] <= span["end_line"] <= len(raw.decode("utf-8").splitlines()):
                 raise ValueError("scene source range is invalid")
@@ -200,6 +202,18 @@ class Project:
         lines = [f"# {plan['title']}", "", f"Project: {self.id} | Chapter: {chapter['id']}", ""]
         for scene in plan["scenes"]:
             lines.extend([f"## {scene['id']}", ""])
+            if performance := scene.get("performance"):
+                lines.append(f"{performance['beat']} · {performance['opening_emotion']} → "
+                             f"{performance['closing_emotion']} · "
+                             f"{performance['tension_start']} → {performance['tension_end']}/5")
+                if "pivot_segment" in performance:
+                    lines.append(f"Pivot segment {performance['pivot_segment']}")
+                for role in performance.get("roles", []):
+                    note = f"- **{role['speaker']}** · {role['subtext']}"
+                    if "continuity" in role:
+                        note += f" · {role['continuity']}"
+                    lines.append(note)
+                lines.append("")
             for number, seg in enumerate(scene["segments"], 1):
                 cue = seg.get("direction") or ""
                 if seg.get("delivery"):

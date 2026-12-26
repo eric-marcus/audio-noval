@@ -36,5 +36,5 @@ python tools/audiobook.py render --project "$project" --chapter arrival --dry-ru
 
 - 保留原文顺序、旁白文字和发话归属。遇到不明确的角色、台词或发音，记录对应原文位置和疑问。正式制作使用已确认的音色和 Bible。
 - 合成仅使用 `s3-pro-free`。启用 [专用配置](config/s3_free.json) 时用 `delivery` 描述表演，服务商标签由编译器生成。实际渲染前检查预演中的请求与待合成数量，并传入本次已复核计划的 SHA。
-- 技术完整性和听感分开报告。没有音频听审证据时，明确标记未听审。自动审核与自动出库仍是[设计提案](docs/AUTONOMOUS_BATCH_DESIGN.md)，正式流程保留现有审查要求。
+- 技术完整性和听感分开报告。没有音频听审证据时，明确标记未听审。用 [auto-produce](docs/AUTO_PRODUCE.md) 批量生成机审候选。正式出库保留人工全长听审。
 - 优先复用缓存和局部补丁。遇到配额或服务限制时记录阻塞，保留可续跑数据。凭据只通过环境变量注入。

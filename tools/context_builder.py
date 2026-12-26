@@ -4,6 +4,7 @@ import re
 
 from pipeline_contract import sha256
 from preproduction import analysis_path, approved_bible, load_chapter, relative
+from scene_direction import SCENE_PROMPT, memory_support
 
 DEFAULT_BUDGET = {
     "max_prompt_chars": 12000,
@@ -60,15 +61,18 @@ class ContextBuilder:
         # Publication validates it again after the model calls finish.
         self.bible, self.bible_sha = approved_bible(project) if load_bible else (None, None)
         self.documents = {}
+        self.analysis_refs = {}
+        self.performance_assets = {}
 
     def analysis(self, chapter):
         if self.bible is None:
             from source_ingest import test_mode
             if not test_mode(self.project) or not analysis_path(self.project, "chapter", chapter["id"]).exists():
                 return None
-        if chapter["id"] not in self.documents:
-            self.documents[chapter["id"]] = load_chapter(self.project, chapter)[0]
-        return self.documents[chapter["id"]]
+        chapter_id = chapter["id"]
+        if chapter_id not in self.documents:
+            self.documents[chapter_id], self.analysis_refs[chapter_id] = load_chapter(self.project, chapter)
+        return self.documents[chapter_id]
 
     def source_window(self, chapter, start, end):
         raw, text = self.project.source(chapter)
@@ -130,9 +134,7 @@ class ContextBuilder:
             "Choose canonical speaker names from SPEAKERS. If a genuine speaker is missing, return its "
             "source name so validation can block publication. Use plain spoken text without provider tags. "
             "Use optional short delivery cues in the output language. "
-            "Preserve vocal identity while allowing emotion to evolve; use restrained, playable cues for "
-            "intention, subtext, breath and pacing where supported by SOURCE. Avoid uniform delivery or "
-            "constant high intensity. Do not add spoken words or sound-effect text. "
+            "Use playable cues for intention, breath and pacing. Do not add spoken words or sound-effect text. "
             "SUPPORT is reference only: do not recite it or duplicate adjacent text. "
             "State snapshots are valid only through their cited position and may change in SOURCE; "
             "apply performance hints at their stated lines, not earlier. "
@@ -153,6 +155,9 @@ class ContextBuilder:
                 "Return only the PATCH_OUTPUT JSON specified in production_direction; preserve all other segments.")
         elif output_mode != "plan":
             raise ValueError("unknown context output mode")
+        else:
+            header = header.replace("{id,segments:", "{id,performance?,segments:")
+            header = header.replace("SUPPORT is reference only:", SCENE_PROMPT + "SUPPORT is reference only:")
         config = self.project.data.get("render", {}).get("config")
         if config:
             from pipeline_contract import local_path
@@ -237,6 +242,10 @@ class ContextBuilder:
                 if span and start <= span[0] <= span[1] <= end:
                     candidates.append({"kind": "performance", "start_line": span[0], "end_line": span[1],
                                        "emotion": beat["emotion"], "tension": beat["tension"]})
+        memory, memory_refs, memory_omitted = memory_support(self, chapter, active, start)
+        candidates.extend(memory)
+        references.extend(memory_refs)
+        excluded.update(memory_omitted)
         if neighbors:
             candidates.append({"kind": "adjacent_source", "chapter_id": chapter["id"],
                                "start_line": max(1, start - self.budget["neighbor_lines"]),
