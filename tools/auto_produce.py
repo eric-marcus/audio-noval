@@ -3,6 +3,8 @@ import json
 import math
 import os
 import uuid
+
+import gemini_audio
 from types import SimpleNamespace
 
 from execution_control import Ledger, POLICY, Paused
@@ -45,7 +47,7 @@ def evaluate(project, chapter, directory, asr, seconds, reserve=None, *, full_sh
     plan = read_json(project.plan_path(chapter))
     check(project, chapter, plan)
     focus = focus_runs(plan, read_json(directory / "run.json"))
-    report = assess(project, chapter, directory, asr_command=asr, astra_seconds=seconds,
+    report = assess(project, chapter, directory, asr_command=asr, gemini_seconds=seconds,
                     focus=focus, reserve_seconds=reserve, full_sha=full_sha)
     path = directory / "machine-reviews" / f"{uuid.uuid4().hex}.json"
     write_json(path, report)
@@ -85,7 +87,7 @@ def preview(project, args, asr, result):
                 "project_sha256": file_sha256(project.path),
                 "config_sha256": file_sha256(local_path(project.root, config)) if config else None,
                 "max_syntheses": args.max_syntheses, "max_redos": args.max_redos,
-                "astra_seconds": args.astra_seconds, "asr_argv_sha256": digest(asr), "chapters": []}
+                "gemini_model": gemini_audio.MODEL, "gemini_seconds": args.gemini_seconds, "asr_argv_sha256": digest(asr), "chapters": []}
     batches = {}
     previews = []
     for identity in args.members:
@@ -136,7 +138,7 @@ class Production:
         self.asr = asr
         self.path = folder / "progress.json"
         self.state = read_json(self.path) if self.path.exists() else {
-            "batch_sha256": key, "syntheses_reserved": 0, "astra_seconds_reserved": 0, "chapters": {}}
+            "batch_sha256": key, "syntheses_reserved": 0, "gemini_seconds_reserved": 0, "chapters": {}}
         if self.path.exists():
             checksum = self.state.pop("checkpoint_sha256", None)
             if checksum != digest(self.state) or self.state["batch_sha256"] != key:
@@ -146,10 +148,10 @@ class Production:
         write_json(self.path, {**self.state, "checkpoint_sha256": digest(self.state)})
 
     def reserve_audio(self, seconds):
-        total = self.state["astra_seconds_reserved"] + seconds
-        if not math.isfinite(seconds) or seconds <= 0 or total > self.policy["astra_seconds"] + 1e-9:
-            raise ValueError("production Astra audio budget exhausted")
-        self.state["astra_seconds_reserved"] = total
+        total = self.state["gemini_seconds_reserved"] + seconds
+        if not math.isfinite(seconds) or seconds <= 0 or total > self.policy["gemini_seconds"] + 1e-9:
+            raise ValueError("production Gemini audio budget exhausted")
+        self.state["gemini_seconds_reserved"] = total
         self.save()
 
     def produce(self, spec):
@@ -174,16 +176,16 @@ class Production:
             if len(history) > len(reports):
                 # The render was persisted before ASR or any metered assessment.
                 attempt = history[-1]
-                remaining = self.policy["astra_seconds"] - self.state["astra_seconds_reserved"]
+                remaining = self.policy["gemini_seconds"] - self.state["gemini_seconds_reserved"]
                 report, ref = evaluate(project, chapter, local_path(project.root, attempt["directory"]),
                                        self.asr, remaining, self.reserve_audio)
-                if report.get("tiers", {}).get("astra", {}).get("paused"):
+                if report.get("tiers", {}).get("gemini", {}).get("paused"):
                     job.update(last_error=ref)
                     self.save()
-                    raise Paused(report["tiers"]["astra"]["paused"])
+                    raise Paused(report["tiers"]["gemini"]["paused"])
                 blocked = {issue["code"] for issue in report["issues"] if issue.get("code") in {
-                    "astra_auth", "astra_quota", "astra_rate_limit", "astra_unavailable",
-                    "astra_invalid_response", "asr_unavailable"}}
+                    "gemini_auth", "gemini_quota", "gemini_rate_limit", "gemini_unavailable",
+                    "gemini_invalid_response", "gemini_invalid_request", "gemini_audio_error", "asr_unavailable"}}
                 if blocked:
                     job.update(status="blocked", last_error=ref)
                     self.save()
@@ -252,18 +254,18 @@ def operate(project, chapter, args, result):
     if args.asr_command is not None and asr is None:
         raise ValueError("--asr-command must be a JSON array")
     validate_command(asr)
-    if args.astra_seconds < 0:
-        raise ValueError("--astra-seconds must be nonnegative")
+    if args.gemini_seconds < 0:
+        raise ValueError("--gemini-seconds must be nonnegative")
     if args.command == "machine-qc":
         directory = local_path(project.root, args.run_dir)
         if not directory.is_relative_to(project.plan_path(chapter).parent / "renders"):
             raise ValueError("machine QC requires this chapter's render")
-        report, ref = evaluate(project, chapter, directory, asr, args.astra_seconds, full_sha=args.full_review_audio_sha256)
+        report, ref = evaluate(project, chapter, directory, asr, args.gemini_seconds, full_sha=args.full_review_audio_sha256)
         result["artifacts"]["machine_review"] = ref["path"]
         result["metrics"].update(machine_status=report["status"], issues=len(report["issues"]),
-                                 astra_seconds=report["tiers"]["astra"]["charged_seconds"])
-        if report["tiers"]["astra"].get("paused"):
-            raise Paused(report["tiers"]["astra"]["paused"])
+                                 gemini_seconds=report["tiers"]["gemini"]["charged_seconds"])
+        if report["tiers"]["gemini"].get("paused"):
+            raise Paused(report["tiers"]["gemini"]["paused"])
         if report["status"] != "pass":
             result["status"] = "partial"
         return
@@ -287,7 +289,7 @@ def operate(project, chapter, args, result):
                 raise
     finally:
         result["metrics"].update(syntheses_reserved=production.state["syntheses_reserved"],
-                                 astra_seconds_reserved=production.state["astra_seconds_reserved"])
+                                 gemini_seconds_reserved=production.state["gemini_seconds_reserved"])
     summaries = {name: {"status": job["status"], "candidate": job["candidate"],
                         "attempts": len(job["attempts"]), "unresolved": job.get("unresolved", [])}
                  for name, job in production.state["chapters"].items()}

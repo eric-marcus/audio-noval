@@ -156,8 +156,9 @@ print(json.dumps({'metrics':{},'status':'ok'}))
             meter.write_text(json.dumps({"remaining_percent": 80, "observed_at": time.time(), "included_only": True}))
 
         with patch.dict(os.environ, {"AUDIOBOOK_QUOTA_FILE": str(meter)}), patch.object(background, "CLI", script), \
-                patch("background.time.sleep", side_effect=refresh) as waiting:
+                patch.object(background, "time", wraps=time) as scheduler_time:
+            scheduler_time.sleep.side_effect = refresh
             self.assertEqual(background.supervise(self.project, folder, ["machine-qc"]), 0)
-            waiting.assert_called_once()
+            scheduler_time.sleep.assert_called_once()
         self.assertEqual(read_json(folder / "status.json")["attempt"], 2)
         self.assertEqual(read_json(folder / "result.json")["status"], "ok")

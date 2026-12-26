@@ -1,4 +1,4 @@
-"""Offline machine QC evidence from generated WAV fixtures and mocked Astra."""
+"""Offline machine QC evidence from generated WAV fixtures and mocked Gemini."""
 
 import array
 import base64
@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import test_pipeline as fixture
-import astra_audio
+import gemini_audio
 import local_asr
 import machine_quality
 from fish_audiobook import plan_runs
@@ -121,13 +121,13 @@ else:
         self.assertLess(objective["integrated_lufs"], 0)
         self.assertLess(objective["true_peak_dbtp"], 0)
         self.assertEqual(report["audio"]["sha256"], file_sha256(self.audio))
-        self.assertEqual(report["tiers"]["astra"]["status"], "not_needed")
+        self.assertEqual(report["tiers"]["gemini"]["status"], "not_needed")
 
     def test_seam_jump_and_missing_asr_block_art_without_autorepair(self):
         self.publish(self._wav(lambda t, v: -29000 if t == 7999 / 8000 else 29000 if t == 1 else v))
-        report = self.assess(focus=self.select(1), astra_seconds=3)
+        report = self.assess(focus=self.select(1), gemini_seconds=3)
         self.assertIn("seam_jump", [issue["code"] for issue in report["issues"]])
-        self.assertEqual(report["tiers"]["astra"]["status"], "blocked")
+        self.assertEqual(report["tiers"]["gemini"]["status"], "blocked")
 
     def test_objective_localizes_silent_and_clipped_runs(self):
         self.publish(self._wav(lambda time, value: 0 if 1 <= time < 2 else (
@@ -146,8 +146,8 @@ else:
         for audio, code in ((b"not audio", "unreadable_audio"), (self._wav(length=2), "duration_mismatch")):
             with self.subTest(code=code):
                 self.publish(audio)
-                with patch("astra_audio.evaluate") as evaluate:
-                    report = self.assess(asr_command=self.command(), astra_seconds=20, focus=self.select(0))
+                with patch("gemini_audio.evaluate") as evaluate:
+                    report = self.assess(asr_command=self.command(), gemini_seconds=20, focus=self.select(0))
                     evaluate.assert_not_called()
                 self.assertEqual(report["status"], "fail")
                 self.assertIn(code, [item["code"] for item in report["issues"]])
@@ -225,136 +225,140 @@ output = Path(args[args.index("-of") + 1] + ".json")
 
     @staticmethod
     def api_response(judgment):
-        return io.BytesIO(json.dumps({"status": "completed", "model": astra_audio.MODEL,
-            "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(judgment)}]}]}).encode())
+        judgment.setdefault("dimensions", dict.fromkeys(gemini_audio.DIMENSIONS, "evidence"))
+        return io.BytesIO(json.dumps({"modelVersion": gemini_audio.MODEL, "usageMetadata": {"totalTokenCount": 50},
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(judgment)}]}}]}).encode())
 
     def test_cli_and_local_gates_prevent_premature_art_review(self):
-        with patch("astra_audio.evaluate") as evaluate:
+        with patch("gemini_audio.evaluate") as evaluate:
             result = self.cli("machine-qc", "--run-dir", str(self.directory.relative_to(self.root)),
-                              "--astra-seconds", "20", status=3)
+                              "--gemini-seconds", "20", status=3)
             evidence = read_json(self.root / result["artifacts"]["machine_review"])
-            self.assertEqual(evidence["tiers"]["astra"]["status"], "blocked")
+            self.assertEqual(evidence["tiers"]["gemini"]["status"], "blocked")
             self.assertAlmostEqual(evidence["tiers"]["objective"]["coverage"][1]["f0_median_hz"], 220, delta=3)
-            mismatch = self.assess(asr_command=self.command("omit"), focus=self.select(0), astra_seconds=20)
-            self.assertEqual(mismatch["tiers"]["astra"]["status"], "blocked")
+            mismatch = self.assess(asr_command=self.command("omit"), focus=self.select(0), gemini_seconds=20)
+            self.assertEqual(mismatch["tiers"]["gemini"]["status"], "blocked")
             evaluate.assert_not_called()
 
     def test_full_review_requires_exact_audio_and_enough_seconds(self):
         sha = file_sha256(self.audio)
         with self.assertRaisesRegex(ValueError, "exact final audio"):
-            self.assess(full_sha="wrong", astra_seconds=3)
+            self.assess(full_sha="wrong", gemini_seconds=3)
         with self.assertRaisesRegex(ValueError, "explicit budget"):
-            self.assess(full_sha=sha, astra_seconds=2)
+            self.assess(full_sha=sha, gemini_seconds=2)
 
         def review(prompt, paths, before_send):
             before_send()
             self.assertNotIn("pronunciations", prompt)
             self.assertIn("progression", prompt)
-            return {"verdict": "pass", "findings": []}
+            return {"model_version": gemini_audio.MODEL, "verdict": "pass", "findings": [], "dimensions": dict.fromkeys(gemini_audio.DIMENSIONS, "ok")}
 
-        with patch("astra_audio.evaluate", side_effect=review) as evaluate:
-            report = self.assess(asr_command=self.command(), full_sha=sha, astra_seconds=3)
+        with patch("gemini_audio.evaluate", side_effect=review) as evaluate:
+            report = self.assess(asr_command=self.command(), full_sha=sha, gemini_seconds=3)
             self.assertEqual(evaluate.call_count, 3)
-            self.assertEqual(report["tiers"]["astra"]["charged_seconds"], 3)
+            self.assertEqual(report["tiers"]["gemini"]["charged_seconds"], 3)
             self.assertEqual(report["status"], "pass")
 
     def test_quota_pause_keeps_evidence_and_does_not_debit_batch(self):
-        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture", "AUDIOBOOK_REQUIRE_QUOTA_METER": "1",
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture", "AUDIOBOOK_REQUIRE_QUOTA_METER": "1",
                                       "PATH": os.environ["PATH"]}, clear=True), \
-                patch("astra_audio.urllib.request.build_opener") as factory:
+                patch("gemini_audio.urllib.request.build_opener") as factory:
             reserved = []
             report = self.assess(asr_command=self.command(), focus=self.select(1),
-                                 astra_seconds=20, reserve_seconds=reserved.append)
+                                 gemini_seconds=20, reserve_seconds=reserved.append)
             factory.assert_not_called()
             self.assertEqual(reserved, [])
-            self.assertIn("quota_unknown", report["tiers"]["astra"]["paused"])
+            self.assertIn("quota_unknown", report["tiers"]["gemini"]["paused"])
             self.assertEqual(report["tiers"]["asr"]["covered_runs"], 3)
 
-    def test_astra_priority_budget_live_wire_and_cache_reuse(self):
+    def test_gemini_priority_budget_live_wire_and_cache_reuse(self):
         selected, reserved = self.select(1, 0), []
-        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
-                patch("astra_audio.urllib.request.build_opener") as factory:
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
+                patch("gemini_audio.urllib.request.build_opener") as factory:
             opener = factory.return_value
             opener.open.return_value = self.api_response({"verdict": "pass", "findings": []})
-            report = self.assess(asr_command=self.command(), focus=selected, astra_seconds=3,
+            report = self.assess(asr_command=self.command(), focus=selected, gemini_seconds=3,
                                  reserve_seconds=reserved.append)
             opener.open.assert_called_once()
             request = opener.open.call_args.args[0]
-        self.assertEqual(request.full_url, "https://api.openai.com/v1/responses")
-        self.assertEqual(request.get_header("Authorization"), "Bearer fixture-api-key")
+        self.assertEqual(request.full_url, gemini_audio.URL)
+        self.assertEqual(request.get_header("X-goog-api-key"), "fixture-api-key")
         body = json.loads(request.data)
-        self.assertFalse(body["store"])
-        self.assertEqual(body["model"], "gpt-6.3-astra")
-        content = body["input"][0]["content"]
+        self.assertEqual(body["generationConfig"]["thinkingConfig"]["thinkingLevel"], "MINIMAL")
+        self.assertEqual(report["tiers"]["gemini"]["new_request_usage"], [{"totalTokenCount": 50}])
+        self.assertEqual(report["tiers"]["gemini"]["coverage"][0]["model_version"], gemini_audio.MODEL)
+        self.assertEqual(set(report["tiers"]["gemini"]["coverage"][0]["dimensions"]), set(gemini_audio.DIMENSIONS))
+        self.assertEqual(report["codex_review"]["mode"], "text_only")
+        content = body["contents"][0]["parts"]
         self.assertIn("Wants the visitor to stay.", content[0]["text"])
         self.assertIn('"tension_start": 2', content[0]["text"])
         self.assertIn("resolute", content[0]["text"])
-        self.assertEqual(content[1]["type"], "input_audio")
-        prefix, data = content[1]["audio_url"].split(",", 1)
-        self.assertEqual(prefix, "data:audio/wav;base64")
+        self.assertEqual(content[1]["inlineData"]["mimeType"], "audio/wav")
+        data = content[1]["inlineData"]["data"]
         with wave.open(io.BytesIO(base64.b64decode(data)), "rb") as clip:
             self.assertEqual(clip.getnframes(), 6000)
             self.assertTrue(any(clip.readframes(clip.getnframes())))
         self.assertEqual(reserved, [0.375])
-        self.assertEqual(report["tiers"]["astra"]["charged_seconds"], 0.375)
-        self.assertEqual(report["tiers"]["astra"]["coverage"][0]["run_id"], self.rows[1]["id"])
-        self.assertEqual(report["issues"][0]["code"], "astra_budget_exhausted")
+        self.assertEqual(report["tiers"]["gemini"]["charged_seconds"], 0.375)
+        self.assertEqual(report["tiers"]["gemini"]["coverage"][0]["run_id"], self.rows[1]["id"])
+        self.assertEqual(report["issues"][0]["code"], "gemini_budget_exhausted")
         self.assertEqual(report["issues"][0]["run_id"], self.rows[0]["id"])
         self.assertNotIn("fixture-api-key", json.dumps(report))
-        with patch.dict(os.environ, {"PATH": os.environ["PATH"]}, clear=True), patch("astra_audio.urllib.request.build_opener") as factory:
-            report = self.assess(asr_command=self.command(), focus=selected, astra_seconds=0,
+        with patch.dict(os.environ, {"PATH": os.environ["PATH"]}, clear=True), patch("gemini_audio.urllib.request.build_opener") as factory:
+            report = self.assess(asr_command=self.command(), focus=selected, gemini_seconds=0,
                                  reserve_seconds=reserved.append)
             factory.assert_not_called()
-        self.assertEqual(report["tiers"]["astra"]["charged_seconds"], 0)
-        self.assertTrue(report["tiers"]["astra"]["coverage"][0]["cached"])
-        self.assertEqual(report["issues"][0]["code"], "astra_budget_exhausted")
+        self.assertEqual(report["tiers"]["gemini"]["charged_seconds"], 0)
+        self.assertEqual(report["tiers"]["gemini"]["new_request_usage"], [])
+        self.assertTrue(report["tiers"]["gemini"]["coverage"][0]["cached"])
+        self.assertEqual(report["issues"][0]["code"], "gemini_budget_exhausted")
         self.assertEqual(reserved, [0.375])
 
-    def test_astra_localized_fail_and_bad_response_have_different_retry_behavior(self):
+    def test_gemini_localized_fail_and_bad_response_require_review(self):
         findings = [{"category": "emotion", "reason": "The hesitation lands after the turn.", "start": 0.1, "end": 0.3}]
-        for verdict, expected in (({"verdict": "fail", "findings": findings}, "astra_finding"),
-                                  ({"verdict": "pass", "findings": findings}, "astra_invalid_response")):
+        for verdict, expected in (({"verdict": "fail", "findings": findings}, "gemini_finding"),
+                                  ({"verdict": "pass", "findings": findings}, "gemini_invalid_response")):
             with self.subTest(expected=expected):
                 focus = self.select(1)
-                if expected == "astra_invalid_response":
+                if expected == "gemini_invalid_response":
                     self.publish(self._wav(lambda t, v: int(v * .8)))
-                with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
-                        patch("astra_audio.urllib.request.build_opener") as factory:
+                with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
+                        patch("gemini_audio.urllib.request.build_opener") as factory:
                     factory.return_value.open.return_value = self.api_response(verdict)
-                    report = self.assess(asr_command=self.command(), astra_seconds=10, focus=focus)
+                    report = self.assess(asr_command=self.command(), gemini_seconds=10, focus=focus)
                 self.assertEqual(report["issues"][0]["code"], expected)
-                self.assertEqual(report["issues"][0]["retryable"], expected == "astra_finding")
+                self.assertFalse(report["issues"][0]["retryable"])
 
-    def test_quota_pauses_uncached_astra_calls_and_redacts_provider_body(self):
-        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
-                patch("astra_audio.urllib.request.build_opener") as factory:
+    def test_quota_pauses_uncached_gemini_calls_and_redacts_provider_body(self):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
+                patch("gemini_audio.urllib.request.build_opener") as factory:
             opener = factory.return_value
-            opener.open.side_effect = urllib.error.HTTPError("https://api.openai.com/v1/responses", 429, "quota",
+            opener.open.side_effect = urllib.error.HTTPError(gemini_audio.URL, 429, "quota",
                 {}, io.BytesIO(b'{"code":"insufficient_quota", "echo":"fixture-api-key"}'))
             reserved = []
-            report = self.assess(asr_command=self.command(), focus=self.select(0, 1), astra_seconds=20,
+            report = self.assess(asr_command=self.command(), focus=self.select(0, 1), gemini_seconds=20,
                                  reserve_seconds=reserved.append)
             opener.open.assert_called_once()
         self.assertEqual(report["status"], "review")
         self.assertEqual(reserved, [0.375])
-        self.assertEqual([item["code"] for item in report["issues"]], ["astra_quota", "astra_quota"])
+        self.assertEqual([item["code"] for item in report["issues"]], ["gemini_quota", "gemini_quota"])
         self.assertNotIn("fixture-api-key", json.dumps(report))
 
     def test_ledger_rejection_prevents_upload(self):
         def reject(_seconds):
             raise ValueError("batch limit")
 
-        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
-                patch("astra_audio.urllib.request.build_opener") as factory:
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
+                patch("gemini_audio.urllib.request.build_opener") as factory:
             with self.assertRaisesRegex(ValueError, "batch limit"):
-                self.assess(asr_command=self.command(), focus=self.select(0), astra_seconds=10, reserve_seconds=reject)
+                self.assess(asr_command=self.command(), focus=self.select(0), gemini_seconds=10, reserve_seconds=reject)
             factory.assert_not_called()
 
-    def test_custom_astra_endpoints_do_not_receive_a_generic_api_key(self):
-        with patch.dict(os.environ, {"OPENAI_API_KEY": "fixture-api-key", "ASTRA_BASE_URL": "https://custom.test/v1"},
-                        clear=True), patch("astra_audio.urllib.request.build_opener") as factory:
-            with self.assertRaises(astra_audio.AstraError) as error:
-                astra_audio.evaluate("Review the audio", [self.audio])
+    def test_custom_gemini_endpoints_do_not_receive_a_generic_api_key(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "fixture-api-key", "GEMINI_BASE_URL": "https://custom.test/v1"},
+                        clear=True), patch("gemini_audio.urllib.request.build_opener") as factory:
+            with self.assertRaises(gemini_audio.GeminiError) as error:
+                gemini_audio.evaluate("Review the audio", self.audio, before_send=lambda: None)
             self.assertEqual(error.exception.kind, "auth")
             factory.assert_not_called()
 
@@ -370,8 +374,8 @@ class LocalASRTests(unittest.TestCase):
         self.assertEqual(item["uncertain"], "dictionary_term")
 
     def test_only_artistic_categories_can_become_findings(self):
-        with self.assertRaises(astra_audio.AstraError):
-            machine_quality._validate_judgment({"verdict": "fail", "findings": [
+        with self.assertRaises(gemini_audio.GeminiError):
+            machine_quality._validate_judgment({"model_version": gemini_audio.MODEL, "dimensions": dict.fromkeys(gemini_audio.DIMENSIONS, "ok"), "verdict": "fail", "findings": [
                 {"category": "pronunciation", "reason": "test", "start": 0, "end": 1}]}, 1, 0, 1)
 
     def test_alignment_normalizes_and_separates_omission_addition_and_repetition(self):

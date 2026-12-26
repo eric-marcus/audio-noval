@@ -7,6 +7,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from gemini_audio import MODEL as GEMINI_MODEL
 from pipeline_contract import atomic_write, read_json, sha256
 
 POLICY = {"version": 2, "chapter_fraction": .125, "chapter_seconds": 120,
@@ -18,9 +19,9 @@ ROUTES = {
     "render": (0, "renderer", "s3-pro-free"), "repair": (0, "renderer", "s3-pro-free"),
     "audition": (0, "casting", "s3-pro-free"), "worker": (0, "scheduler", "python"),
     "analysis": (2, "analyst", None), "script": (2, "writer", None), "patch": (2, "writer", None),
-    "art": (3, "artistic-reviewer", "gpt-6.3-astra"),
-    "relisten": (3, "artistic-reviewer", "gpt-6.3-astra"),
-    "full": (3, "artistic-reviewer", "gpt-6.3-astra"),
+    "art": (3, "artistic-reviewer", GEMINI_MODEL),
+    "relisten": (3, "artistic-reviewer", GEMINI_MODEL),
+    "full": (3, "artistic-reviewer", GEMINI_MODEL),
     "blind": (3, "casting-reviewer", "gpt-6.3-astra")}
 AUDIO = {"art", "relisten", "full", "blind"}
 

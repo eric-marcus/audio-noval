@@ -42,7 +42,7 @@ python tools/audiobook.py render --project books/example/project.json --chapter 
 
 test 模式锁定 `s3-pro-free`，限制章节范围；剧本和 `run.json` 记录范围及选声来源哈希。选声记录被改或与当前声音配置不一致时拒绝；范围外命令、付费模型、正式批准和交付均阻断。测试与正式制作共用合成请求、缓存、补丁和 FFmpeg 路径。凭据缺失或免费模型失败是实际阻塞，不应伪造成功或切模型。
 
-试音前可用已分析的章节生成[试镜计划与同场选声表](CASTING.md)。测试音频可用 [machine-qc](MACHINE_QUALITY.md) 检查，默认不发送音频给 Astra。
+试音前可用已分析的章节生成[试镜计划与同场选声表](CASTING.md)。测试音频可用 [machine-qc](MACHINE_QUALITY.md) 检查，默认不发送音频给 Gemini。
 
 ## 转入正式制作
 

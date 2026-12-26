@@ -74,7 +74,7 @@ class AutoProductionTests(unittest.TestCase):
             self.assertEqual(dry["status"], "dry_run")
             self.assertEqual(dry["metrics"]["preview"][0]["focus"], [{"run_id": "sc01#2", "reason": "turn"}])
             key = dry["metrics"]["batch_sha256"]
-            self.batch("--astra-seconds", "1", "--approved-batch-sha256", key, status=1)
+            self.batch("--gemini-seconds", "1", "--approved-batch-sha256", key, status=1)
             scene["performance"]["pivot_segment"] = 1
             write_json(self.path, self.base)
             self.batch("--approved-batch-sha256", key, status=1)
@@ -116,7 +116,7 @@ class AutoProductionTests(unittest.TestCase):
             return report, file_ref(project, out)
 
         seen = []
-        options = ["--astra-seconds", "5"]
+        options = ["--gemini-seconds", "5"]
         key = self.batch(*options)["metrics"]["batch_sha256"]
         options += ["--approved-batch-sha256", key]
         with patch("audiobook.child", side_effect=self.renderer), patch("auto_produce.evaluate", side_effect=assess), \
@@ -127,7 +127,7 @@ class AutoProductionTests(unittest.TestCase):
             result = self.batch(*options)
             self.assertEqual(synth.call_count, 4)
             self.assertEqual(result["metrics"]["syntheses_reserved"], 4)
-            self.assertEqual(result["metrics"]["astra_seconds_reserved"], 2)
+            self.assertEqual(result["metrics"]["gemini_seconds_reserved"], 2)
             best = self.root / result["metrics"]["chapters"]["arrival"]["candidate"]
             self.assertEqual(best, seen[-1])
             self.assertEqual([r["take"] for r in read_json(best / "run.json")["runs"]], [1, 2, 1])
@@ -141,7 +141,7 @@ class AutoProductionTests(unittest.TestCase):
 
     def test_machine_decisions_never_repair_locked_or_unassessed_runs(self):
         issues = [{"run_id": "a", "severity": "fail", "retryable": True},
-                  {"run_id": "b", "severity": "review", "code": "astra_budget_exhausted"}]
+                  {"run_id": "b", "severity": "review", "code": "gemini_budget_exhausted"}]
         self.assertIsNone(auto_produce.repair_target({"issues": issues}, {"a"}, []))
 
     def test_all_chapters_validated_before_first_call(self):

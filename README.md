@@ -23,8 +23,8 @@
 - [选角与盲听试镜](docs/CASTING.md) 支持 `casting-catalog` 查询、分析驱动的试镜计划、缓存试演、盲评与同场角色合选。
 - [场景表演](docs/SCENE_DIRECTION.md) 记录情绪变化、潜台词和关键句，并在提示预算内复用前章演绎经验。
 - [执行预算与恢复](docs/EXECUTION_CONTROL.md) 说明模型路由、项目账本、额度暂停、后台任务和 `cost-report`。
-- [三级机器质检](docs/MACHINE_QUALITY.md) 用 `machine-qc` 检查最终音频，支持本地 ASR 和有预算的 Astra 重点听审。
-- [多章制作](docs/AUTO_PRODUCE.md) 用 `auto-produce` 预演、绑定批次审批、断点续跑和定向重录，输出供人工听审的候选。默认新合成和 Astra 音频输入预算均为零。
+- [三级机器质检](docs/MACHINE_QUALITY.md) 用 `machine-qc` 检查最终音频，支持本地 ASR 和有预算的 Gemini Flash 重点听审。
+- [多章制作](docs/AUTO_PRODUCE.md) 用 `auto-produce` 预演、绑定批次审批、断点续跑和定向重录，输出供人工听审的候选。默认新合成和 Gemini 音频输入预算均为零。
 
 ## 安装
 

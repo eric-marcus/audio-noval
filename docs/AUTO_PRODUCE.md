@@ -19,7 +19,7 @@ project=books/my-book/project.json
 asr='[".venv/bin/python","tools/local_asr.py","--binary","/workspace/audio-tools/whisper/whisper-cli","--model","/workspace/audio-tools/whisper/ggml-small-q5_1.bin","--language","zh"]'
 job=(python tools/audiobook.py auto-produce --project "$project"
      --chapter chapter-001 --chapter chapter-002 --asr-command "$asr"
-     --max-syntheses 120 --max-redos 2 --astra-seconds 0)
+     --max-syntheses 120 --max-redos 2 --gemini-seconds 0)
 "${job[@]}"
 ```
 
@@ -31,7 +31,7 @@ job=(python tools/audiobook.py auto-produce --project "$project"
 
 - `--max-syntheses` 为本批所有章节合计可新合成的 take 数，默认 0。仅使用 Fish `s3-pro-free`。该数包含局部重录，每次合成只尝试一次。已有缓存不占新合成数。
 - `--max-redos` 为每章额外重录轮数，默认 1，每轮只重录一个有明确证据的 run。整批按章节顺序使用预算。每个 run 跨批次最多两次自动重录，超限保留未解决记录。
-- `--astra-seconds` 为整批新上传音频的累计秒数，含复听，含片段前后文，默认 0。经授权才增大此值。仅在筛出的高潮、转折、递进等位置使用 Astra。未覆盖的重点位置留待复核。试镜评分有单独限额。API 的文本输入与模型输出另行计费，这些参数与 Codex 工作空间 credits 分开。
+- `--gemini-seconds` 为整批新上传音频的累计秒数，含复听，含片段前后文，默认 0。经授权才增大此值。仅在筛出的高潮、转折、递进等位置使用 Gemini Flash。未覆盖的重点位置留待复核。试镜评分有单独限额。API 的文本输入与模型输出另行计费，这些参数与 Codex 工作空间 credits 分开。
 - 未指定 ASR 时保留待复核状态。单独检查已渲染文件用 `machine-qc --project "$project" --chapter chapter-001 --run-dir "$run_dir" --asr-command "$asr"`，在命令前加 `python tools/audiobook.py`。[机器质检](MACHINE_QUALITY.md)
 
 审批契约 v2 绑定[预算策略与声纹选项](EXECUTION_CONTROL.md)。升级后先重新预演并确认新摘要。旧审批不能授权新批次。

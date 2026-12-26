@@ -582,7 +582,7 @@ def main(argv=None):
         cmd = sub.add_parser(name)
         cmd.add_argument("--project", required=True, type=Path)
         cmd.add_argument("--asr-command", help="JSON argv for a trusted local ASR command")
-        cmd.add_argument("--astra-seconds", type=int, default=0, help="opt-in audio input budget, default off")
+        cmd.add_argument("--gemini-seconds", type=int, default=0, help="opt-in audio input budget, default off")
         if name == "machine-qc":
             cmd.add_argument("--full-review-audio-sha256", help="explicitly authorize full review of this exact mix")
             cmd.add_argument("--chapter", required=True)
