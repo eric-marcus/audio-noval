@@ -10,6 +10,7 @@ import test_render_revision as audio_fixture
 from context_builder import ContextBuilder
 from fish_audiobook import load_config, plan_runs, run_key
 from pipeline_contract import Project, read_json, sha256, validate_schema, write_json
+from director_fixture import reviewed
 from plan_rework import apply
 from scene_direction import MAX_FOCUS_RUNS, focus_runs
 
@@ -135,7 +136,7 @@ class SceneDirectionTests(unittest.TestCase):
         later["characters"][0].update(as_of_line=2, voice_profile="FUTURE_VOICE_MARKER")
         write_json(path, later)
         self.book.volumes()
-        draft = self.book.cli("build-bible")
+        draft = reviewed(self.book, self.book.cli("build-bible"))
         casting_path = self.root / draft["artifacts"]["casting"]
         casting = read_json(casting_path)
         casting["reviewer"] = "offline sample reviewer"
@@ -156,7 +157,7 @@ class SceneDirectionTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required for offline acceptance fixture")
     def test_accepted_previous_audio_memory_follows_source_and_rejects_changed_assets(self):
         rendered_book = audio_fixture.RenderRevisionTests()
-        rendered_book.setUp()
+        rendered_book.setUp(include_later=True)
         self.addCleanup(rendered_book.doCleanups)
         plan = read_json(rendered_book.path)
         arc = performance()
@@ -166,10 +167,6 @@ class SceneDirectionTests(unittest.TestCase):
         rendered, calls = rendered_book.render()
         self.assertGreater(calls, 0)
         approved, _path = rendered_book.promote(rendered)
-        config = read_json(rendered_book.config)
-        config["chapters"].append({"id": "later", "title": "Later", "source": "sources/later.txt"})
-        (rendered_book.root / "sources/later.txt").write_text("The keeper spoke.\n")
-        write_json(rendered_book.config, config)
         project = Project(rendered_book.config)
         current_chapter = project.chapter("later")
         prompt, packet = ContextBuilder(project).prepare(current_chapter, 1, 1)

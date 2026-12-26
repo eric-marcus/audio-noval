@@ -183,7 +183,7 @@ def validate_outline(project, ref, inputs):
     if (outline["project_id"] != project.id or outline["chapters"] != len(project.data["chapters"])
             or outline["inputs_sha256"] != sha256(compact(inputs).encode())):
         raise ValueError("stale director outline")
-    if outline["schema_version"] == "2.0":
+    if outline["schema_version"] in ("2.0", "3.0"):
         from director_profiles import validate_profiles
         validate_profiles(project, outline["profiles"], inputs)
         previous = 0

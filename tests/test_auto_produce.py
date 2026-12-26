@@ -60,6 +60,8 @@ class AutoProductionTests(unittest.TestCase):
 
     def setUp(self):
         test_render_revision.RenderRevisionTests.setUp(self)
+        from director_fixture import approve_script
+        approve_script(self.project, self.chapter)
 
     def batch(self, *options, **kwargs):
         return self.cli("auto-produce", "--max-syntheses", "4", *options, **kwargs)
@@ -69,6 +71,8 @@ class AutoProductionTests(unittest.TestCase):
         scene["performance"] = {"beat": "turn", "opening_emotion": "calm", "closing_emotion": "shock",
                                 "tension_start": 1, "tension_end": 4, "pivot_segment": 2}
         write_json(self.path, self.base)
+        from director_fixture import approve_script
+        approve_script(self.project, self.chapter)
         with patch("audiobook.child") as child:
             dry = self.batch()
             self.assertEqual(dry["status"], "dry_run")

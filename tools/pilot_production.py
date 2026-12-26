@@ -169,7 +169,8 @@ def build(project, args, result):
     atomic_write(folder / "prompt.txt", prompt.encode())
     write_json(folder / "context.json", packet)
     sample_project = Project(folder / "project.json")
-    manifest = {"schema_version": "1.0", "selection": file_ref(project, selection_path), "sample_id": sample["id"],
+    manifest = {"schema_version": "1.0", "parent_project": relative(project, project.path),
+                "selection": file_ref(project, selection_path), "sample_id": sample["id"],
                 "style": style, "project": file_ref(project, folder / "project.json"),
                 "context": file_ref(project, folder / "context.json"), "prompt": file_ref(project, folder / "prompt.txt")}
     if not args.dry_run:
@@ -226,6 +227,8 @@ def validate_style(project, approval):
         from fish_audiobook import DEFAULT_MODEL, load_config
         render = sample_project.data.get("render", {})
         config_path = local_path(sample_project.root, render["config"]) if render.get("config") else None
+        from director_gate import verify_run
+        verify_run(sample_project, chapter, plan, manifest["plan"]["sha256"], run, pilot=True)
         if run["model"] != render.get("model", DEFAULT_MODEL) or run["config"] != load_config(config_path)[0]:
             raise ValueError("pilot audio was rendered with another model/configuration")
         if validate_review(review, binding, run):

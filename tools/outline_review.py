@@ -1,0 +1,144 @@
+"""Explicit approval of book-wide direction before production casting."""
+from datetime import datetime, timezone
+
+from context_builder import compact
+from director_outline import LIMIT, publish_outline
+from director_profiles import validate_profiles
+from director_synthesis import checked, materials, store, validate_book
+from pipeline_contract import atomic_write, file_sha256, local_path, read_json, validate_schema, write_json
+from preproduction import all_inputs, bible_path, directory, relative, validate_bible
+
+
+def template(project, bible, outline, result):
+    draft = file_sha256(bible_path(project))
+    if "interpretation" in outline:
+        body = checked(project, outline["interpretation"])["body"]
+    else:
+        body = {"theme": "", "narration": "", "findings": [], "uncertainties": [],
+                "movements": [{"from": m["from"], "through": m["through"],
+                               "subtext": "", "delivery": "", "evidence": []} for m in outline["movement"]]}
+    review = {"schema_version": "1.0", "project_id": project.id, "draft_sha256": draft,
+              "outline_sha256": bible["outline"]["sha256"], "evidence_sha256": bible["director_evidence"]["sha256"],
+              "decision": "pending", "reviewer": "", "note": "", "core_roles": ["narrator"],
+              "body": body, "resolutions": {}}
+    path = directory(project) / f"outline-review-{draft[:16]}.json"
+    if not path.exists():
+        write_json(path, review)
+    result["artifacts"].update(outline_review_template=relative(project, path),
+                               director_evidence=bible["director_evidence"]["path"])
+
+
+def director_brief(project, bible, review, citations, result):
+    """Render only the approved reading and the evidence it actually cites."""
+    body = review["body"]
+    lines = [f"# {bible['title']} · 总导演审定稿", "", f"总纲 SHA-256 `{bible['outline']['sha256']}`",
+             "", f"审核人 {review['reviewer']}", "", review["note"], "",
+             "## 全书主题", "", body["theme"], "", "## 旁白与核心角色", "",
+             body["narration"], "", "、".join(review["core_roles"]), "", "## 揭示与表演", ""]
+    axes = {"event": "事件", "reader": "读者认知", "character": "人物认知", "performance": "表演"}
+    kinds = {"fact": "事实", "inference": "推断", "uncertain": "待核"}
+    used = {}
+
+    def references(row):
+        used.update(dict.fromkeys(row["evidence"]))
+        return " ".join(f"`{key}`" for key in row["evidence"])
+
+    for row in body["findings"]:
+        lines.extend([f"**{axes[row['axis']]} · {kinds[row['kind']]}** {row['text']} {references(row)}", ""])
+    for stage in body["movements"]:
+        lines.extend([f"## {stage['from']} → {stage['through']}", "", stage["subtext"], "",
+                      stage["delivery"], "", references(stage), ""])
+    if review["resolutions"]:
+        lines.extend(["## 争议处置", ""])
+        for question, decision in review["resolutions"].items():
+            lines.extend([question, "", decision, ""])
+    lines.extend(["## 原文回查", ""])
+    for key in used:
+        item = citations[key]
+        lines.extend([f"### {key}", "", f"`{item['analysis']['path']}` · {item['field']}[{item['index']}]", ""])
+        for ref in item["sources"]:
+            lines.extend([f"{ref['chapter_id']} L{ref['start_line']}–{ref['end_line']}", "",
+                          "> " + ref["quote"].replace("\n", "\n> "), ""])
+    path = local_path(project.root, bible["outline"]["path"]).with_suffix(".md")
+    atomic_write(path, "\n".join(lines).encode())
+    result["artifacts"]["director_brief"] = relative(project, path)
+
+
+def validate_approval(project, bible, outline):
+    if outline["schema_version"] != "3.0":
+        raise ValueError("run build-bible and outline-review before production approval")
+    doc = checked(project, outline["interpretation"])
+    review = doc["review"]
+    validate_schema(review, "outline-review")
+    candidate = checked(project, doc["candidate"])
+    if (review["decision"] != "approved" or review["project_id"] != project.id
+            or review["core_roles"] != outline["core_roles"] or review["body"] != doc["body"]
+            or review["body"]["theme"] != outline["theme"] or review["body"]["findings"] != outline["findings"]
+            or review["body"]["narration"] != outline["narration"]["direction"]
+            or any(candidate[k] != outline[k] for k in ("inputs_sha256", "profiles", "movement"))
+            or review["evidence_sha256"] != bible["director_evidence"]["sha256"]
+            or review["outline_sha256"] != doc["candidate"]["sha256"]):
+        raise ValueError("director approval differs from the current book")
+    if file_sha256(local_path(project.root, bible["director_evidence"]["path"])) != review["evidence_sha256"]:
+        raise ValueError("director evidence changed")
+
+
+def review_outline(project, args, result):
+    from preproduction import publish_draft
+    path = bible_path(project)
+    bible = read_json(path)
+    validate_bible(project, bible)
+    if bible["status"] != "draft" or "director_evidence" not in bible:
+        raise ValueError("outline-review requires a new build-bible draft")
+    review = read_json(local_path(project.root, args.input))
+    validate_schema(review, "outline-review")
+    if (review["project_id"] != project.id or review["draft_sha256"] != file_sha256(path)
+            or review["outline_sha256"] != bible["outline"]["sha256"]
+            or review["evidence_sha256"] != bible["director_evidence"]["sha256"]):
+        raise ValueError("outline review is not for this draft, outline and evidence")
+    outline = checked(project, bible["outline"])
+    if outline["schema_version"] != "2.0":
+        raise ValueError("rebuild the draft before revising director approval")
+    record = {"review": review, "candidate": bible["outline"], "project_id": project.id,
+              "inputs_sha256": outline["inputs_sha256"], "reviewed_at": datetime.now(timezone.utc).isoformat()}
+    if review["decision"] == "needs_changes":
+        result["artifacts"]["outline_review"] = store(project, "director-reviews", record)["path"]
+        result["metrics"]["decision"] = "needs_changes"
+        return
+    if set(review["core_roles"]) - {"narrator", *bible["characters"]}:
+        raise ValueError("unknown core role in director review")
+    evidence = checked(project, bible["director_evidence"])
+    groups, citations = materials(project, *all_inputs(project))
+    if evidence != {"project_id": project.id, "inputs_sha256": outline["inputs_sha256"],
+                    "chapters": list(bible["chapters"]), "groups": groups, "citations": citations}:
+        raise ValueError("director evidence does not match verified analyses")
+    body = review["body"]
+    validate_book(body, outline, evidence["citations"], list(bible["chapters"]))
+    unresolved = set(body["uncertainties"])
+    unresolved.update(item["text"] for item in body["findings"] if item["kind"] == "uncertain")
+    if "interpretation" in outline:
+        proposal = checked(project, outline["interpretation"])
+        unresolved.update(proposal["body"]["uncertainties"])
+        unresolved.update(item["text"] for item in proposal["body"]["findings"] if item["kind"] == "uncertain")
+        for node in proposal["nodes"]:
+            checked(project, node)
+    if unresolved - review["resolutions"].keys():
+        raise ValueError("director uncertainties need explicit resolutions")
+    validate_profiles(project, outline["profiles"], bible["inputs"], full=True)
+    ref = store(project, "director-reviews", {**record, "body": body})
+    outline.update(schema_version="3.0", interpretation=ref, theme=body["theme"],
+                   findings=body["findings"], core_roles=review["core_roles"])
+    outline["narration"]["direction"] = body["narration"]
+    # Trim only duplicated summaries. The complete timelines remain in profiles.
+    while len(compact(outline)) > LIMIT:
+        key = max(("characters", "threads"), key=lambda k: len(compact(outline[k])))
+        if not outline[key]:
+            raise ValueError("director synthesis exceeds 10000 characters; shorten the interpretation")
+        outline[key].pop()
+        outline["omitted"][key] += 1
+    bible["outline"] = publish_outline(project, outline)
+    validate_approval(project, bible, outline)
+    director_brief(project, bible, review, citations, result)
+    publish_draft(project, bible, result, force=True)
+    result["artifacts"]["outline_review"] = ref["path"]
+    result["metrics"]["decision"] = "approved"

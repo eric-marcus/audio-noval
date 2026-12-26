@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Director review of a complete book",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project_id", "draft_sha256", "outline_sha256", "evidence_sha256",
+               "decision", "reviewer", "note", "core_roles", "body", "resolutions"],
+  "properties": {
+    "schema_version": {"const": "1.0"}, "project_id": {"type": "string"},
+    "draft_sha256": {"$ref": "#/$defs/hash"}, "outline_sha256": {"$ref": "#/$defs/hash"},
+    "evidence_sha256": {"$ref": "#/$defs/hash"}, "decision": {"enum": ["approved","needs_changes"]},
+    "reviewer": {"$ref": "#/$defs/text"}, "note": {"$ref": "#/$defs/text"},
+    "core_roles": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"},
+                   "contains": {"const": "narrator"}},
+    "body": {"type": "object"}, "resolutions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "text": {"type": "string", "pattern": "\\S", "maxLength": 1000}
+  }
+}

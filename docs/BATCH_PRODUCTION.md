@@ -6,7 +6,8 @@
 flowchart TD
   A[指定卷章范围与已确认 Bible] --> B[挑选高潮 / 张力上升 / 安静反差]
   B --> C[同一原文制作不同风格样本]
-  C --> D[实际音频完整听审与风格确认]
+  C --> R[导演核定试制剧本并渲染]
+  R --> D[实际音频完整听审与风格确认]
   D --> E[主 agent：较广的情节概览与任务分派]
   E --> F1[新 worker：最多两章]
   E --> F2[新 worker：最多两章]
@@ -22,9 +23,9 @@ flowchart TD
 
 ## 全书总纲
 
-`build-bible` 默认在本地生成 V2 总纲。依据章节交界处的张力、情绪变化和伏笔回收选取至多十个连续阶段，每段记录起点、转折和收束。每个 `at` 记录章节 ID、起行和止行。总纲最多 10000 字符，空间紧张时先合并较弱的分界，保留全书覆盖。省略的人物、伏笔摘要由 `omitted` 计数，可从 `profiles` 查阅独立档案。详见[总纲契约](../schemas/director-outline.schema.json)。
+`build-bible` 默认在本地生成 V2 结构草稿，导演通过 `outline-review` 核定全书解读和 V3 总纲。依据章节交界处的张力、情绪变化和伏笔回收选取至多十个连续阶段，每段记录起点、转折和收束。每个 `at` 记录章节 ID、起行和止行。总纲最多 10000 字符，空间紧张时先合并较弱的分界，保留全书覆盖。省略的人物、伏笔摘要由 `omitted` 计数，可从 `profiles` 查阅独立档案。详见[总纲契约](../schemas/director-outline.schema.json)。
 
-启用[模型综合解读](PREPRODUCTION.md#总导演-v2)时，导演材料优先列出与本批相交的阶段建议。预算不足可从总纲的 `interpretation` 回查。编剧只接收由当前原文窗口、可见节拍和已知状态生成的局部建议，沿用编剧补充预算、对白口语化开关及逐音色允许列表。V1 总纲继续走原有编剧路径。
+[总导演 V3](PREPRODUCTION.md#总导演-v3) 批准后，导演材料优先列出与本批相交的阶段建议。预算不足可从总纲的 `interpretation` 回查。编剧只接收由当前原文窗口、可见节拍和已知状态生成的局部建议，沿用编剧补充预算、对白口语化开关及逐音色允许列表。V1 总纲继续走原有编剧路径。
 
 回执以 `artifacts.outline` 和 `metrics.outline_sha256` 标明版本。先读取总纲，再按[试镜说明](CASTING.md)选角。更改原文、分析或总纲都会使旧批次失效。旧草稿缺少总纲时先重建草稿并复核选声，不能用旧批准代替新版本确认。
 
@@ -60,7 +61,7 @@ python tools/audiobook.py pilot-build --project project.json --selection 'artifa
 
 每次构建创建独立样本项目，保存精确原文、实际提示、Context 回执与样本清单。提示取原章节当前位置的状态与角色资料，风格指令属于必需输入，也计入提示硬上限。样本不会发布为原书整章剧本。
 
-使用回执的 `artifacts.sample_project` 作为 `--project`，章节 ID 固定为 `sample`，执行既有 `render --approved-sha256`、`quality-template` 和 `listen-review`。样本项目中的路径相对于该样本项目目录。逐个听完选定风格的所有样本，比较高潮的爆发力、平静段落的自然度、人物辨识度、情绪连续性及长听疲劳。
+使用回执的 `artifacts.sample_project` 作为 `--project`，章节 ID 固定为 `sample`，先在样本项目针对其剧本 SHA 提交 `review --director --note`，再执行 `render --approved-sha256`、`quality-template` 和 `listen-review`。样本项目中的路径相对于该样本项目目录。渲染及风格批准会核验父项目、原文选段、候选风格及审批。片段不得晋升或交付。逐个听完选定风格的所有样本，比较高潮的爆发力、平静段落的自然度、人物辨识度、情绪连续性及长听疲劳。
 
 准备 `style-feedback.json`，其中样本与听审路径相对于原书项目根目录：
 

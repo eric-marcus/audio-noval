@@ -228,7 +228,7 @@ def operate(args, project, chapter, result):
                                         prompt=output_artifact(project, directory / "prompt.txt"))
             result["metrics"].update(packet["metrics"], omitted=packet["omitted"])
         return
-    if args.command in ("index-sources", "analyze", "summarize-volume", "summarize-range", "build-bible", "approve-bible"):
+    if args.command in ("index-sources", "analyze", "summarize-volume", "summarize-range", "build-bible", "outline-review", "approve-bible"):
         from preproduction import operate as prepare
         prepare(project, args, result)
         return
@@ -366,6 +366,10 @@ def operate(args, project, chapter, result):
     plan_sha = sha256(plan_bytes)
     result["metrics"]["plan_sha256"] = plan_sha
     result["artifacts"]["plan"] = output_artifact(project, plan_path)
+    if args.command in ("revision-accept", "deliver"):
+        from director_gate import verify_run
+        run = read_json(local_path(project.root, args.run_dir) / "run.json")
+        verify_run(project, chapter, plan, plan_sha, run)
     if args.command.startswith("revision-"):
         from revision_control import operate as revisions
         revisions(project, chapter, plan, plan_sha, args, result)
@@ -402,6 +406,10 @@ def operate(args, project, chapter, result):
             raise ValueError("approved review cannot contain open issues")
         path = plan_path.parent / "reviews" / f"{uuid.uuid4().hex}.json"
         write_json(path, review)
+        if args.director:
+            from director_gate import record
+            decision = record(project, chapter, plan, plan_sha, path, args.note)
+            result["artifacts"]["director_review"] = output_artifact(project, decision)
         result["artifacts"]["review"] = output_artifact(project, path)
         result["metrics"].update(decision=review["decision"], issues=len(review["issues"]))
         return
@@ -447,6 +455,15 @@ def operate(args, project, chapter, result):
         result["metrics"].update(impact=impact, baseline=baseline_reference,
                                   cached=len(runs) - len(impact["synthesize_runs"]),
                                   to_synthesize=len(impact["synthesize_runs"]))
+        from director_gate import approval
+        from execution_control import digest
+        try:
+            evidence = approval(project, chapter, plan, plan_sha)
+            result["metrics"]["director_approval"] = evidence
+        except (ValueError, OSError) as exc:
+            if not args.dry_run or getattr(args, "batch_preflight", None):
+                raise
+            result["metrics"]["director_blocker"] = str(exc)
         if getattr(args, "batch_preflight", None):
             args.batch_preflight(result, _runs)
         if args.dry_run:
@@ -457,7 +474,8 @@ def operate(args, project, chapter, result):
         command = [sys.executable, str(HERE / "fish_audiobook.py"), "render", "--plan", str(plan_path),
                    "--input", str(local_path(project.root, chapter["source"])), "--out-root",
                    str(plan_path.parent / "renders"), "--cache-dir", str(cache_root), "--model", model,
-                   "--strict-voices", "--expected-plan-sha256", plan_sha]
+                   "--strict-voices", "--expected-plan-sha256", plan_sha,
+                   "--project", str(project.path), "--director-sha256", digest(evidence)]
         if config:
             command += ["--config", str(config)]
         if args.redo:
@@ -483,7 +501,9 @@ def operate(args, project, chapter, result):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("another chapter is rendering; retry after it finishes")
-            from execution_control import Ledger, digest
+            from execution_control import Ledger
+            if approval(project, chapter, plan, plan_sha) != evidence:
+                raise ValueError("director approval changed during preflight")
             ledger = Ledger(project)
             count = result["metrics"]["to_synthesize"]
             task = digest([plan_sha, args.redo, effective_select, getattr(args, "execution_round", None)])
@@ -520,6 +540,8 @@ def operate(args, project, chapter, result):
                     run.update(render_manifest_sha256=sha256((out / "manifest.json").read_bytes()),
                                rework_status=manifest["rework_status"], failures=manifest["failures"],
                                impact=manifest["impact"], baseline_version=baseline_reference)
+                if evidence:
+                    run["director_approval"] = evidence
                 if "workflow" in plan:
                     run["workflow"] = plan["workflow"]
                 validate_schema(run, "run")
@@ -635,6 +657,8 @@ def main(argv=None):
         if name == "import-plan":
             cmd.add_argument("--input", help="relative plan path, otherwise chapter.legacy_plan")
         if name == "review":
+            cmd.add_argument("--director", action="store_true", help="record a standalone director decision")
+            cmd.add_argument("--note", default="", help="reason for director decision")
             cmd.add_argument("--input", required=True, help="relative review JSON path")
         if name == "generate":
             cmd.add_argument("--engine", default="auto", help="assigned text provider, default auto")
@@ -743,7 +767,7 @@ def main(argv=None):
     workflow.add_argument("--from-chapter")
     workflow.add_argument("--to-chapter")
     workflow.add_argument("--input", help="test-only casting with automatic recommendation provenance")
-    for name in ("index-sources", "analyze", "summarize-volume", "summarize-range", "build-bible", "approve-bible"):
+    for name in ("index-sources", "analyze", "summarize-volume", "summarize-range", "build-bible", "outline-review", "approve-bible"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--project", required=True, type=Path)
         if name == "index-sources":
@@ -765,14 +789,18 @@ def main(argv=None):
         if name == "build-bible":
             cmd.add_argument("--director-model", action="store_true",
                              help="request an evidence-bound interpretation on the analysis route")
-            cmd.add_argument("--dry-run", action="store_true", help="preview the director model prompt")
+            cmd.add_argument("--reuse-volume-analyses", action="store_true",
+                             help="use verified volume analyses as completed chapter reductions with --director-model")
+            cmd.add_argument("--dry-run", action="store_true", help="preview the director model prompts")
         if name in ("analyze", "summarize-volume", "summarize-range", "build-bible"):
             cmd.add_argument("--engine", default="auto", help="assigned text provider, default auto")
             cmd.add_argument("--model")
             cmd.add_argument("--timeout", type=int, default=900)
         if name == "analyze":
             cmd.add_argument("--chunk-chars", type=int, default=8000)
-        if name == "approve-bible":
+        if name == "outline-review":
+            cmd.add_argument("--input", required=True, help="completed director review relative to the project")
+        elif name == "approve-bible":
             cmd.add_argument("--input", required=True, help="human-reviewed Casting v1 JSON")
         else:
             cmd.add_argument("--force", action="store_true")

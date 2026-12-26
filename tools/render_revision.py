@@ -78,8 +78,9 @@ def prepare(args):
             raise ValueError("legacy adoption requires a complete manifest v2")
     warnings = []
     runs = fish.plan_runs(plan, cfg["compile"])
+    project_plan = "project_id" in json.loads(raw)
     voices = fish.resolve_voices(plan, fish.base_language(plan["language"]), warnings,
-                                 strict=special or getattr(args, "strict_voices", False))
+                                 strict=project_plan or special or getattr(args, "strict_voices", False))
     if legacy and [r["id"] for r in legacy["scenes"]] != [r["id"] for r in runs]:
         raise ValueError("legacy run occurrence order differs from current plan")
     cache = fish.RunCache(Path(args.cache_dir).resolve(), cfg["request"]["format"])
@@ -198,6 +199,23 @@ def render(args):
     if args.dry_run:
         fish.log("DRY RUN: nothing synthesized")
         return 0
+    original = json.loads(raw)
+    if "project_id" in original or "bible_sha256" in original or "workflow" in original:
+        from director_gate import approval
+        from execution_control import digest
+        from pipeline_contract import Project, local_path
+        if not getattr(args, "project", None):
+            raise ValueError("project plans require the audiobook render approval workflow")
+        project = Project(args.project)
+        chapter = project.chapter(original["chapter_id"])
+        project.validate_plan(original, chapter)
+        config = project.data.get("render", {}).get("config")
+        expected = fish.load_config(local_path(project.root, config) if config else None)[0]
+        if (project.plan_path(chapter) != path.resolve() or not args.strict_voices or cfg != expected
+                or args.model != project.data.get("render", {}).get("model", fish.DEFAULT_MODEL)
+                or args.expected_plan_sha256 != plan_sha
+                or digest(approval(project, chapter, original, plan_sha)) != args.director_sha256):
+            raise ValueError("project, rendering setup or director approval changed")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise ValueError("ffmpeg and ffprobe are required for rendering")
     out = fish.unique_dir(out_root, f"{fish.slugify(plan['summary'])}-{datetime.now().strftime('%Y%m%d-%H%M%S')}")

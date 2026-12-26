@@ -7,6 +7,7 @@ import test_preproduction as fixture
 from context_builder import ContextBuilder, compact
 from local_direction import pacing
 from pipeline_contract import Project, read_json, validate_schema, write_json
+from director_fixture import reviewed
 
 
 class LocalDirectionTests(unittest.TestCase):
@@ -28,7 +29,7 @@ class LocalDirectionTests(unittest.TestCase):
                                       as_of_line=2, state_after="FUTURE_STATE"))
         write_json(path, doc)
         self.book.volumes()
-        draft = self.book.cli("build-bible")
+        draft = reviewed(self.book, self.book.cli("build-bible"))
         casting_path = self.root / draft["artifacts"]["casting"]
         casting = read_json(casting_path)
         casting["reviewer"] = "offline fixture"

@@ -135,6 +135,9 @@ class PipelineTests(unittest.TestCase):
                             fish.run_key("m", "1", "v", request, "zh"))
 
     def test_render_adapter_normalizes_output(self):
+        data = read_json(self.config)
+        data["workflow"] = {"mode": "test", "chapter_ids": ["arrival"]}
+        write_json(self.config, data)
         imported = self.import_plan()
         plan_sha = imported["metrics"]["plan_sha256"]
         for returncode in (0, 3):

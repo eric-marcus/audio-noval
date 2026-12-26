@@ -112,24 +112,35 @@ class RenderRevisionTests(unittest.TestCase):
     import_plan = PatchTests.import_plan
     document = PatchTests.document
 
-    def setUp(self):
-        PatchTests.setUp(self)
+    def setUp(self, include_later=False):
+        fixture.PipelineTests.setUp(self)
         config = {"request": {"sample_rate": 8000}, "assembly": {"per_speaker_gain": False}}
         write_json(self.root / "render-config.json", config)
         data = read_json(self.config)
         data["render"]["config"] = "render-config.json"
+        if include_later:
+            data["chapters"].append({"id": "later", "title": "Later", "source": "sources/later.txt"})
+            (self.root / "sources/later.txt").write_text("The keeper grieved.\n")
         write_json(self.config, data)
+        from director_fixture import prepare_book
+        prepare_book(self)
+        self.import_plan()
+        self.path = self.root / "artifacts/arrival/plan.json"
+        self.base = read_json(self.path)
         self.project = Project(self.config)
         self.chapter = self.project.chapter("arrival")
 
     def render(self, *options, fail=False, status=0, audio=None):
+        from director_fixture import approve_script
+        if "director_blocker" in self.cli("render", "--dry-run", *options)["metrics"]:
+            approve_script(self.project, self.chapter)
         def child(command, _env=None):
             values = {"plan": str(self.path), "config": str(self.root / "render-config.json"),
                       "cache_dir": str(self.root / "artifacts/.run-cache"), "model": "s3-pro-free",
                       "out_root": str(self.path.parent / "renders"), "input": None, "strict_voices": True,
                       "expected_plan_sha256": file_sha256(self.path), "dry_run": False, "redo": None,
                       "select": None, "scope": None, "global_remix": "--global-remix" in command}
-            for flag in ("redo", "select", "scope", "baseline-manifest", "legacy-manifest"):
+            for flag in ("project", "director-sha256", "redo", "select", "scope", "baseline-manifest", "legacy-manifest"):
                 if "--" + flag in command:
                     values[flag.replace("-", "_")] = command[command.index("--" + flag) + 1]
             output = io.StringIO()

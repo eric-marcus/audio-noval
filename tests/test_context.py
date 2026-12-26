@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from context_builder import ContextBuilder, source_chunks
 from pipeline_contract import Project, read_json, sha256, validate_schema, write_json
+from director_fixture import reviewed
 
 
 class ContextTests(unittest.TestCase):
@@ -167,7 +168,7 @@ class ContextTests(unittest.TestCase):
         document["characters"][0]["knowledge"] = ["VERY_LONG_KNOWLEDGE " * 500]
         write_json(path, document)
         self.book.volumes()
-        result = self.book.cli("build-bible")
+        result = reviewed(self.book, self.book.cli("build-bible"))
         path = self.root / result["artifacts"]["casting"]
         casting = read_json(path)
         casting["reviewer"] = "editor"
@@ -204,7 +205,7 @@ class ContextTests(unittest.TestCase):
                                    "evidence": late["evidence"]})
         write_json(path, document)
         self.book.volumes()
-        result = self.book.cli("build-bible")
+        result = reviewed(self.book, self.book.cli("build-bible"))
         casting_path = self.root / result["artifacts"]["casting"]
         casting = read_json(casting_path)
         casting["reviewer"] = "editor"

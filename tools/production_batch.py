@@ -47,6 +47,9 @@ def director_packet(project, members, budget, outline=None):
         arc = read_json(checked_ref(project, outline))
         if "interpretation" in arc:
             body = read_json(checked_ref(project, arc["interpretation"]))["body"]
+            if arc["schema_version"] == "3.0":
+                candidates.append({"kind": "book_direction", "theme": body["theme"],
+                                   "narration": body["narration"], "core_roles": arc["core_roles"]})
             positions = {c["id"]: i for i, c in enumerate(project.data["chapters"])}
             first, last = positions[members[0]["id"]], positions[members[-1]["id"]]
             for stage in body["movements"]:
@@ -83,7 +86,8 @@ def director_packet(project, members, budget, outline=None):
             candidates.append({"kind": "range_arc", "range_id": identity, "summary": doc["summary"]})
     # Cover summaries first instead of allowing one chapter's character list
     # to displace the narrative outline of every later chapter.
-    candidates.sort(key=lambda c: c["kind"] not in ("director_interpretation", "volume_arc", "range_arc", "chapter"))
+    candidates.sort(key=lambda c: c["kind"] not in ("director_interpretation", "book_direction",
+                                                     "volume_arc", "range_arc", "chapter"))
     packet["omitted"] = len(candidates)
     for item in candidates:
         packet["materials"].append(item)

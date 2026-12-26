@@ -837,6 +837,8 @@ def main():
                           help="list which runs would be synthesized; no API calls, no output")
     p_render.add_argument("--strict-voices", action="store_true",
                           help="use only declared voices; disable automatic casting and env overrides")
+    p_render.add_argument("--project", help="project configuration for approved audiobook plans")
+    p_render.add_argument("--director-sha256", help="director approval digest from the project preflight")
     p_render.add_argument("--expected-requests")
     p_render.add_argument("--expected-plan-sha256", help="refuse a plan different from the approved SHA-256")
     p_render.set_defaults(func=cmd_render)

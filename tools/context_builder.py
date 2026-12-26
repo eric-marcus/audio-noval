@@ -65,7 +65,7 @@ class ContextBuilder:
         self.directed = False
         if outline:
             version = read_json(local_path(project.root, outline["path"]))["schema_version"]
-            self.directed = version == "2.0"
+            self.directed = version in ("2.0", "3.0")
         self.documents = {}
         self.analysis_refs = {}
         self.performance_assets = {}
