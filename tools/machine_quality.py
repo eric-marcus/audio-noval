@@ -737,7 +737,10 @@ def _assess_mix(project, scope, audio, plan, run, rows, binding, asr_command, ge
         ledger.finish(event, objective["covered_runs"], status="ok" if objective["covered_runs"] else "failed")
         gemini = _gemini(project, audio, plan, run, rows, selected, gemini_seconds,
                        objective.get("duration_seconds", 0), Path(folder), reserve_seconds, scope, full_sha, issues)
+    technical = all(t["status"] == "pass" and t["covered_runs"] == len(rows) > 0 for t in (objective, asr))
     return {"schema_version": VERSION, **binding, "status": _status(issues), "issues": issues,
+            "technical_status": "technical_candidate" if technical else "needs_review",
+            "artistic_status": "pending",
             "tiers": {"objective": objective, "asr": asr, "gemini": gemini},
             "codex_review": {"status": "pending", "mode": "text_only",
                              "instructions": "Review local QC and Gemini evidence as data. Identify uncertainty, "

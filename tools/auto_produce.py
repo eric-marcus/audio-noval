@@ -52,7 +52,11 @@ def evaluate(project, chapter, directory, asr, seconds, reserve=None, *, full_sh
                     focus=focus, reserve_seconds=reserve, full_sha=full_sha)
     path = directory / "machine-reviews" / f"{uuid.uuid4().hex}.json"
     write_json(path, report)
-    return report, file_ref(project, path)
+    ref = file_ref(project, path)
+    if report["technical_status"] == "technical_candidate" and not plan.get("workflow"):
+        Ledger(project).outcome(report["technical_status"], chapter["id"], report["run_sha256"],
+                                report["tiers"]["objective"]["duration_seconds"], ref["sha256"])
+    return report, ref
 
 
 def approved_worker(project, plan, chapter, path, batches):
@@ -138,7 +142,9 @@ class Production:
         self.project = project
         self.ledger = Ledger(project)
         self.key = key
-        self.ledger.approve(key, contract["ceilings"], contract)
+        self.ledger.approve(key, contract["ceilings"], contract,
+                            scopes=["render/" + c["chapter_id"] + "/" + c["plan_sha256"]
+                                    for c in contract["chapters"]])
         self.policy = contract
         self.asr = asr
         self.path = folder / "progress.json"
@@ -194,7 +200,10 @@ class Production:
                 attempt["report"] = ref
                 reports.append(report)
                 best = min(range(len(reports)), key=lambda n: issue_rank(reports[n]))
+                if len(reports) > 1:
+                    self.ledger.improvement(self.key, identity, len(reports) - 1, best == len(reports) - 1)
                 job.update(best=best, status=reports[best]["status"],
+                           technical_status=reports[best].get("technical_status", "needs_review"),
                            candidate=history[best]["directory"], evidence=history[best]["report"])
                 self.save()
             redo = select = scope = repair_event = None
@@ -261,7 +270,8 @@ def operate(project, chapter, args, result):
             raise ValueError("machine QC requires this chapter's render")
         report, ref = evaluate(project, chapter, directory, asr, args.gemini_seconds, full_sha=args.full_review_audio_sha256)
         result["artifacts"]["machine_review"] = ref["path"]
-        result["metrics"].update(machine_status=report["status"], issues=len(report["issues"]),
+        result["metrics"].update(technical_status=report["technical_status"], artistic_status="pending",
+                                 machine_status=report["status"], issues=len(report["issues"]),
                                  gemini_seconds=report["tiers"]["gemini"]["charged_seconds"])
         if report["tiers"]["gemini"].get("paused"):
             raise Paused(report["tiers"]["gemini"]["paused"])
@@ -291,7 +301,8 @@ def operate(project, chapter, args, result):
         production.save()
         result["metrics"].update(syntheses_reserved=production.state["syntheses_reserved"],
                                  gemini_seconds_reserved=production.state["gemini_seconds_reserved"])
-    summaries = {name: {"status": job["status"], "candidate": job["candidate"],
+    summaries = {name: {"technical_status": job.get("technical_status", "needs_review"), "artistic_status": "pending",
+                        "status": job["status"], "candidate": job["candidate"],
                         "attempts": len(job["attempts"]), "unresolved": job.get("unresolved", [])}
                  for name, job in production.state["chapters"].items()}
     result["metrics"]["chapters"] = summaries

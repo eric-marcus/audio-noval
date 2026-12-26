@@ -55,3 +55,35 @@ python tools/audiobook.py context --project examples/minimal/project.json --chap
 python tools/audiobook.py generate --project examples/minimal/project.json --chapter arrival --dry-run
 python -m unittest discover -s tests -p test_scene_direction.py -v
 ```
+
+## 中文对白口语化
+
+角色说“你再听一遍，这次千万别弄错了。”时，若双方熟悉，角色有意缓和提醒，可以试“这次千万别弄错啦。”。如果当场确实在警告对方，应保留原句。句中“嗯、呃”会让人听出停顿、思索甚至迟疑，只有人物确实需要这个反应时才加。避免连续几句使用同一语气词。编辑应核对改动有没有改变命令强度、人物关系或态度。
+
+中文项目可在 `project.json` 顶层设置 `"dialogue_particles": true`。默认关闭。先核对项目文字保真规则，开启后已有正式项目需重新构建并确认 Bible。只允许在同一原文行的成对引号内，对一个角色段做一次有依据的调整。没有引号或引语跨行时保留原文。可在句首、停顿标点后加一个语气词并可附中文逗号，在句尾加一个语气词，或把句尾“了”换成“啦”。允许的字为“嗯呃啊哦呀啦呢吧嘛哎”。
+
+```json
+{
+  "speaker": "keeper",
+  "text": "你再听一遍，这次千万别弄错啦。",
+  "particle": {
+    "line": 3,
+    "original": "你再听一遍，这次千万别弄错了。",
+    "reason": "熟人间轻松提醒，避免听成责备"
+  }
+}
+```
+
+原句按章内从 1 开始的行号定位，保留标点并去掉外引号。开启后所有段落按顺序逐字定位，改动段用 `original` 定位。旁白不可改写。检查 `review.md` 的对照并按剧本 SHA 复核，转写检查仍对照 `text`。撤销时用同一补丁恢复原句并将 `particle` 置为 `null`。人物归属、缺句与语义变化仍需编辑判断。
+
+### 语气词试演
+
+用已选音色运行以下预演，独立于项目的编剧选项。中文试词两句，各两轮，每轮含原句、句中衔接、句尾语气三版，均无表演标签。预算按全新缓存示例设置，已有原声时只合成缺少的录音。
+
+```bash
+python tools/audiobook.py tts-benchmark --project "$project" --speaker narrator --dialogue-particles --repeats 2 --max-requests 12 --dry-run
+```
+
+核对协议和预算后，将 `--dry-run` 换成 `--approved-sha256 "$approval_sha256"`。保持原来的预算和轮次，更换为 `--measure` 可离线生成声学报告，打开 `listen.html` 可比较两版。将导出的 JSON 放在项目内，用相同参数加 `--review "$review"` 代替执行选项。语气词评审只统计台词偏好，不改变编剧可用的 Fish 控制。
+
+常规表演指令基准省略 `--dialogue-particles`，可用 `--controls fast,soft,slow` 限定范围。评审时遇到目标明显但发音失真、额外加字等情况，可用 `--withhold slow` 暂缓指令，多个名称用逗号分隔。原票和听感依据保留在项目内。只有经过重复对照、全部获选且自然准确、未暂缓的可编译指令才会提供给启用了 S3 专用配置的编剧。评审限本项目受测音色、语言与配置。

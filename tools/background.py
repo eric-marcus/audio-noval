@@ -12,15 +12,17 @@ from execution_control import Ledger, digest, quota
 from pipeline_contract import Project, file_sha256, write_json, read_json
 
 CLI = Path(__file__).resolve().with_name("audiobook.py")
-OPERATIONS = {"analyze", "generate", "batch-run", "render", "machine-qc", "auto-produce", "casting-audition"}
+OPERATIONS = {"analyze", "generate", "batch-run", "render", "machine-qc", "auto-produce", "casting-audition", "tts-benchmark"}
 RESUMABLE = {"machine-qc", "auto-produce", "analyze", "generate", "batch-run"}
 
 
 def route_fingerprint(operation):
     """Never persist credentials or raw endpoint URLs."""
     if operation in {"generate", "batch-run", "analyze"}:
-        role = "LUNA" if operation == "analyze" else "SOL"
-        return digest([role, os.getenv(role + "_MODEL"), os.getenv(role + "_BASE_URL"),
+        from model_client import assignment
+        provider, settings = assignment("analysis" if operation == "analyze" else "script")
+        role = provider.upper()
+        return digest([role, settings, os.getenv(role + "_MODEL"), os.getenv(role + "_BASE_URL"),
                        os.getenv("AUDIOBOOK_MAX_TOKENS"), os.getenv("AUDIOBOOK_TEMPERATURE")])
     if operation in {"machine-qc", "auto-produce"}:
         from gemini_audio import MODEL, URL

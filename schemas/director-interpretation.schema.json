@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Director interpretation of the book and its movements",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["theme", "narration", "movements", "uncertainties"],
+  "properties": {
+    "theme": {"$ref": "#/$defs/advice"},
+    "narration": {"$ref": "#/$defs/advice"},
+    "movements": {
+      "type": "array", "minItems": 1, "maxItems": 10,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["from", "through", "subtext", "delivery"],
+        "properties": {
+          "from": {"type": "string"}, "through": {"type": "string"},
+          "subtext": {"$ref": "#/$defs/advice"},
+          "delivery": {"$ref": "#/$defs/advice"}
+        }
+      }
+    },
+    "uncertainties": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/advice"}}
+  },
+  "$defs": {
+    "advice": {"type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S"}
+  }
+}

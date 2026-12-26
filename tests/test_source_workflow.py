@@ -83,6 +83,22 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertEqual(previous, self.config.read_bytes())
         self.cli("split-source", "--input", "full.txt", "--apply", "--allow-number-gaps")
 
+    def test_volume_reset_preserves_heading_bytes_and_checks_local_sequence(self):
+        raw = self.source("﻿前言\r\n第一卷 初见\r\n序\r\n第一章 登船\r\n甲\r\n第二章 风\r\n乙\r\n第二卷：重逢\r\n第１章 归来\r\n尾".encode())
+        preview = self.cli("split-source", "--input", "full.txt")["metrics"]
+        self.assertEqual(preview["volumes"], 2)
+        self.assertEqual(preview["volume_preview"][0]["chapter_numbers"], ["一", "二"])
+        self.assertFalse((self.root / "sources/chapters").exists())
+        result = self.cli("split-source", "--input", "full.txt", "--apply")
+        path = self.root / result["artifacts"]["source_map"]
+        self.assertEqual(b"".join((path.parent / s["path"]).read_bytes() for s in read_json(path)["segments"]), raw)
+        chapters = Project(self.config).data["chapters"]
+        self.assertEqual(chapters[-1]["volume_title"], "第二卷：重逢")
+        self.assertEqual(len({c["id"] for c in chapters}), 3)
+        for item in ("第一卷\n第一章\n第1章", "第一卷\n第二卷\n第一章", "第一卷\n第一章\n第一卷\n第一章"):
+            self.source(item.encode())
+            self.cli("split-source", "--input", "full.txt", status=1)
+
     def test_flat_index_does_not_invent_volumes(self):
         result = self.cli("index-sources", "--source-dir", "sources", "--force")
         self.assertEqual(result["metrics"]["volumes"], 0)

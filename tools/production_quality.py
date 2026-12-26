@@ -154,8 +154,15 @@ def operate(project, chapter, plan, plan_sha, args, result):
     raw = path.read_bytes()
     review = json.loads(raw)
     blockers = validate_review(review, binding, run)
+    result["metrics"]["artistic_status"] = "pending" if blockers else "artistic_accepted"
     result["metrics"].update(ready=not blockers, blockers=blockers, decision=review["decision"],
                               audio_sha256=binding["audio"]["sha256"], run_sha256=binding["run_sha256"])
+    if args.command in ("listen-review", "deliver"):
+        from execution_control import Ledger, digest
+        ledger = Ledger(project)
+        ledger.effort(digest(review), review.get("effort_seconds"))
+        if not blockers:
+            ledger.outcome("artistic_accepted", chapter["id"], binding["run_sha256"], run["duration"], sha256(raw))
     if args.command == "listen-review":
         saved = directory / "listening" / f"review-{sha256(raw)}.json"
         write_json(saved, review)

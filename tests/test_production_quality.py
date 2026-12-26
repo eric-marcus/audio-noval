@@ -57,6 +57,12 @@ class ProductionQualityTests(unittest.TestCase):
         saved = self.quality_cli("listen-review", "--input", "listen.json")
         self.assertTrue(self.quality_cli("quality", "--input", saved["artifacts"]["review"])["metrics"]["ready"])
         delivery = self.quality_cli("deliver", "--input", saved["artifacts"]["review"])
+        self.assertEqual(delivery["metrics"]["artistic_status"], "artistic_accepted")
+        from execution_control import Ledger
+        from pipeline_contract import Project
+        summary = Ledger(Project(self.config)).report()
+        self.assertEqual(summary["output_hours"], {"artistic_accepted": 3 / 3600})
+        self.assertEqual(summary["human_listening"]["unknown_reviews"], 1)
         self.assertEqual(file_sha256(self.root / delivery["artifacts"]["audio"]), review["audio"]["sha256"])
         manifest = read_json(self.root / delivery["artifacts"]["delivery"])
         self.assertEqual(manifest["run_sha256"], review["run_sha256"])

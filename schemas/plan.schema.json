@@ -48,6 +48,11 @@
               "properties": {
                 "speaker": {"type": "string", "minLength": 1},
                 "text": {"type": "string", "minLength": 1},
+                "particle": {"type": "object", "additionalProperties": false,
+                  "required": ["line", "original", "reason"], "properties": {
+                    "line": {"type": "integer", "minimum": 1},
+                    "original": {"type": "string", "minLength": 1},
+                    "reason": {"type": "string", "minLength": 1, "maxLength": 120}}},
                 "delivery": {"type":"object","additionalProperties":false,"minProperties":1,
                 "properties":{"action":{"enum":["remind","question","warn","comfort","hesitate","narrate","urgent","admit","deflect","plead","recover","resolve","reveal"]},
                 "intensity":{"enum":["slight","strong"]},"focus":{"type":"string","minLength":1},

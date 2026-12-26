@@ -119,6 +119,102 @@ class CastingTests(unittest.TestCase):
                  "--input", result["artifacts"]["test_casting"])
         self.assertEqual(Project(self.config).aliases["gatekeeper"], "keeper")
 
+    def test_production_cards_bind_outline_and_shortlist_only_core_roles(self):
+        project = Project(self.config)
+        project.data["preproduction"] = {"required": True}
+        for i in range(1, 5):
+            chapter = {"id": f"c{i}", "source": f"sources/c{i}.txt", "title": str(i)}
+            project.data["chapters"].append(chapter)
+            (self.root / chapter["source"]).write_text(f'A bell rang {i} times.\n"Wait {i} minutes!" the keeper said.\n')
+            analysis = read_json(analysis_path(project, "chapter", "arrival"))
+            lines = project.source(chapter)[1].splitlines()
+            evidence = [{"chapter_id": chapter["id"], "start_line": pos, "end_line": pos, "quote": text}
+                        for pos, text in enumerate(lines, 1)]
+            analysis["characters"] = [dict(analysis["characters"][0], evidence=[dict(evidence[1], quote=f"Wait {i} minutes!")],
+                                           voice_profile=f"Profile {i}", state_after=f"State {i}")]
+            analysis["beats"][0].update(evidence=evidence, tension=i + 1)
+            write_json(analysis_path(project, "chapter", chapter["id"]),
+                       wrap(project, "chapter", chapter["id"], [chapter], analysis))
+        write_json(self.config, project.data)
+        args = ("--input", self.catalog.name, "--from-chapter", "arrival", "--to-chapter", "c4")
+        error = self.cli("casting-plan", *args, status=1)
+        self.assertIn("build-bible", error["errors"][0])
+        draft = self.cli("build-bible")
+        result = self.cli("casting-plan", *args)
+        plan_path = result["artifacts"]["casting_plan"]
+        plan = read_json(self.root / plan_path)
+        self.assertEqual(plan["outline"]["sha256"], draft["metrics"]["outline_sha256"])
+        self.assertEqual({e["role"] for e in plan["entries"]}, {"narrator", "keeper"})
+        self.assertTrue(plan["supporting"]["traveler"]["candidates"][0]["voice"]["evidence"])
+        self.assertEqual(len(plan["entries"]), 3)
+        cards = read_json(self.root / result["artifacts"]["audition_cards"])
+        self.assertNotIn("fish-alpha", json.dumps(cards))
+        keeper = next(c for c in cards["cards"] if c["role"] == "keeper")
+        self.assertTrue(keeper["voice_baseline"])
+        self.assertEqual(len(keeper["state_arc"]), 3)
+        self.assertTrue(keeper["state_arc"][-1]["voice_change"])
+        self.assertEqual(keeper["state_arc"][-1]["after"], "State 4")
+        self.assertEqual(keeper["profiles"][-1], "Profile 4")
+        self.assertEqual(keeper["trials"][0]["text"], "Wait 1 minutes!")
+        self.assertEqual(keeper["trials"][-1]["source"]["chapter_id"], "c4")
+        with patch.object(fish_audiobook, "synthesize") as synth:
+            self.cli("casting-audition", "--plan", plan_path)
+            (self.root / plan["outline"]["path"]).write_text("{}")
+            self.cli("casting-audition", "--plan", plan_path, "--execute", status=1)
+            synth.assert_not_called()
+
+    def test_unattributed_dialogue_requires_original_excerpt_or_supporting_override(self):
+        data = read_json(self.config)
+        data["preproduction"] = {"required": True}
+        write_json(self.config, data)
+        self.cli("build-bible")
+        args = ("--input", self.catalog.name, "--from-chapter", "arrival", "--to-chapter", "arrival")
+        error = self.cli("casting-plan", *args, status=1)
+        self.assertIn("source-backed", error["errors"][0])
+        catalog = read_json(self.catalog)
+        for role in ("keeper", "traveler"):
+            catalog["roles"][role] = {"tier": "supporting"}
+        write_json(self.catalog, catalog)
+        result = self.cli("casting-plan", *args)
+        plan = read_json(self.root / result["artifacts"]["casting_plan"])
+        self.assertEqual(list(plan["roles"]), ["narrator"])
+        self.assertTrue(plan["supporting"]["keeper"]["needs_review"])
+        self.assertEqual(plan["supporting"]["keeper"]["candidates"], [])
+
+    def test_chinese_dialogue_attribution_uses_names_and_position(self):
+        from casting_cards import attributed
+        self.assertEqual(list(attributed('小文问：“你还好吗？”“别担心。”小王说。', ["小文"])), ["你还好吗？"])
+        self.assertEqual(list(attributed('小文问：“你还好吗？”“别担心。”小王说。', ["小王"])), ["别担心。"])
+        self.assertEqual(list(attributed('小王没说话。“我没事。”', ["小王"])), [])
+        self.assertEqual(list(attributed('小文说：“别走。”小王说：“再见。”', ["小王"])), ["再见。"])
+
+    def test_explicit_supporting_never_auditioned_or_promoted_to_test_cast(self):
+        self.cli("set-workflow", "--mode", "test", "--from-chapter", "arrival", "--to-chapter", "arrival")
+        config = read_json(self.catalog)
+        config["roles"]["traveler"]["tier"] = "supporting"
+        write_json(self.catalog, config)
+        plan = self.plan()
+        self.assertNotIn("traveler", read_json(self.root / plan)["roles"])
+        auditions = self.auditions(plan)
+        scores = self.score_sheet(auditions, plan)
+        write_json(self.root / "scores.json", scores)
+        result = self.cli("casting-select", "--auditions", auditions, "--scores", "scores.json")
+        self.assertNotIn("test_casting", result["artifacts"])
+        recommendation = read_json(self.root / result["artifacts"]["recommendation"])
+        self.assertIn("traveler", recommendation["supporting"])
+        self.assertNotIn("traveler", recommendation["assignments"])
+
+    def test_widening_a_manual_source_range_does_not_supply_speaker_evidence(self):
+        config = read_json(self.catalog)
+        lines = (self.root / "sources/arrival.txt").read_text()
+        source = {"chapter_id": "arrival", "start_line": 1, "end_line": 2, "quote": lines.strip()}
+        config["roles"]["traveler"]["trials"] = [
+            {"emotion": mood, "source": source, "text": "Welcome home,"} for mood in ("neutral", "tense")]
+        write_json(self.catalog, config)
+        error = self.cli("casting-plan", "--input", self.catalog.name, "--from-chapter", "arrival",
+                         "--to-chapter", "arrival", status=1)
+        self.assertIn("no analysis evidence", error["errors"][0])
+
     def test_quota_checkpoints_and_resume_only_spends_pending_requests(self):
         plan = self.plan()
         with patch.object(fish_audiobook, "api_key", return_value="offline"), patch.object(fish_audiobook, "synthesize") as synth:

@@ -2,9 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Scoped disposable production batch v1",
   "type": "object", "additionalProperties": false,
-  "required": ["schema_version", "id", "project_id", "style_approval", "limits", "jobs", "director"],
+  "required": ["schema_version", "id", "project_id", "style_approval", "limits", "jobs", "director", "outline"],
   "properties": {
     "schema_version": {"const": "1.0"}, "id": {"type": "string"}, "project_id": {"type": "string"},
+    "outline": {"$ref": "#/$defs/ref"},
     "text_route": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type":"string"}},
     "ceilings": {"type":"object", "required":["syntheses","gemini_seconds","calls","microusd"],
                  "additionalProperties":{"type":"integer","minimum":0}},

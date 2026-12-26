@@ -17,6 +17,44 @@ from preproduction import directory, file_ref, relative
 CHAPTER = r"^[ \t\u3000]*第(?P<number>[0-9０-９零〇一二三四五六七八九十百千万兩两]+)[章回][ \t\u3000]*(?P<title>[^\r\n]{0,100})[ \t\u3000]*$"
 
 
+VOLUME = (r"^[ \t\u3000]*第(?P<number>[0-9０-９零〇一二三四五六七八九十百千万兩两]+)卷"
+          r"(?:[ \t\u3000：:]+(?!(?:[（(]?完[）)]?|结束|結束)\s*$)[^\r\n]{1,80})?[ \t\u3000]*$")
+
+
+def numeric(value):
+    if value.isdecimal():
+        return int(value)
+    digits = dict(zip("零〇一二三四五六七八九兩两", "0012345678922"))
+    if all(c in digits for c in value):
+        return int("".join(digits[c] for c in value))
+    units = {"十": 10, "百": 100, "千": 1000, "万": 10000}
+    total = group = pending = 0
+    for char in value:
+        if char in digits or char.isdecimal():
+            pending = pending * 10 + int(digits.get(char, char))
+        elif char == "万":
+            total += (group + pending or 1) * 10000
+            group = pending = 0
+        elif char in units:
+            group += (pending or 1) * units[char]
+            pending = 0
+        else:
+            return value
+    return total + group + pending
+
+
+def sequence(numbers, label, volume=None):
+    values = [numeric(n) for n in numbers if n]
+    if any(count > 1 for count in Counter(values).values()):
+        raise ValueError(f"duplicate {label} numbers in {volume or 'book'}; check contents and heading patterns")
+    if not all(isinstance(v, int) for v in values):
+        return []
+    if any(b <= a for a, b in pairwise(values)):
+        raise ValueError(f"{label} numbers are not in increasing order")
+    return [dict({"after": a, "before": b}, **({"volume_id": volume} if volume else {}))
+            for a, b in pairwise(values) if b != a + 1]
+
+
 def chapter_range(project, first, last):
     ids = [chapter["id"] for chapter in project.data["chapters"]]
     if first not in ids or last not in ids or ids.index(first) > ids.index(last):
@@ -63,54 +101,66 @@ def split(project, args, result):
     if not text.strip():
         raise ValueError("empty full-text input")
     pattern = re.compile(args.chapter_pattern or CHAPTER)
+    volume_pattern = re.compile(args.volume_pattern or VOLUME)
     lines = text.splitlines(keepends=True)
-    chunks, headings = [], []
+    chunks, headings, volumes, chapters = [], [], [], []
     offset = 3 if raw.startswith(b"\xef\xbb\xbf") else 0
     for number, line in enumerate(lines, 1):
-        match = pattern.fullmatch(line.rstrip("\r\n"))
-        if match:
-            headings.append({"line": number, "offset": offset, "title": line.strip(),
-                             "number": match.groupdict().get("number")})
+        title = line.rstrip("\r\n")
+        chapter = pattern.fullmatch(title)
+        volume = volume_pattern.fullmatch(title)
+        if chapter and volume:
+            raise ValueError(f"ambiguous volume and chapter heading at line {number}")
+        if chapter or volume:
+            headings.append({"line": number, "offset": offset if number > 1 else 0, "title": title.strip(),
+                             "kind": "volume" if volume else "chapter",
+                             "number": (chapter or volume).groupdict().get("number")})
         offset += len(line.encode("utf-8"))
-    if not headings:
+    if not any(h["kind"] == "chapter" for h in headings):
         raise ValueError("no chapter headings found; use an explicit anchored --chapter-pattern")
-    numbers = [h["number"] for h in headings if h["number"] is not None]
-    duplicates = sorted(n for n, count in Counter(numbers).items() if count > 1)
-    if duplicates:
-        raise ValueError("duplicate chapter numbers (possible contents list or volume resets); supply a pattern that identifies unique headings")
-    gaps = []
-    if numbers and all(n.isdecimal() for n in numbers):
-        numeric = list(map(int, numbers))
-        if any(b <= a for a, b in pairwise(numeric)):
-            raise ValueError("chapter numbers are not in increasing order")
-        gaps = [{"after": a, "before": b} for a, b in pairwise(numeric) if b != a + 1]
-    if headings[0]["line"] == 1:
-        headings[0]["offset"] = 0  # Keep a leading BOM with the first chapter.
     if headings[0]["offset"]:
         chunks.append({"kind": "front_matter", "start_byte": 0, "end_byte": headings[0]["offset"],
                        "start_line": 1, "end_line": headings[0]["line"] - 1, "path": "front-matter.txt"})
-    chapters = []
-    for i, heading in enumerate(headings):
-        identity = f"chapter-{i + 1:04d}"
-        end_byte = headings[i + 1]["offset"] if i + 1 < len(headings) else len(raw)
-        end_line = headings[i + 1]["line"] - 1 if i + 1 < len(headings) else len(lines)
-        chunk = {"kind": "chapter", "chapter_id": identity, "path": identity + ".txt",
-                 "start_byte": heading["offset"], "end_byte": end_byte,
-                 "start_line": heading["line"], "end_line": end_line, "heading": heading["title"]}
+    headings.append({"offset": len(raw), "line": len(lines) + 1, "kind": "end"})
+    ungrouped = []
+    for heading, following in pairwise(headings):
+        chunk = {"kind": heading["kind"], "heading": heading["title"], "number": heading["number"],
+                 "start_byte": heading["offset"], "end_byte": following["offset"],
+                 "start_line": heading["line"], "end_line": following["line"] - 1}
+        if heading["kind"] == "volume":
+            if following["kind"] != "chapter":
+                raise ValueError("volume has no chapters; check volume headings")
+            identity = f"volume-{len(volumes) + 1:04d}"
+            volumes.append({"volume_id": identity, "volume_title": heading["title"], "number": heading["number"],
+                            "line": heading["line"], "chapter_numbers": []})
+            chunk.update(volume_id=identity, path=f"{identity}/heading.txt")
+        else:
+            identity = f"chapter-{len(chapters) + 1:04d}"
+            meta = {k: volumes[-1][k] for k in ("volume_id", "volume_title")} if volumes else {}
+            numbers = volumes[-1]["chapter_numbers"] if volumes else ungrouped
+            numbers.append(heading["number"])
+            prefix = meta["volume_id"] + "/" if volumes else ""
+            chunk.update(**meta, chapter_id=identity, path=prefix + identity + ".txt")
+            chapters.append({"id": identity, "title": heading["title"], **meta,
+                             "source": relative(project, destination / chunk["path"])})
         chunks.append(chunk)
-        chapters.append({"id": identity, "title": heading["title"], "source": relative(project, destination / chunk["path"])})
+    gaps = sequence(ungrouped, "chapter")
+    volume_gaps = sequence([v["number"] for v in volumes], "volume")
+    for volume in volumes:
+        gaps.extend(sequence(volume["chapter_numbers"], "chapter", volume["volume_id"]))
     for chunk in chunks:
         chunk["sha256"] = sha256(raw[chunk["start_byte"]:chunk["end_byte"]])
-    assert b"".join(raw[c["start_byte"]:c["end_byte"]] for c in chunks) == raw
+    if b"".join(raw[c["start_byte"]:c["end_byte"]] for c in chunks) != raw:
+        raise ValueError("split preview reconstruction differs from original")
     manifest = {"schema_version": "1.0", "input": {"path": relative(project, path), "sha256": sha256(raw)},
-                "chapter_pattern": pattern.pattern, "volumes_inferred": False, "segments": chunks,
-                "warnings": {"number_gaps": gaps, "editorial_material": "Front matter is separate; notes and extras inside chapter spans remain verbatim. Review boundaries before scripting."}}
-    result["metrics"].update(chapters=len(chapters), volumes=0, lossless=True, number_gaps=gaps,
+                "chapter_pattern": pattern.pattern, "volume_pattern": volume_pattern.pattern, "volumes": volumes, "volumes_inferred": False, "segments": chunks,
+                "warnings": {"number_gaps": gaps, "volume_gaps": volume_gaps, "editorial_material": "Front matter is separate; notes and extras inside chapter spans remain verbatim. Review boundaries before scripting."}}
+    result["metrics"].update(chapters=len(chapters), volumes=len(volumes), volume_preview=volumes, volume_gaps=volume_gaps, lossless=True, number_gaps=gaps,
                               source_sha256=sha256(raw), first_chapter=chapters[0], last_chapter=chapters[-1])
     if not args.apply:
         result["status"] = "dry_run"
         return
-    if gaps and not args.allow_number_gaps:
+    if (gaps or volume_gaps) and not args.allow_number_gaps:
         raise ValueError("chapter number gaps require inspection and --allow-number-gaps")
     if destination.exists():
         raise ValueError("destination already exists; preserve it and choose a fresh source destination")

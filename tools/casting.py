@@ -8,6 +8,7 @@ from collections import Counter, deque
 from io import BytesIO
 
 import fish_audiobook as fish
+from casting_cards import automatic_trials, core_roles, human_cards, production_outline, spread
 from execution_control import Ledger, POLICY
 import s3_free
 from pipeline_contract import atomic_write, file_sha256, local_path, read_json, sha256, validate_schema, write_json
@@ -124,18 +125,20 @@ def overlaps(first, second):
             first["start_line"] <= second["end_line"] and second["start_line"] <= first["end_line"])
 
 
-def chapter_cast(project, chapters):
+def chapter_cast(project, chapters, full=False):
     roles = {"narrator": {"profiles": ["Sustained narration with clear phrasing and differentiated scene tension"],
                           "evidence": [], "states": []}}
     proposed_aliases = {}
     inputs, scenes = [], []
-    for chapter in chapters:
+    scope = {chapter["id"] for chapter in chapters}
+    beats = {}
+    for chapter in project.data["chapters"] if full else chapters:
         doc, ref = load_chapter(project, chapter)
         inputs.append(ref)
         appearances = {}
         emotions = list(dict.fromkeys(beat["emotion"] for beat in sorted(doc["beats"], key=lambda beat: beat["tension"])))
         roles["narrator"]["profiles"].append("Chapter emotional range: " + ", ".join(emotions[:4]))
-        for character in doc["characters"]:
+        for character in sorted(doc["characters"], key=lambda c: c.get("as_of_line", c["evidence"][0]["end_line"])):
             name = project.aliases.get(character["name"], character["name"])
             if name == "narrator":
                 raise ValueError("chapter analysis uses the reserved narrator role for a character")
@@ -145,6 +148,9 @@ def chapter_cast(project, chapters):
                 role["profiles"].append(profile)
             state = {"chapter_id": chapter["id"], "before": character["state_before"], "after": character["state_after"],
                      "relationships": character["relationships"]}
+            if full:
+                state.update(as_of_line=character.get("as_of_line"), voice_profile=profile,
+                             traits=character["traits"], evidence=character["evidence"][0])
             if state not in role["states"]:
                 role["states"].append(state)
             for source in character["evidence"]:
@@ -155,6 +161,12 @@ def chapter_cast(project, chapters):
                 target = proposed_aliases.setdefault(alias, name)
                 if target != name or project.aliases.get(alias, name) != name:
                     raise ValueError(f"ambiguous casting alias: {alias}")
+        if chapter["id"] not in scope:
+            continue
+        if full:
+            beats[chapter["id"]] = doc["beats"]
+            for beat in doc["beats"]:
+                roles["narrator"]["evidence"].extend(beat["evidence"])
         scene_roles = set()
         for beat in doc["beats"]:
             for source in beat["evidence"]:
@@ -170,7 +182,7 @@ def chapter_cast(project, chapters):
             proposed_aliases.setdefault(alias, name)
     if any(alias in roles and alias != name for alias, name in proposed_aliases.items()):
         raise ValueError("casting alias conflicts with a canonical role")
-    return roles, {a: n for a, n in proposed_aliases.items() if a != n}, inputs, scenes
+    return roles, {a: n for a, n in proposed_aliases.items() if a != n}, inputs, scenes, beats
 
 
 def trial_lines(name, language, custom, lines, role):
@@ -188,7 +200,10 @@ def trial_lines(name, language, custom, lines, role):
             exact_source(source, lines)
             if trial["text"] not in source["quote"]:
                 raise ValueError(f"trial text is absent from the source excerpt for {name}")
-            if name != "narrator" and not any(overlaps(source, item) for item in role["evidence"]):
+            if name != "narrator" and not any(
+                    overlaps(source, item) and trial["text"] in "\n".join(lines[source["chapter_id"]][
+                        max(source["start_line"], item["start_line"]) - 1:min(source["end_line"], item["end_line"])])
+                    for item in role["evidence"]):
                 raise ValueError(f"trial source has no analysis evidence for {name}")
     return custom
 
@@ -256,13 +271,11 @@ def build_plan(project, catalog_path, chapters, max_candidates):
     if not 1 <= max_candidates <= POLICY["candidates"]:
         raise ValueError("--max-candidates must be between 1 and 3")
     catalog, voices = load_catalog(project, catalog_path)
-    roles, aliases, analyses, scenes = chapter_cast(project, chapters)
-    if len(roles) > 999:
-        raise ValueError("casting scope contains more than 999 roles")
+    outline = production_outline(project)
+    roles, aliases, analyses, scenes, beats = chapter_cast(project, chapters, full=bool(outline))
     settings = catalog.get("roles", {})
     if settings.keys() - roles.keys():
         raise ValueError("catalog overrides name roles outside the selected scope")
-    shortlist = feasible_shortlists(roles, settings, voices, max_candidates)
     lines = {chapter["id"]: project.source(chapter)[1].splitlines() for chapter in chapters}
     for item in catalog.get("co_scenes", []):
         source = item["source"]
@@ -271,6 +284,38 @@ def build_plan(project, catalog_path, chapters, max_candidates):
                    for ref in roles[name]["evidence"])) for name in item["roles"]):
             raise ValueError("explicit co-scene roles must overlap the scene's analyzed source evidence")
         scenes.append({**item, "kind": "specified"})
+    extra = {}
+    if outline or any(config.get("tier") == "supporting" for config in settings.values()):
+        core = core_roles(roles, settings, len(project.data["chapters"]), full_book=bool(outline))
+        in_scope = {"narrator", *(name for scene in scenes for name in scene["roles"])}
+        supporting = {}
+        for name in sorted(in_scope - core):
+            role = roles[name]
+            config = settings.get(name, {})
+            candidates = ranked_ids(name, role, config, voices)
+            terms = profile_terms(" ".join(role["profiles"]))
+            evidence = [e for e in role["evidence"] if e["chapter_id"] in lines]
+            suggested = []
+            for key in candidates:
+                matches = sorted(terms & profile_terms(voices[key]["description"]))
+                if matches or config.get("candidates"):
+                    suggested.append({"voice": voices[key], "matched_terms": matches,
+                                      "nominated": bool(config.get("candidates"))})
+                if len(suggested) == max_candidates:
+                    break
+            supporting[name] = {"tier": "supporting", "appearances": role["appearances"],
+                                "profiles": spread(role["profiles"], 3), "evidence": spread(evidence, 3),
+                                "candidates": suggested, "needs_review": not suggested}
+        auditioned = core & in_scope
+        roles = {name: role for name, role in roles.items() if name in auditioned}
+        aliases = {alias: name for alias, name in aliases.items() if name in in_scope}
+        for scene in scenes:
+            scene["roles"] = [name for name in scene["roles"] if name in roles]
+        scenes = [scene for scene in scenes if len(scene["roles"]) >= 2]
+        extra["supporting"] = supporting
+        if outline:
+            extra["outline"] = outline
+    shortlist = feasible_shortlists(roles, settings, voices, max_candidates)
     language = project.data["language"]
     request, compile_options = s3_free.settings({})
     config = project.data.get("render", {}).get("config")
@@ -282,7 +327,14 @@ def build_plan(project, catalog_path, chapters, max_candidates):
     entries = []
     for name, role in roles.items():
         config = settings.get(name, {})
-        trials = trial_lines(name, fish.base_language(language), config.get("trials"), lines, role)
+        trials = config.get("trials")
+        if outline:
+            if trials is None:
+                trials = automatic_trials(name, role, aliases, beats, lines)
+            if not trials or any("source" not in item for item in trials):
+                raise ValueError(f"provide two original, source-backed roles.trials for {name}; "
+                                 "speaker attribution or representative evidence is missing")
+        trials = trial_lines(name, fish.base_language(language), trials, lines, role)
         segments = []
         for item in trials:
             action = EMOTIONS[item["emotion"]]
@@ -305,7 +357,7 @@ def build_plan(project, catalog_path, chapters, max_candidates):
             "model": s3_free.MODEL, "source": sources(project, chapters), "analyses": analyses,
             "catalog": file_ref(project, catalog_path), "method": catalog["method"], "note": catalog["note"],
             "max_candidates": max_candidates, "request": request, "aliases": aliases, "roles": roles,
-            "co_scenes": scenes, "entries": entries}
+            "co_scenes": scenes, "entries": entries, **extra}
 
 
 def load_plan(project, ref):
@@ -463,8 +515,8 @@ def blind_entries(plan, clips):
         role = plan["roles"][name]
         context = [{"before": state["before"][:200], "after": state["after"][:200],
                     "relationships": [relationship[:150] for relationship in state["relationships"][:2]]}
-                   for state in role["states"][:2]]
-        entries.append({"slot": slot, "role": name, "brief": [profile[:350] for profile in role["profiles"][:4]],
+                   for state in spread(role["states"], 3)]
+        entries.append({"slot": slot, "role": name, "brief": [profile[:350] for profile in spread(role["profiles"], 4)],
                         "character_context": context, "duration": clips[slot]["duration"],
                         "trials": [{"trial": n, "emotion": trial["emotion"], "text": trial["text"]}
                                    for n, trial in enumerate(role["trials"], 1)]})
@@ -664,9 +716,13 @@ def select(project, args, result):
                       "chapter_ids": [row["chapter_id"] for row in plan["source"]],
                       "production_approval": False, "auditions": ref, "scores": scores_ref, "assignments": assignments,
                       "co_scene_comparisons": decisions, "ensemble_score": total, "reviewer": document["reviewer"]}
+    if "supporting" in plan:
+        recommendation["supporting"] = plan["supporting"]
+    if "outline" in plan:
+        recommendation["outline"] = plan["outline"]
     receipt = publish(project, "recommendations", recommendation)
     result["artifacts"]["recommendation"] = receipt["path"]
-    if len(recommendation["chapter_ids"]) <= 2:
+    if "outline" not in plan and not plan.get("supporting") and len(recommendation["chapter_ids"]) <= 2:
         test_casting = {"method": plan["method"], "note": f"Audition-based ensemble recommendation. Evidence {receipt['path']}, "
                         f"SHA-256 {receipt['sha256']}. {plan['note']}"[:2000],
                         "voices": {role: {k: entry["voice"][k] for k in ("id", "title", "description")}
@@ -683,6 +739,11 @@ def run_casting(project, args, result):
         plan = build_plan(project, local_path(project.root, args.input), chapters, args.max_candidates)
         ref = publish(project, "plans", plan)
         result["artifacts"]["casting_plan"] = ref["path"]
+        if "outline" in plan:
+            cards = publish(project, "cards", human_cards(project, plan, ref))
+            result["artifacts"].update(audition_cards=cards["path"], outline=plan["outline"]["path"])
+            result["metrics"].update(core_roles=list(plan["roles"]), supporting_roles=len(plan["supporting"]),
+                                     outline_sha256=plan["outline"]["sha256"])
         result["metrics"].update(roles=len(plan["roles"]), slots=len(plan["entries"]), plan_sha256=ref["sha256"],
                                  model=s3_free.MODEL, co_scene_pairs=len(co_scene_pairs(plan)))
         return

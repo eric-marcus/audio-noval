@@ -65,8 +65,12 @@ class SceneDirectionTests(unittest.TestCase):
         scene["segments"][1].pop("direction")
         scene["segments"][1]["delivery"] = {"action": "admit", "focus": "home", "effect": "soft"}
         with patch("model_client.call_with_retries", return_value=json.dumps(body)) as model:
-            result = self.book.cli("generate", "--chapter", "arrival")
+            blocked = self.book.cli("generate", "--chapter", "arrival", status=1)
+        self.assertIn("unverified generated S3 delivery", blocked["errors"][0])
         self.assertIn("speaker,text,delivery?", model.call_args.args[0])
+        self.assertNotIn("admit", model.call_args.args[0])
+        write_json(self.root / "manual.json", body)
+        result = self.book.cli("import-plan", "--chapter", "arrival", "--input", "manual.json")
         plan = read_json(self.root / result["artifacts"]["plan"])
         cfg = load_config(self.root / "s3.json")[0]
         rows = plan_runs(plan, cfg["compile"])
