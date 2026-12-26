@@ -122,8 +122,9 @@ def evaluate(prompt, audio, *, timeout=90, before_send=None, max_output_tokens=1
     request = urllib.request.Request(f"{base.rstrip('/')}/responses",
         data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, method="POST")
-    if before_send is not None:
-        before_send()
+    if not callable(before_send):
+        raise AstraError("An execution budget reservation is required", "budget_exhausted")
+    before_send()
     try:
         with urllib.request.build_opener(_NoRedirect()).open(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)

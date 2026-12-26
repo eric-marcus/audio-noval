@@ -1,9 +1,11 @@
 """Checkpointed post-script production. A machine choice is only a listening candidate."""
 import json
 import math
+import os
 import uuid
 from types import SimpleNamespace
 
+from execution_control import Ledger, POLICY, Paused
 from local_asr import identify_adapter, validate_command
 from pipeline_contract import file_sha256, local_path, read_json, sha256, write_json
 from preproduction import file_ref, relative
@@ -37,14 +39,14 @@ def render(project, chapter, plan_sha, *, redo=None, select=None, scope=None, re
     return result
 
 
-def evaluate(project, chapter, directory, asr, seconds, reserve=None):
+def evaluate(project, chapter, directory, asr, seconds, reserve=None, *, full_sha=None):
     from machine_quality import assess
     from audiobook import check
     plan = read_json(project.plan_path(chapter))
     check(project, chapter, plan)
     focus = focus_runs(plan, read_json(directory / "run.json"))
     report = assess(project, chapter, directory, asr_command=asr, astra_seconds=seconds,
-                    focus=focus, reserve_seconds=reserve)
+                    focus=focus, reserve_seconds=reserve, full_sha=full_sha)
     path = directory / "machine-reviews" / f"{uuid.uuid4().hex}.json"
     write_json(path, report)
     return report, file_ref(project, path)
@@ -78,7 +80,9 @@ def preview(project, args, asr, result):
         raise ValueError("synthesis and redo budgets must be nonnegative")
     config = project.data.get("render", {}).get("config")
     adapter = identify_adapter(asr) if asr else None
-    contract = {"asr_adapter": adapter[0] if adapter else None, "version": 1, "project_sha256": file_sha256(project.path),
+    contract = {"asr_adapter": adapter[0] if adapter else None, "version": 2, "policy": POLICY,
+                "voice_qc": os.environ.get("AUDIOBOOK_VOICE_QC") == "1",
+                "project_sha256": file_sha256(project.path),
                 "config_sha256": file_sha256(local_path(project.root, config)) if config else None,
                 "max_syntheses": args.max_syntheses, "max_redos": args.max_redos,
                 "astra_seconds": args.astra_seconds, "asr_argv_sha256": digest(asr), "chapters": []}
@@ -117,7 +121,8 @@ def issue_rank(report):
 def repair_target(report, locked, attempts):
     """Retry only evidence of a localized performance or recording defect."""
     candidates = [i for i in report["issues"] if i.get("run_id") and
-                  i["run_id"] not in locked and i.get("retryable", False)]
+                  i["run_id"] not in locked and attempts.count(i["run_id"]) < POLICY["repairs_per_issue"]
+                  and i.get("retryable", False)]
     if candidates:
         return min(candidates, key=lambda i: (i["severity"] != "fail",
                    attempts.count(i["run_id"])))["run_id"]
@@ -126,6 +131,7 @@ def repair_target(report, locked, attempts):
 class Production:
     def __init__(self, project, contract, key, folder, asr):
         self.project = project
+        self.ledger = Ledger(project)
         self.policy = contract
         self.asr = asr
         self.path = folder / "progress.json"
@@ -141,7 +147,7 @@ class Production:
 
     def reserve_audio(self, seconds):
         total = self.state["astra_seconds_reserved"] + seconds
-        if not math.isfinite(seconds) or seconds <= 0 or total > self.policy["astra_seconds"]:
+        if not math.isfinite(seconds) or seconds <= 0 or total > self.policy["astra_seconds"] + 1e-9:
             raise ValueError("production Astra audio budget exhausted")
         self.state["astra_seconds_reserved"] = total
         self.save()
@@ -160,6 +166,10 @@ class Production:
             candidate(project, chapter, plan, spec["plan_sha256"], attempt["directory"])
             if "report" in attempt:
                 reports.append(read_json(checked(project, attempt["report"])))
+        if job.get("status") == "paused":
+            job.pop("reason", None)
+            if reports:
+                job["status"] = reports[job["best"]]["status"]
         while True:
             if len(history) > len(reports):
                 # The render was persisted before ASR or any metered assessment.
@@ -167,6 +177,10 @@ class Production:
                 remaining = self.policy["astra_seconds"] - self.state["astra_seconds_reserved"]
                 report, ref = evaluate(project, chapter, local_path(project.root, attempt["directory"]),
                                        self.asr, remaining, self.reserve_audio)
+                if report.get("tiers", {}).get("astra", {}).get("paused"):
+                    job.update(last_error=ref)
+                    self.save()
+                    raise Paused(report["tiers"]["astra"]["paused"])
                 blocked = {issue["code"] for issue in report["issues"] if issue.get("code") in {
                     "astra_auth", "astra_quota", "astra_rate_limit", "astra_unavailable",
                     "astra_invalid_response", "asr_unavailable"}}
@@ -181,8 +195,11 @@ class Production:
                 job.update(best=best, status=reports[best]["status"],
                            candidate=history[best]["directory"], evidence=history[best]["report"])
                 self.save()
-            redo = select = scope = None
+            redo = select = scope = repair_event = None
             if history:
+                job["unresolved"] = sorted({i["run_id"] for i in reports[job["best"]]["issues"]
+                                             if i.get("retryable") and i.get("run_id")})
+                self.save()
                 if len(history) > self.policy["max_redos"]:
                     return
                 best = job["best"]
@@ -196,6 +213,7 @@ class Production:
                 scope = ",".join(dict.fromkeys([redo, *incumbent["impact"]["changed_runs"]]))
 
             def reserve_render(preflight):
+                nonlocal repair_event
                 metrics = preflight["metrics"]
                 if (metrics["baseline"] != spec["baseline"] or metrics["plan_sha256"] != spec["plan_sha256"]
                         or metrics.get("audition_selections", []) != spec["locked"]
@@ -206,11 +224,23 @@ class Production:
                 total = self.state["syntheses_reserved"] + metrics["to_synthesize"]
                 if total > self.policy["max_syntheses"]:
                     raise ValueError(f"synthesis budget insufficient for chapter {identity}")
+                if redo:
+                    reason = next(i["code"] for i in reports[best]["issues"]
+                                  if i.get("retryable") and i.get("run_id") == redo)
+                    repair_event = self.ledger.reserve("repair", identity, spec["plan_sha256"],
+                                                       target=redo, purpose=reason)
                 self.state["syntheses_reserved"] = total
                 self.save()
 
-            rendered = render(project, chapter, spec["plan_sha256"], redo=redo, select=select,
-                              scope=scope, reserve=reserve_render)
+            try:
+                rendered = render(project, chapter, spec["plan_sha256"], redo=redo, select=select,
+                                  scope=scope, reserve=reserve_render)
+            except Exception:
+                if repair_event:
+                    self.ledger.finish(repair_event, status="failed")
+                raise
+            if repair_event:
+                self.ledger.finish(repair_event)
             directory = rendered["artifacts"]["run_dir"]
             run = local_path(project.root, directory) / "run.json"
             history.append({"directory": directory, "run": file_ref(project, run), "redo": redo})
@@ -228,10 +258,12 @@ def operate(project, chapter, args, result):
         directory = local_path(project.root, args.run_dir)
         if not directory.is_relative_to(project.plan_path(chapter).parent / "renders"):
             raise ValueError("machine QC requires this chapter's render")
-        report, ref = evaluate(project, chapter, directory, asr, args.astra_seconds)
+        report, ref = evaluate(project, chapter, directory, asr, args.astra_seconds, full_sha=args.full_review_audio_sha256)
         result["artifacts"]["machine_review"] = ref["path"]
         result["metrics"].update(machine_status=report["status"], issues=len(report["issues"]),
                                  astra_seconds=report["tiers"]["astra"]["charged_seconds"])
+        if report["tiers"]["astra"].get("paused"):
+            raise Paused(report["tiers"]["astra"]["paused"])
         if report["status"] != "pass":
             result["status"] = "partial"
         return
@@ -247,12 +279,17 @@ def operate(project, chapter, args, result):
     result["artifacts"]["progress"] = relative(project, production.path)
     try:
         for spec in contract["chapters"]:
-            production.produce(spec)
+            try:
+                production.produce(spec)
+            except Paused as exc:
+                production.state["chapters"][spec["chapter_id"]].update(status="paused", reason=str(exc))
+                production.save()
+                raise
     finally:
         result["metrics"].update(syntheses_reserved=production.state["syntheses_reserved"],
                                  astra_seconds_reserved=production.state["astra_seconds_reserved"])
     summaries = {name: {"status": job["status"], "candidate": job["candidate"],
-                        "attempts": len(job["attempts"])}
+                        "attempts": len(job["attempts"]), "unresolved": job.get("unresolved", [])}
                  for name, job in production.state["chapters"].items()}
     result["metrics"]["chapters"] = summaries
     if any(job["status"] != "pass" for job in summaries.values()):

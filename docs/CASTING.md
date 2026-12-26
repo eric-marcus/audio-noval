@@ -6,7 +6,7 @@
 
 `casting-catalog --project books/my-book/project.json` 可只读查询书籍语言对应的 Fish 公共音色，返回项目内的 `catalog` 和 `evidence` 路径。该命令使用 `FISH_API_KEY`，不合成试音。也可以保存已有的 Fish 音色推荐结果或授权音色名单。API 结果中的记录使用 `_id`，MCP 推荐结果可使用 `_id`、`id` 或 `voice_id`。自备音色使用 `user-supplied`，证据文件同样须包含实际音色 ID。每项证据填写项目相对路径和文件 SHA-256。候选库校验会核对该 ID，并拒绝返回状态明确为未训练的音色。
 
-候选库的 `method` 为 `api-recommended`、`mcp-recommended` 或 `user-supplied`。`note` 说明来源和挑选依据。`voices` 中每条有 `id`、`title`、`description` 和 `evidence`。可选的 `roles` 按分析中的角色名设置有序的 `candidates` 和试演词。未设置时以角色画像和音色描述的关键词重合度排序，并保留能让各角色使用不同 ID 的组合。`--max-candidates` 限制每个角色进入试演的候选数，默认为 3。
+候选库的 `method` 为 `api-recommended`、`mcp-recommended` 或 `user-supplied`。`note` 说明来源和挑选依据。`voices` 中每条有 `id`、`title`、`description` 和 `evidence`。可选的 `roles` 按分析中的角色名设置有序的 `candidates` 和试演词。未设置时以角色画像和音色描述的关键词重合度排序，并保留能让各角色使用不同 ID 的组合。`--max-candidates` 限制每个角色进入试演的候选数，默认和上限均为 3。跨计划沿用项目中已试过的候选名额。试演词建议控制在 10 至 15 秒。超过 15 秒自动截取前 15 秒，保留原件并重新绑定片段 SHA。较短的音频按实际长度计。截断导致必听台词缺失时停止评分，缩短试演词后重新制作，禁止补造时间证据。
 
 试演词由中性情绪和至少一种不同的表达组成。英语和中文有短通用试演词。使用真实书稿台词时在该项添加 `source`，提供 `chapter_id`、`start_line`、`end_line` 和 `quote`，待读文本须在引文内。其他语言需为每个角色提供本地化试演词。`emotion` 支持 `neutral`、`tender`、`hesitant`、`tense`、`urgent`。
 

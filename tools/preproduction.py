@@ -5,6 +5,7 @@ document supplies production voice IDs and approves unresolved interpretation.
 Scoped technical tests use separate provisional casting and no production bible.
 """
 import json
+import os
 import re
 import sys
 import uuid
@@ -159,6 +160,28 @@ def instruction(project):
 
 def ask(project, args, prompt, tag):
     import model_client as engine
+    from contextlib import contextmanager
+    from execution_control import Ledger, digest
+    route, model = engine.text_route(args.engine, args.model)
+    ledger = Ledger(project)
+    stage = ("analysis" if args.command in ("analyze", "summarize-volume", "summarize-range")
+             else "patch" if " patch " in tag else "script")
+    scope = tag.split(" ")[0].removeprefix(project.id + "/")
+    task = digest([prompt, route, model])
+    ticket = getattr(args, "worker_ticket", None)
+
+    @contextmanager
+    def meter():
+        event = ledger.reserve(stage, scope, task, purpose=tag, model=f"{route}/{model}",
+                               actor=ticket, input_size=len(prompt), budget=3)
+        outcome = {}
+        try:
+            yield outcome
+        except BaseException:
+            ledger.finish(event, status="failed")
+            raise
+        ledger.finish(event, **outcome)
+
     # Restore shared transport settings for callers embedding multiple projects.
     previous = (engine.ROOT, engine.MODEL_SLOT_DIR, engine.USAGE_LOG)
     try:
@@ -166,7 +189,8 @@ def ask(project, args, prompt, tag):
         engine.MODEL_SLOT_DIR = project.output / ".model-slots"
         engine.USAGE_LOG = project.output / "usage.jsonl"
         with redirect_stdout(sys.stderr):
-            text = engine.call_with_retries(prompt, args.engine, args.model, args.timeout, tag=tag, retries=1)
+            text = engine.call_with_retries(prompt, route, model, args.timeout, tag=tag, retries=1,
+                                            max_turns=1, meter=meter)
         return engine.extract_json(text)
     finally:
         engine.ROOT, engine.MODEL_SLOT_DIR, engine.USAGE_LOG = previous
@@ -222,11 +246,29 @@ def analyze(project, args, result):
         if args.dry_run:
             save_prompts(project, result, prompts)
             return
+        from model_client import text_route
+        from execution_control import Ledger, digest
+        route, model = text_route(args.engine, args.model)
         bodies = []
         for i, prompt in enumerate(prompts, 1):
-            body = ask(project, args, prompt, f"{project.id}/{chapter['id']} analysis {i}")
+            key = digest([prompt, route, model, snapshot, {k: os.getenv(k) for k in (
+                "DEEPSEEK_BASE_URL", "DEEPSEEK_TEMPERATURE", "DEEPSEEK_MAX_TOKENS")}])
+            checkpoint = path.parent / ".analysis-checkpoints" / f"{key}.json"
+            reuse = checkpoint.exists() and not args.force
+            if reuse:
+                saved = read_json(checkpoint)
+                body = saved["body"]
+                if digest([key, body]) != saved["checksum"]:
+                    raise ValueError("analysis checkpoint changed")
+            else:
+                body = ask(project, args, prompt, f"{project.id}/{chapter['id']} analysis {i}")
             partial = wrap(project, "chapter", chapter["id"], [chapter], body)
             validate_analysis(project, partial, "chapter", chapter["id"], [chapter], [])
+            if reuse:
+                Ledger(project).reserve("analysis", chapter["id"], digest([prompt, route, model]),
+                                        model=f"{route}/{model}", cached=True)
+            else:
+                write_json(checkpoint, {"body": body, "checksum": digest([key, body])})
             bodies.append(body)
         document = wrap(project, "chapter", chapter["id"], [chapter], combine(bodies))
     if snapshot != sources(project, [chapter]):

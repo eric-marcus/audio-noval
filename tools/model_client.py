@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -282,8 +282,19 @@ def call_deepseek(prompt, model, timeout, tag="", attempt=1):
 
 def resolve_engine(engine):
     if engine == "auto":
-        return "deepseek" if os.environ.get("DEEPSEEK_API_KEY") else "ccode"
+        return os.environ.get("AUDIOBOOK_TEXT_ENGINE", "deepseek")
     return engine
+
+
+def text_route(engine, model):
+    engine = resolve_engine(engine)
+    if engine not in {"deepseek", "ccode", "claude"}:
+        raise ValueError("unsupported text engine")
+    default = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat") if engine == "deepseek" else None
+    pinned = os.environ.get("AUDIOBOOK_" + engine.upper() + "_MODEL", default)
+    if not pinned or not pinned.strip() or (model and model != pinned) or "astra" in pinned.lower():
+        raise ValueError(f"requested model is outside the pinned {engine} route")
+    return engine, pinned
 
 
 def call_engine(prompt, engine, model, timeout, tag="", max_turns=3, attempt=1):
@@ -296,7 +307,7 @@ def call_engine(prompt, engine, model, timeout, tag="", max_turns=3, attempt=1):
                    "--no-session-persistence", "--mode", "plan"]
             prompt = CCODE_INSTRUCTIONS + prompt
         elif engine == "claude":
-            cmd = ["claude", "-p", "--output-format", "json", "--permission-mode", "plan"]
+            cmd = ["claude", "-p", "--max-turns", str(max_turns), "--no-session-persistence", "--tools", "", "--output-format", "json", "--permission-mode", "plan"]
             prompt = CCODE_INSTRUCTIONS + prompt
         else:
             raise SystemExit(f"unknown engine {engine!r}")
@@ -347,12 +358,19 @@ def call_engine(prompt, engine, model, timeout, tag="", max_turns=3, attempt=1):
 
 
 def call_with_retries(prompt, engine, model, timeout, tag="", retries=1,
-                      max_turns=3, retry_kinds=None):
+                      max_turns=3, retry_kinds=None, meter=None):
+    from execution_control import Paused
     retry_kinds = set(retry_kinds or _RETRYABLE_CALL_KINDS)
     for attempt in range(retries + 1):
         try:
-            return call_engine(prompt, engine, model, timeout, tag,
-                               max_turns=max_turns, attempt=attempt + 1)
+            with meter() if meter else nullcontext() as outcome:
+                text = call_engine(prompt, engine, model, timeout, tag,
+                                   max_turns=max_turns, attempt=attempt + 1)
+                if outcome is not None:
+                    outcome["output_size"] = len(text)
+                return text
+        except Paused:
+            raise
         except ModelCallError as exc:
             error = exc
         except Exception as exc:

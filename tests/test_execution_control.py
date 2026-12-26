@@ -1,0 +1,163 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+import test_pipeline
+import background
+import model_client
+from execution_control import Ledger, POLICY, Paused, chapter_limit, quota
+from pipeline_contract import Project, read_json, validate_schema
+
+
+class ExecutionControlTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = test_pipeline.PipelineTests()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.project = Project(self.fixture.config)
+        self.ledger = Ledger(self.project)
+
+    def test_chapter_budget_is_fractional_and_capped_across_requests(self):
+        self.assertEqual(chapter_limit(600), 75)
+        self.assertEqual(chapter_limit(3000), 120)
+        event = self.ledger.reserve("art", "arrival", "review-a", target="run-a", amount=75, budget=75, duration=600)
+        self.ledger.finish(event)
+        with self.assertRaisesRegex(Paused, "chapter audio"):
+            self.ledger.reserve("art", "arrival", "review-b", target="run-b", amount=1, budget=75, duration=600)
+
+    def test_local_relisten_is_limited_per_spot_and_per_chapter(self):
+        for n in range(4):
+            event = self.ledger.reserve("relisten", "arrival", str(n), target=str(n), amount=15, budget=60)
+            self.ledger.finish(event)
+        with self.assertRaisesRegex(Paused, "chapter audio"):
+            self.ledger.reserve("relisten", "arrival", "fifth", target="x", amount=1, budget=60)
+
+    def test_candidate_and_issue_repair_limits_survive_new_batch_keys(self):
+        for n in range(POLICY["candidates"]):
+            event = self.ledger.reserve("audition", "arrival", f"task-{n}", target=f"voice-{n}", budget=20)
+            self.ledger.finish(event)
+        with self.assertRaisesRegex(Paused, "candidate budget"):
+            self.ledger.reserve("audition", "arrival", "new", target="voice-x", budget=20)
+        for n in range(POLICY["repairs_per_issue"]):
+            event = self.ledger.reserve("repair", "arrival", "new-contract", target="sc01#2")
+            self.ledger.finish(event)
+        with self.assertRaisesRegex(Paused, "repair budget"):
+            self.ledger.reserve("repair", "arrival", "different-contract", target="sc01#2")
+
+    def test_quota_unknown_and_verified_low_states_and_unknown_cost(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(quota()["state"], "unknown")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "quota.json"
+            path.write_text(json.dumps({"remaining_percent": 10, "observed_at": time.time(), "included_only": True}))
+            with patch.dict(os.environ, {"AUDIOBOOK_QUOTA_FILE": str(path),
+                                         "AUDIOBOOK_REQUIRE_QUOTA_METER": "1"}, clear=True):
+                with self.assertRaisesRegex(Paused, "quota_low"):
+                    self.ledger.reserve("analysis", "arrival", "blocked", model="deepseek/deepseek-chat")
+        event = self.ledger.reserve("analysis", "arrival", "analysis", model="deepseek/deepseek-chat")
+        self.ledger.finish(event)
+        row = self.ledger.report()["stages"][0]
+        self.assertIsNone(row["known_credits"])
+        self.assertEqual(row["unknown_costs"], 1)
+
+    @patch.dict(os.environ, {"AUDIOBOOK_MAX_MODEL_CALLS": "2"})
+    def test_model_calls_stop_at_scope_cap(self):
+        for n in range(2):
+            event = self.ledger.reserve("analysis", "same-chapter", f"task-{n}", model="deepseek/deepseek-chat")
+            self.ledger.finish(event)
+        with self.assertRaisesRegex(Paused, "scope model call budget"):
+            self.ledger.reserve("script", "same-chapter", "new task", model="deepseek/deepseek-chat")
+
+    def test_unchanged_clip_cannot_be_billed_as_relisten(self):
+        self.ledger.finish(self.ledger.reserve("art", "a", "same", duration=100, amount=5, target="x"))
+        with self.assertRaisesRegex(Paused, "already reviewed"):
+            self.ledger.reserve("relisten", "a", "same", amount=5, target="x")
+        self.ledger.reserve("relisten", "a", "same", amount=5, target="x", cached=True)
+
+    def test_model_substitution_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "execution tier"):
+            self.ledger.reserve("art", "arrival", "wrong", amount=1, model="other")
+
+    def test_only_one_concurrent_request_fits_and_relisten_has_separate_pool(self):
+        def admit(index):
+            try:
+                event = Ledger(self.project).reserve("art", "long", str(index), target=str(index),
+                                                     amount=100, duration=800)
+                self.ledger.finish(event)
+                return True
+            except Paused:
+                return False
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertEqual(sum(pool.map(admit, range(4))), 1)
+        event = self.ledger.reserve("relisten", "long", "new audio", target="spot", amount=15)
+        self.ledger.finish(event)
+        with self.assertRaisesRegex(Paused, "local relisten"):
+            self.ledger.reserve("relisten", "long", "redo", target="spot", amount=1)
+
+    def test_strict_meter_missing_stale_or_low_stops_model_but_allows_cache(self):
+        meter = self.fixture.root / "quota.json"
+        with patch.dict(os.environ, {"AUDIOBOOK_REQUIRE_QUOTA_METER": "1"}, clear=True):
+            for age, remaining in [(None, 90), (301, 90), (0, 20)]:
+                if age is not None:
+                    os.environ["AUDIOBOOK_QUOTA_FILE"] = str(meter)
+                    meter.write_text(json.dumps({"remaining_percent": remaining, "included_only": True,
+                                                 "observed_at": time.time() - age}))
+                with self.assertRaisesRegex(Paused, "quota_"):
+                    self.ledger.reserve("analysis", "chapter", "test", model="deepseek/chat")
+                self.ledger.reserve("analysis", "chapter", "test", model="deepseek/chat", cached=True)
+                self.assertEqual(self.ledger.report()["stages"][0]["reserved"], 0)
+
+    def test_no_automatic_upgrade_or_unpinned_cli(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(model_client.text_route("auto", None), ("deepseek", "deepseek-chat"))
+            with self.assertRaises(ValueError):
+                model_client.text_route("claude", None)
+            os.environ["AUDIOBOOK_CCODE_MODEL"] = "astra"
+            with self.assertRaises(ValueError):
+                model_client.text_route("ccode", None)
+
+    def test_report_cli_keeps_unknown_separate_from_reported_usage(self):
+        event = self.ledger.reserve("analysis", "a", "first", model="local/sol")
+        self.ledger.finish(event)
+        self.ledger.reserve("analysis", "a", "first", model="local/sol", cached=True)
+        (self.project.output / "usage.jsonl").write_text('{"input_tokens":115}')
+        proc = subprocess.run([sys.executable, str(background.CLI), "cost-report", "--project",
+                               str(self.fixture.config)], capture_output=True, check=True)
+        result = json.loads(proc.stdout)
+        validate_schema(result, "result")
+        row = result["metrics"]["stages"][0]
+        self.assertIsNone(row["known_credits"])
+        self.assertEqual(row["cache_hit_rate"], 0.5)
+        self.assertEqual(result["metrics"]["reported_model_usage"]["input_tokens"], 115)
+        self.assertIn("未知", (self.fixture.root / result["artifacts"]["cost_report"]).read_text())
+
+    def test_scheduler_resumes_only_with_fresh_reading(self):
+        folder = self.fixture.root / "job"
+        folder.mkdir()
+        meter = self.fixture.root / "meter"
+        script = folder / "stub.py"
+        script.write_text("""import json, pathlib, sys
+flag = pathlib.Path(__file__).with_suffix('.flag')
+if not flag.exists():
+    flag.touch()
+    print(json.dumps({'metrics':{'quota_pause':True},'status':'partial'}))
+    sys.exit(3)
+print(json.dumps({'metrics':{},'status':'ok'}))
+""")
+        def refresh(_):
+            meter.write_text(json.dumps({"remaining_percent": 80, "observed_at": time.time(), "included_only": True}))
+
+        with patch.dict(os.environ, {"AUDIOBOOK_QUOTA_FILE": str(meter)}), patch.object(background, "CLI", script), \
+                patch("background.time.sleep", side_effect=refresh) as waiting:
+            self.assertEqual(background.supervise(self.project, folder, ["machine-qc"]), 0)
+            waiting.assert_called_once()
+        self.assertEqual(read_json(folder / "status.json")["attempt"], 2)
+        self.assertEqual(read_json(folder / "result.json")["status"], "ok")

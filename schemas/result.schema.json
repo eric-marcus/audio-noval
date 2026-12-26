@@ -6,7 +6,7 @@
   "properties": {
     "schema_version": {"const": "1.0"},
     "operation": {"enum": ["init", "init-book", "migrate", "inspect", "index-voices", "import-plan", "generate", "validate", "render", "qc", "review", "index-sources", "split-source", "set-workflow", "analyze", "summarize-volume", "summarize-range", "build-bible", "approve-bible", "context", "lookup", "voice-check", "quality-template", "listen-review", "quality", "deliver", "pilot-select", "pilot-build", "pilot-approve", "batch-create", "batch-run", "batch-review", "patch-plan", "revision-template", "revision-accept", "revision-current", "revision-rollback", "audition-candidates", "audition-compare", "audition-promote",
-      "casting-catalog", "casting-plan", "casting-audition", "casting-score", "casting-select", "machine-qc", "auto-produce"]},
+      "casting-catalog", "casting-plan", "casting-audition", "casting-score", "casting-select", "machine-qc", "auto-produce", "cost-report"]},
     "status": {"enum": ["ok", "dry_run", "partial", "error"]},
     "project_id": {"type": ["string", "null"]},
     "chapter_id": {"type": ["string", "null"]},

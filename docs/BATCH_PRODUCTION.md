@@ -88,7 +88,7 @@ python tools/audiobook.py batch-create --project project.json --style-approval '
 | 主 agent | 卷级概要、范围内章节起伏、人物变化、关系与伏笔索引；分派、复核、返工决策 | 概览完整序列化最多 8000 字符；遗漏项计数并保留最多 6 个回查引用 |
 | 每个 worker | 对应章节的逐片段原文、相关角色、已成立的状态、已确认风格 | 每个生命周期最多 2 章，累计提示最多 24000 字符；同一 worker 不跨卷 |
 | 单次模型请求 | 精确原文片段及相关补充 | 沿用默认完整提示 12000 字符、补充 3000 字符；不累计先前模型输出或对话 |
-| 每波并行 | 最多 3 个 worker | 本波完成后阻止下一波，等待主 agent 审核 |
+| 每波并行 | 默认 1 个 worker，最多 4 个且章节不重叠 | 本波完成后阻止下一波，等待主 agent 审核 |
 
 可用 `--chapters-per-worker` 调为 1–3 章、`--parallel` 调为 1–4；累计输入可用 `--worker-input-chars` 设为 2000–48000 字符。主 agent 概览预算可用 `--supervisor-chars` 设为 2000–16000。短章也不能突破章数上限，长章可能单独成一个 worker；单章本身超过生命周期输入预算会报错，需要显式调整预算。
 
@@ -137,3 +137,5 @@ python tools/audiobook.py batch-run --project project.json --batch 'artifacts/ba
 主 agent 的剧本审核不代替音频听审。后续按已复核 Plan SHA 渲染，完成 Listening Review 和 `revision-accept` 比较晋升，再 `deliver`。实现和测试未对当前小说执行真实批量模型调用或付费试听；离线集成测试使用本地模拟模型和音频夹具。
 
 2026-12-15 已将退回 worker 改为绑定基稿 SHA 和段落白名单的补丁任务：correction 推荐增加 `at: "sc02#3"`；未指定位置时只能选择被原文行范围完整覆盖的已映射 scene，定位不明则报错。无意见章节直接复用，已有稿不再整章生成；补丁只编辑授权段，未改段落保持原值。渲染、比较晋升、批准快照与回滚见[多轮打磨](REVISIONS.md)。
+
+首次派工固定文本模型。失败与返工合计最多追加两次尝试，单次请求仍受[项目执行预算](EXECUTION_CONTROL.md)限制。主代理只读结构化结果，默认不重复听审。

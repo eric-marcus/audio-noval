@@ -176,6 +176,9 @@ def authorize(project, args, chapter):
     entry = state["jobs"][job["id"]]
     if entry["status"] != "running" or not entry["attempts"] or entry["attempts"][-1]["id"] != args.worker_attempt:
         raise ValueError("worker lifetime has ended or lease is not active; start a fresh worker")
+    from model_client import text_route
+    if list(text_route(args.engine, args.model)) != state.get("text_route"):
+        raise ValueError("worker route differs from batch")
     dispatched = read_json(checked_ref(project, entry["attempts"][-1]["dispatch"]))
     if dispatched["job_id"] != job["id"] or dispatched["batch_id"] != spec["id"]:
         raise ValueError("worker dispatch identity differs from batch")
@@ -256,7 +259,8 @@ def worker_main(project, args):
         for member in ticket["chapters"]:
             chapter = project.chapter(member["chapter_id"])
             authorize(project, SimpleNamespace(worker_ticket=relative(project, ticket_path),
-                      worker_attempt=args.attempt, chunk_chars=spec["limits"]["chunk_chars"]), chapter)
+                      worker_attempt=args.attempt, engine=args.engine, model=args.model,
+                      chunk_chars=spec["limits"]["chunk_chars"]), chapter)
             plan_path = project.plan_path(chapter)
             # A fresh process may recover an already finished chapter from a
             # crashed attempt, but cannot adopt unrelated existing production.
@@ -301,8 +305,13 @@ def worker_main(project, args):
 
 
 def run(project, args, result):
-    path, spec, state = load(project, args.batch)
+    from execution_control import Ledger, Paused, check_quota, digest
+    from model_client import text_route
+    path = local_path(project.root, args.batch)
+    if not path.parent.is_relative_to(project.output / "batches"):
+        raise ValueError("invalid batch location")
     with exclusive(path.parent / "dispatch.lock"):
+        path, spec, state = load(project, args.batch)
         # An interrupted coordinator can be retried only once its old worker
         # no longer holds the job lock. Reuse of its attempt/session is forbidden.
         blocked = [k for k, j in state["jobs"].items() if j["status"] in ("running", "failed", "needs_changes", "awaiting_supervisor")]
@@ -323,6 +332,14 @@ def run(project, args, result):
             return
         if args.timeout <= 0:
             raise ValueError("timeout must be positive")
+        args.engine, args.model = text_route(args.engine, args.model)
+        if state.setdefault("text_route", [args.engine, args.model]) != [args.engine, args.model]:
+            raise ValueError("cannot change the text route during a batch")
+        check_quota()
+        ledger = Ledger(project)
+        for job in ready:
+            if len(state["jobs"][job["id"]]["attempts"]) >= 3:
+                raise Paused("worker retry limit reached; unresolved " + job["id"])
         children = []
         try:
             for job in ready:
@@ -339,6 +356,9 @@ def run(project, args, result):
                             entry["rework_bases"].append({"chapter_id": output["chapter_id"], "plan": file_ref(project, snapshot_path)})
                     attempt = uuid.uuid4().hex
                     dispatch = prepare_dispatch(project, path.parent, spec, job, entry, attempt)
+                    task = digest(read_json(checked_ref(project, job["ticket"]))["chapters"])
+                    event = ledger.reserve("worker", spec["id"], task, target=job["id"], budget=3,
+                                           purpose="rework" if redo else "generate")
                     entry.update(status="running")
                     entry["attempts"].append({"id": attempt, "retired": False, "dispatch": dispatch})
                     write_json(path.with_name("state.json"), state)
@@ -353,8 +373,8 @@ def run(project, args, result):
                     # own work; the attempt lease is already persisted.
                 proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                         start_new_session=True)
-                children.append((job, proc, attempt))
-            for job, proc, attempt in children:
+                children.append((job, proc, attempt, event))
+            for job, proc, attempt, event in children:
                 stdout, stderr = proc.communicate()
                 entry = state["jobs"][job["id"]]
                 try:
@@ -373,6 +393,7 @@ def run(project, args, result):
                     chapter = project.chapter(output["chapter_id"])
                     if file_ref(project, project.plan_path(chapter)) != output["plan"]:
                         report["errors"].append("worker output hash/path differs from current plan")
+                ledger.finish(event, len(report["outputs"]), status="failed" if report["errors"] else "ok")
                 entry["outputs"] = report["outputs"]
                 entry["status"] = "failed" if report["errors"] else "awaiting_supervisor"
                 if not report["errors"]:
@@ -383,7 +404,7 @@ def run(project, args, result):
                     (path.parent / "reports" / f"{attempt}.log").write_text(stderr, encoding="utf-8")
                 write_json(path.with_name("state.json"), state)
         finally:
-            for _job, proc, _attempt in children:
+            for _job, proc, _attempt, _event in children:
                 if proc.poll() is None:
                     os.killpg(proc.pid, signal.SIGTERM)
                     try:

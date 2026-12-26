@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unicodedata
 from difflib import SequenceMatcher
+from functools import lru_cache
 from pathlib import Path
 
 from pipeline_contract import file_sha256
@@ -84,11 +85,42 @@ def _tokens(text):
     return re.findall(r"[^\W_]+", re.sub(r"(?<=\w)[’'](?=\w)", "", text))
 
 
-def align(expected_text, transcribed_text):
-    expected, observed = _tokens(expected_text), _tokens(transcribed_text)
+@lru_cache(maxsize=1)
+def _converter():
+    from opencc import OpenCC
+    return OpenCC("t2s")
+
+
+def _simplify(text):
+    return _converter().convert(text) if re.search("[一-鿿]", text) else text
+
+
+def _tones(tokens, dictionary):
+    """Infer readings in phrase context. The transcript cannot prove actual tones."""
+    from pypinyin import Style, lazy_pinyin
+    tones = list(tokens)
+    protected = set()
+    for group in re.finditer("[一-鿿]+", "".join(t if re.fullmatch("[一-鿿]", t) else " " for t in tokens)):
+        start = group.start()
+        phrase = group.group()
+        readings = lazy_pinyin(phrase, style=Style.TONE3, neutral_tone_with_five=True)
+        if len(readings) == len(phrase):
+            tones[start:group.end()] = readings
+        for term in sorted(dictionary, key=len, reverse=True):
+            for match in re.finditer(re.escape(_simplify(term)), phrase):
+                span = range(start + match.start(), start + match.end())
+                if len(span) == len(dictionary[term]) and protected.isdisjoint(span):
+                    tones[span.start:span.stop] = dictionary[term]
+                    protected.update(span)
+    return tones, protected
+
+
+def align(expected_text, transcribed_text, dictionary=None):
+    expected, observed = _tokens(_simplify(expected_text)), _tokens(_simplify(transcribed_text))
     if max(len(expected), len(observed)) > MAX_ALIGNMENT_TOKENS:
         raise ASRError("The local ASR transcript exceeds the per-run alignment limit.")
     changes, changed = [], 0
+    readings = None
     for action, e0, e1, a0, a1 in SequenceMatcher(None, expected, observed, autojunk=False).get_opcodes():
         if action == "equal":
             continue
@@ -99,6 +131,21 @@ def align(expected_text, transcribed_text):
             kind = "repetition"
         changes.append({"kind": kind, "expected_range": [e0, e1], "observed_range": [a0, a1],
                         "expected": expected[e0:e1], "observed": observed[a0:a1]})
+        if any(re.fullmatch("[一-鿿]", x) for x in expected[e0:e1] + inserted):
+            if readings is None:
+                readings, protected = _tones(expected, dictionary or {})
+                heard, _ = _tones(observed, {})
+            left, right = readings[e0:e1], heard[a0:a1]
+            change = changes[-1]
+            change.update(expected_pinyin=left, transcript_pinyin=right)
+            if not protected.isdisjoint(range(e0, e1)):
+                change["uncertain"] = "dictionary_term"
+            elif left == right:
+                change["uncertain"] = "homophone"
+            elif [x.rstrip("12345") for x in left] == [x.rstrip("12345") for x in right]:
+                change["uncertain"] = "tone_only"
+            elif any(x in "啊呀嗯哦哎嘿哼唉哈嘭啪砰咚哗喵呜" for x in expected[e0:e1] + inserted):
+                change["uncertain"] = "interjection"
         changed += max(e1 - e0, a1 - a0)
     return {"expected_tokens": len(expected), "observed_tokens": len(observed), "changes": changes,
             "difference_ratio": round(changed / max(1, len(expected)), 6)}
