@@ -273,7 +273,9 @@ output = Path(args[args.index("-of") + 1] + ".json")
 
     def test_gemini_priority_budget_live_wire_and_cache_reuse(self):
         selected, reserved = self.select(1, 0), []
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"],
+                                      "AUDIOBOOK_QUOTA_FILE": os.environ["AUDIOBOOK_QUOTA_FILE"],
+                                      "AUDIOBOOK_PROVIDER_FILE": os.environ["AUDIOBOOK_PROVIDER_FILE"]}, clear=True), \
                 patch("gemini_audio.urllib.request.build_opener") as factory:
             opener = factory.return_value
             opener.open.return_value = self.api_response({"verdict": "pass", "findings": []})
@@ -322,7 +324,9 @@ output = Path(args[args.index("-of") + 1] + ".json")
                 focus = self.select(1)
                 if expected == "gemini_invalid_response":
                     self.publish(self._wav(lambda t, v: int(v * .8)))
-                with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
+                with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"],
+                                      "AUDIOBOOK_QUOTA_FILE": os.environ["AUDIOBOOK_QUOTA_FILE"],
+                                      "AUDIOBOOK_PROVIDER_FILE": os.environ["AUDIOBOOK_PROVIDER_FILE"]}, clear=True), \
                         patch("gemini_audio.urllib.request.build_opener") as factory:
                     factory.return_value.open.return_value = self.api_response(verdict)
                     report = self.assess(asr_command=self.command(), gemini_seconds=10, focus=focus)
@@ -330,7 +334,9 @@ output = Path(args[args.index("-of") + 1] + ".json")
                 self.assertFalse(report["issues"][0]["retryable"])
 
     def test_quota_pauses_uncached_gemini_calls_and_redacts_provider_body(self):
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"],
+                                      "AUDIOBOOK_QUOTA_FILE": os.environ["AUDIOBOOK_QUOTA_FILE"],
+                                      "AUDIOBOOK_PROVIDER_FILE": os.environ["AUDIOBOOK_PROVIDER_FILE"]}, clear=True), \
                 patch("gemini_audio.urllib.request.build_opener") as factory:
             opener = factory.return_value
             opener.open.side_effect = urllib.error.HTTPError(gemini_audio.URL, 429, "quota",
@@ -348,7 +354,9 @@ output = Path(args[args.index("-of") + 1] + ".json")
         def reject(_seconds):
             raise ValueError("batch limit")
 
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"],
+                                      "AUDIOBOOK_QUOTA_FILE": os.environ["AUDIOBOOK_QUOTA_FILE"],
+                                      "AUDIOBOOK_PROVIDER_FILE": os.environ["AUDIOBOOK_PROVIDER_FILE"]}, clear=True), \
                 patch("gemini_audio.urllib.request.build_opener") as factory:
             with self.assertRaisesRegex(ValueError, "batch limit"):
                 self.assess(asr_command=self.command(), focus=self.select(0), gemini_seconds=10, reserve_seconds=reject)

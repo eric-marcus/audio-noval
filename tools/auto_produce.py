@@ -7,7 +7,7 @@ import uuid
 import gemini_audio
 from types import SimpleNamespace
 
-from execution_control import Ledger, POLICY, Paused
+from execution_control import Ledger, POLICY, Paused, limits, batch_scope
 from local_asr import identify_adapter, validate_command
 from pipeline_contract import file_sha256, local_path, read_json, sha256, write_json
 from preproduction import file_ref, relative
@@ -27,6 +27,7 @@ def render(project, chapter, plan_sha, *, redo=None, select=None, scope=None, re
         result["keys"] = [[r["id"], r["key"]] for r in runs]
         if reserve:
             reserve(result)
+            options.execution_round = result["execution_round"]
         else:
             result["focus"] = focus_runs(read_json(project.plan_path(chapter)), {"runs": runs})
 
@@ -82,7 +83,9 @@ def preview(project, args, asr, result):
         raise ValueError("synthesis and redo budgets must be nonnegative")
     config = project.data.get("render", {}).get("config")
     adapter = identify_adapter(asr) if asr else None
-    contract = {"asr_adapter": adapter[0] if adapter else None, "version": 2, "policy": POLICY,
+    contract = {"ceilings": limits(args.max_syntheses, args.gemini_seconds, args.max_model_calls,
+                                   args.max_provider_microusd),
+                "asr_adapter": adapter[0] if adapter else None, "version": 3, "policy": POLICY,
                 "voice_qc": os.environ.get("AUDIOBOOK_VOICE_QC") == "1",
                 "project_sha256": file_sha256(project.path),
                 "config_sha256": file_sha256(local_path(project.root, config)) if config else None,
@@ -134,6 +137,8 @@ class Production:
     def __init__(self, project, contract, key, folder, asr):
         self.project = project
         self.ledger = Ledger(project)
+        self.key = key
+        self.ledger.approve(key, contract["ceilings"], contract)
         self.policy = contract
         self.asr = asr
         self.path = folder / "progress.json"
@@ -145,14 +150,9 @@ class Production:
                 raise ValueError("production checkpoint changed or belongs to another contract")
 
     def save(self):
+        used = self.ledger.usage(self.key)
+        self.state.update(syntheses_reserved=used["syntheses"], gemini_seconds_reserved=used["gemini_seconds"])
         write_json(self.path, {**self.state, "checkpoint_sha256": digest(self.state)})
-
-    def reserve_audio(self, seconds):
-        total = self.state["gemini_seconds_reserved"] + seconds
-        if not math.isfinite(seconds) or seconds <= 0 or total > self.policy["gemini_seconds"] + 1e-9:
-            raise ValueError("production Gemini audio budget exhausted")
-        self.state["gemini_seconds_reserved"] = total
-        self.save()
 
     def produce(self, spec):
         project = self.project
@@ -178,7 +178,7 @@ class Production:
                 attempt = history[-1]
                 remaining = self.policy["gemini_seconds"] - self.state["gemini_seconds_reserved"]
                 report, ref = evaluate(project, chapter, local_path(project.root, attempt["directory"]),
-                                       self.asr, remaining, self.reserve_audio)
+                                       self.asr, remaining, None)
                 if report.get("tiers", {}).get("gemini", {}).get("paused"):
                     job.update(last_error=ref)
                     self.save()
@@ -231,8 +231,7 @@ class Production:
                                   if i.get("retryable") and i.get("run_id") == redo)
                     repair_event = self.ledger.reserve("repair", identity, spec["plan_sha256"],
                                                        target=redo, purpose=reason)
-                self.state["syntheses_reserved"] = total
-                self.save()
+                preflight["execution_round"] = len(history)
 
             try:
                 rendered = render(project, chapter, spec["plan_sha256"], redo=redo, select=select,
@@ -282,12 +281,14 @@ def operate(project, chapter, args, result):
     try:
         for spec in contract["chapters"]:
             try:
-                production.produce(spec)
+                with batch_scope(key):
+                    production.produce(spec)
             except Paused as exc:
                 production.state["chapters"][spec["chapter_id"]].update(status="paused", reason=str(exc))
                 production.save()
                 raise
     finally:
+        production.save()
         result["metrics"].update(syntheses_reserved=production.state["syntheses_reserved"],
                                  gemini_seconds_reserved=production.state["gemini_seconds_reserved"])
     summaries = {name: {"status": job["status"], "candidate": job["candidate"],

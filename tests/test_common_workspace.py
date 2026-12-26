@@ -66,13 +66,16 @@ class WorkspaceTests(unittest.TestCase):
         # Command receipts are persisted in each book's own results directory.
         self.cli(["inspect", "--project", str(a.path)])
         self.cli(["inspect", "--project", str(b.path)])
-        a_receipts = [r.read_text() for r in (a.output / "results").glob("*.json")]
-        b_receipts = [r.read_text() for r in (b.output / "results").glob("*.json")]
-        self.assertTrue(a_receipts and b_receipts)
-        self.assertTrue(any("book-a" in text for text in a_receipts))
-        self.assertTrue(any("book-b" in text for text in b_receipts))
-        self.assertFalse(any("book-b" in text for text in a_receipts))
-        self.assertFalse(any("book-a" in text for text in b_receipts))
+        # A random init-book-<uuid> filename may contain either substring.
+        for book in (a, b):
+            receipts = list((book.output / "results").glob("*.json"))
+            self.assertEqual({read_json(path)["operation"] for path in receipts}, {"init-book", "inspect"})
+            for path in receipts:
+                record = read_json(path)
+                self.assertEqual(record["project_id"], book.id)
+                self.assertEqual((book.root / record["artifacts"]["result"]).resolve(), path)
+                if record["operation"] == "init-book":
+                    self.assertEqual(Path(record["artifacts"]["project"]), book.path)
 
     def test_missing_source_reports_clear_error(self):
         result = self.init_book("book-a")

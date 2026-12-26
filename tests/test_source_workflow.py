@@ -19,6 +19,8 @@ from pipeline_contract import Project, read_json, validate_schema, write_json
 
 class SourceWorkflowTests(unittest.TestCase):
     def setUp(self):
+        from test_pipeline import offline_routes
+        offline_routes(self)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve() / "book"

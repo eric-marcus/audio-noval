@@ -5,6 +5,9 @@
   "required": ["schema_version", "id", "project_id", "style_approval", "limits", "jobs", "director"],
   "properties": {
     "schema_version": {"const": "1.0"}, "id": {"type": "string"}, "project_id": {"type": "string"},
+    "text_route": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type":"string"}},
+    "ceilings": {"type":"object", "required":["syntheses","gemini_seconds","calls","microusd"],
+                 "additionalProperties":{"type":"integer","minimum":0}},
     "style_approval": {"$ref": "#/$defs/ref"}, "director": {"$ref": "#/$defs/ref"},
     "limits": {"type": "object", "additionalProperties": false,
       "required": ["chapters_per_worker", "parallel", "worker_input_chars", "chunk_chars"],

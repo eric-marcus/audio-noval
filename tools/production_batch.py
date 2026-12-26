@@ -122,7 +122,11 @@ def create(project, args, result):
         current.append(chapter)
     if current:
         jobs.append(current)
-    spec = {"schema_version": "1.0", "id": batch_id, "project_id": project.id,
+    from execution_control import limits
+    from model_client import route_binding
+    spec = {"text_route": route_binding("auto", None), "ceilings": limits(
+                calls=args.max_model_calls, fee=args.max_provider_microusd),
+            "schema_version": "1.0", "id": batch_id, "project_id": project.id,
             "style_approval": file_ref(project, approval_path),
             "limits": {"chapters_per_worker": args.chapters_per_worker, "parallel": args.parallel,
                        "worker_input_chars": args.worker_input_chars, "chunk_chars": args.chunk_chars}, "jobs": []}
@@ -137,6 +141,8 @@ def create(project, args, result):
     atomic_write(folder / "director.json", compact(packet).encode())
     spec["director"] = file_ref(project, folder / "director.json")
     validate_schema(spec, "batch")
+    from execution_control import Ledger
+    Ledger(project).approve(batch_id, spec["ceilings"], spec)
     write_json(folder / "batch.json", spec)
     state = {"spec_sha256": file_sha256(folder / "batch.json"),
              "jobs": {job["id"]: {"status": "pending", "attempts": [], "outputs": [], "reviews": []} for job in spec["jobs"]}}
@@ -176,9 +182,11 @@ def authorize(project, args, chapter):
     entry = state["jobs"][job["id"]]
     if entry["status"] != "running" or not entry["attempts"] or entry["attempts"][-1]["id"] != args.worker_attempt:
         raise ValueError("worker lifetime has ended or lease is not active; start a fresh worker")
-    from model_client import text_route
-    if list(text_route(args.engine, args.model)) != state.get("text_route"):
+    from model_client import route_binding
+    if route_binding(args.engine, args.model) != spec.get("text_route") or spec["text_route"] != state.get("text_route"):
         raise ValueError("worker route differs from batch")
+    args.approved_execution_id = spec["id"]
+    args.explicit_retry = len(entry["attempts"]) > 1
     dispatched = read_json(checked_ref(project, entry["attempts"][-1]["dispatch"]))
     if dispatched["job_id"] != job["id"] or dispatched["batch_id"] != spec["id"]:
         raise ValueError("worker dispatch identity differs from batch")
@@ -306,7 +314,7 @@ def worker_main(project, args):
 
 def run(project, args, result):
     from execution_control import Ledger, Paused, check_quota, digest
-    from model_client import text_route
+    from model_client import route_binding
     path = local_path(project.root, args.batch)
     if not path.parent.is_relative_to(project.output / "batches"):
         raise ValueError("invalid batch location")
@@ -332,11 +340,13 @@ def run(project, args, result):
             return
         if args.timeout <= 0:
             raise ValueError("timeout must be positive")
-        args.engine, args.model = text_route(args.engine, args.model)
-        if state.setdefault("text_route", [args.engine, args.model]) != [args.engine, args.model]:
-            raise ValueError("cannot change the text route during a batch")
+        binding = route_binding(args.engine, args.model)
+        if binding != spec.get("text_route") or state.setdefault("text_route", binding) != binding:
+            raise Paused("batch route changed or legacy batch needs new approval")
+        args.engine, args.model = binding[:2]
         check_quota()
         ledger = Ledger(project)
+        ledger.approve(spec["id"], spec["ceilings"], spec)
         for job in ready:
             if len(state["jobs"][job["id"]]["attempts"]) >= 3:
                 raise Paused("worker retry limit reached; unresolved " + job["id"])

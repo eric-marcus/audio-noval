@@ -394,6 +394,7 @@ def audition(project, args, result):
             break
         event = ledger.reserve("audition", entry["role"], key, target=entry["voice"]["id"],
                                budget=limit, input_size=len(entry["compiled"]))
+        ledger.sending(event)
         result["metrics"]["requests"] += 1
         try:
             audio, _ = fish.synthesize(entry["compiled"], [entry["voice"]["id"]], plan["language"],
@@ -544,6 +545,7 @@ def astra_scores(project, ref, plan, clips, limit, result):
         nonlocal event
         event = ledger.reserve("blind", project.id, key, budget=limit, amount=seconds,
                                model=astra_audio.MODEL, purpose="blind audition", input_size=len(prompt))
+        ledger.sending(event)
         result["metrics"]["astra_requests"] = 1
 
     try:
@@ -554,7 +556,7 @@ def astra_scores(project, ref, plan, clips, limit, result):
         validate_scores(scores, ref, plan, clips)
         ledger.finish(event, len(encoded(answer)))
     except astra_audio.AstraError as exc:
-        ledger.finish(event, status="failed")
+        ledger.finish(event, status={"auth": "auth", "quota": "deferred"}.get(exc.kind, "unknown"))
         result["status"] = "partial" if exc.kind in {"quota", "rate_limit"} else "error"
         result["metrics"]["blocked"] = exc.kind
         result["errors"].append(str(exc))

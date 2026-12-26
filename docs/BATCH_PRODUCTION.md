@@ -47,7 +47,7 @@ python tools/audiobook.py pilot-select --project project.json --from-chapter cha
 python tools/audiobook.py pilot-build --project project.json --selection 'artifacts/pilots/<id>/selection.json' --sample sample-01 --style styles/restrained.json --dry-run
 
 # 正式生成该样本；也可用 --input 导入外部编写的片段剧本
-python tools/audiobook.py pilot-build --project project.json --selection 'artifacts/pilots/<id>/selection.json' --sample sample-01 --style styles/restrained.json --engine deepseek
+python tools/audiobook.py pilot-build --project project.json --selection 'artifacts/pilots/<id>/selection.json' --sample sample-01 --style styles/restrained.json --engine sol
 ```
 
 每次构建创建独立样本项目，保存精确原文、实际提示、Context 回执与样本清单。提示取原章节当前位置的状态与角色资料，风格指令属于必需输入，也计入提示硬上限。样本不会发布为原书整章剧本。
@@ -99,7 +99,7 @@ python tools/audiobook.py batch-create --project project.json --style-approval '
 python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --dry-run
 
 # 真正启动本波编剧模型调用
-python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --engine deepseek
+python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --engine sol
 ```
 
 主协调器只安排任务和汇集回执，不调用编剧模型。每个 ticket 启动一个新的 OS worker 进程，分章调用通用生成器；每次模型请求独立，完成分配章数后 worker 进程结束。这里实现的是无会话续接的生产 worker，不依赖某个聊天客户端的 session 删除接口，也不声称删除了模型服务商或客户端自己的日志。字符预算针对受控提示，CLI 自行添加的系统提示/工具定义另计。
@@ -127,7 +127,7 @@ python tools/audiobook.py batch-run --project project.json --batch 'artifacts/ba
 python tools/audiobook.py batch-review --project project.json --batch 'artifacts/batches/<id>/batch.json' --input director-feedback.json
 
 # 被退回、失败或中断的任务，使用新的进程和新的尝试 ID
-python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --engine deepseek --retry
+python tools/audiobook.py batch-run --project project.json --batch 'artifacts/batches/<id>/batch.json' --engine sol --retry
 ```
 
 退回任务通过局部补丁发布时保留旧剧本历史。失败/中断恢复可以复用本批次已完成且校验通过的章节文件，模型对话历史始终不续接；仍在运行的 worker 持有任务锁，禁止重复启动。全部待审核任务通过后，再运行 `batch-run` 才会安排下一波。
@@ -139,3 +139,8 @@ python tools/audiobook.py batch-run --project project.json --batch 'artifacts/ba
 2026-12-15 已将退回 worker 改为绑定基稿 SHA 和段落白名单的补丁任务：correction 推荐增加 `at: "sc02#3"`；未指定位置时只能选择被原文行范围完整覆盖的已映射 scene，定位不明则报错。无意见章节直接复用，已有稿不再整章生成；补丁只编辑授权段，未改段落保持原值。渲染、比较晋升、批准快照与回滚见[多轮打磨](REVISIONS.md)。
 
 首次派工固定文本模型。失败与返工合计最多追加两次尝试，单次请求仍受[项目执行预算](EXECUTION_CONTROL.md)限制。主代理只读结构化结果，默认不重复听审。
+
+
+## 批次授权与中断处理
+
+先核对[执行预算](EXECUTION_CONTROL.md)。批次调用数默认 20，供应商费用上限默认零。使用 `--max-model-calls` 和 `--max-provider-microusd` 指定更具体的授权。审批后不可更换模型和端点。遇到结果不明的调用先查账本和供应商回执，确认后再续跑。

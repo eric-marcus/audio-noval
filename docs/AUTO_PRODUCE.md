@@ -34,7 +34,7 @@ job=(python tools/audiobook.py auto-produce --project "$project"
 - `--gemini-seconds` 为整批新上传音频的累计秒数，含复听，含片段前后文，默认 0。经授权才增大此值。仅在筛出的高潮、转折、递进等位置使用 Gemini Flash。未覆盖的重点位置留待复核。试镜评分有单独限额。API 的文本输入与模型输出另行计费，这些参数与 Codex 工作空间 credits 分开。
 - 未指定 ASR 时保留待复核状态。单独检查已渲染文件用 `machine-qc --project "$project" --chapter chapter-001 --run-dir "$run_dir" --asr-command "$asr"`，在命令前加 `python tools/audiobook.py`。[机器质检](MACHINE_QUALITY.md)
 
-审批契约 v2 绑定[预算策略与声纹选项](EXECUTION_CONTROL.md)。升级后先重新预演并确认新摘要。旧审批不能授权新批次。
+审批契约 v3 绑定[预算策略与声纹选项](EXECUTION_CONTROL.md)。升级后先重新预演并确认新摘要。旧审批不能授权新批次。
 
 ## 选择、暂停与续跑
 
@@ -43,3 +43,8 @@ job=(python tools/audiobook.py auto-produce --project "$project"
 缺少证据或仍有问题时返回 `partial`（退出码 3）。调用异常、限流等阻塞时查看错误及进度文件。完成音频后先保存路径再评测，外部调用前预留用量。恢复后使用完全相同的命令和审批摘要，核对已完成的音频、报告及检查点，再从未完成处继续。突然中断可能留下已预留但未使用的量，系统保守计入限额。改变输入、预算或基线会产生新的审批摘要和新的批次预算，不能借此自动重置用户的总授权。替换已批准的基线内容需要显式指定范围，沿用单章修订工具。[多轮打磨](REVISIONS.md)
 
 机审报告与人工听审分开存放。推荐候选仍须经过全长听审和版本验收才能正式交付。[制作质量](PRODUCTION_QUALITY.md)
+
+
+## 批次授权与中断处理
+
+先核对[执行预算](EXECUTION_CONTROL.md)。批次调用数默认 20，供应商费用上限默认零。使用 `--max-model-calls` 和 `--max-provider-microusd` 指定更具体的授权。审批后不可更换模型和端点。遇到结果不明的调用先查账本和供应商回执，确认后再续跑。

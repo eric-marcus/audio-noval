@@ -162,23 +162,33 @@ def ask(project, args, prompt, tag):
     import model_client as engine
     from contextlib import contextmanager
     from execution_control import Ledger, digest
-    route, model = engine.text_route(args.engine, args.model)
     ledger = Ledger(project)
     stage = ("analysis" if args.command in ("analyze", "summarize-volume", "summarize-range")
              else "patch" if " patch " in tag else "script")
+    duty = "luna" if stage == "analysis" else "sol"
+    route, model, endpoint = engine.route_binding(args.engine, args.model, duty)
     scope = tag.split(" ")[0].removeprefix(project.id + "/")
-    task = digest([prompt, route, model])
+    task = digest([prompt, route, model, endpoint])
     ticket = getattr(args, "worker_ticket", None)
 
     @contextmanager
     def meter():
         event = ledger.reserve(stage, scope, task, purpose=tag, model=f"{route}/{model}",
-                               actor=ticket, input_size=len(prompt), budget=3)
+                               actor=ticket or duty, input_size=len(prompt), budget=3,
+                               batch=getattr(args, "approved_execution_id", None),
+                               explicit_retry=getattr(args, "explicit_retry", False))
         outcome = {}
+        ledger.sending(event)
         try:
             yield outcome
+        except engine.ModelCallError as exc:
+            from execution_control import Paused
+            status = {"auth": "auth", "quota": "deferred", "rate_limit": "deferred",
+                      "invalid_output": "failed", "truncated": "failed"}.get(exc.kind, "unknown")
+            ledger.finish(event, status=status)
+            raise Paused(f"request_{status}: {route} event {event}") from exc
         except BaseException:
-            ledger.finish(event, status="failed")
+            ledger.finish(event, status="unknown")
             raise
         ledger.finish(event, **outcome)
 
@@ -189,7 +199,7 @@ def ask(project, args, prompt, tag):
         engine.MODEL_SLOT_DIR = project.output / ".model-slots"
         engine.USAGE_LOG = project.output / "usage.jsonl"
         with redirect_stdout(sys.stderr):
-            text = engine.call_with_retries(prompt, route, model, args.timeout, tag=tag, retries=1,
+            text = engine.call_with_retries(prompt, route, model, args.timeout, tag=tag, retries=0,
                                             max_turns=1, meter=meter)
         return engine.extract_json(text)
     finally:
@@ -246,13 +256,13 @@ def analyze(project, args, result):
         if args.dry_run:
             save_prompts(project, result, prompts)
             return
-        from model_client import text_route
+        from model_client import route_binding
         from execution_control import Ledger, digest
-        route, model = text_route(args.engine, args.model)
+        route, model, endpoint = route_binding(args.engine, args.model, "luna")
         bodies = []
         for i, prompt in enumerate(prompts, 1):
-            key = digest([prompt, route, model, snapshot, {k: os.getenv(k) for k in (
-                "DEEPSEEK_BASE_URL", "DEEPSEEK_TEMPERATURE", "DEEPSEEK_MAX_TOKENS")}])
+            key = digest([prompt, route, model, endpoint, snapshot, {k: os.getenv(k) for k in (
+                "AUDIOBOOK_TEMPERATURE", "AUDIOBOOK_MAX_TOKENS")}])
             checkpoint = path.parent / ".analysis-checkpoints" / f"{key}.json"
             reuse = checkpoint.exists() and not args.force
             if reuse:
@@ -265,7 +275,7 @@ def analyze(project, args, result):
             partial = wrap(project, "chapter", chapter["id"], [chapter], body)
             validate_analysis(project, partial, "chapter", chapter["id"], [chapter], [])
             if reuse:
-                Ledger(project).reserve("analysis", chapter["id"], digest([prompt, route, model]),
+                Ledger(project).reserve("analysis", chapter["id"], digest([prompt, route, model, endpoint]),
                                         model=f"{route}/{model}", cached=True)
             else:
                 write_json(checkpoint, {"body": body, "checksum": digest([key, body])})

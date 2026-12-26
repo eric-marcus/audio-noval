@@ -494,6 +494,7 @@ def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, res
             event = ledger.reserve(stage, scope, file_sha256(clip), target=run_id, purpose=reason,
                                    amount=seconds, model=gemini_audio.MODEL, input_size=len(prompt),
                                    duration=actual, on_admit=(lambda: reserve_seconds(seconds)) if reserve_seconds else None)
+            ledger.sending(event)
             tier["charged_seconds"] += seconds
 
         try:
@@ -520,7 +521,8 @@ def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, res
             continue
         except gemini_audio.GeminiError as exc:
             if event:
-                ledger.finish(event, status="failed")
+                ledger.finish(event, status={"auth": "auth", "quota": "deferred", "unavailable": "unknown",
+                                             "invalid_response": "unknown"}.get(exc.kind, "failed"))
             issues.append(_issue("gemini", "review", f"gemini_{exc.kind}", str(exc), row))
             if exc.kind != "budget_exhausted":
                 paused = exc
