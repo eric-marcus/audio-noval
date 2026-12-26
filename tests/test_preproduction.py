@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import audiobook
 import preproduction as prep
 from pipeline_contract import Project, read_json, sha256, validate_schema, write_json
+from director_fixture import reviewed
 
 
 class PreproductionTests(unittest.TestCase):
@@ -82,7 +83,7 @@ class PreproductionTests(unittest.TestCase):
         return self.cli("build-bible")
 
     def approve(self):
-        draft = self.draft()
+        draft = reviewed(self, self.draft())
         casting_path = self.root / draft["artifacts"]["casting"]
         casting = read_json(casting_path)
         casting["reviewer"] = "human-test-editor"
@@ -178,18 +179,29 @@ class PreproductionTests(unittest.TestCase):
             model.assert_not_called()
             prompt = (self.root / preview["artifacts"]["prompts"] / "part-001.txt").read_text()
             self.assertLessEqual(len(prompt), 12000)
-            stages = json.loads(prompt.splitlines()[-1])["movement"]
-            body = {"theme": "DIRECTOR_ONLY_THEME", "narration": "Measured pace", "uncertainties": [],
-                    "movements": [{"from": m["from"], "through": m["through"], "subtext": "Unease",
-                                   "delivery": "Leave room for the response"} for m in stages]}
-            model.return_value = json.dumps(body)
+            self.assertIn('"volume","v1"', prompt)
+            def answer(text, *args, **kwargs):
+                data = json.loads(text.splitlines()[-1])
+                if data["movement"] is None:
+                    key = next(row["id"] for row in data["material"] if row.get("kind") == "beats")
+                    return json.dumps({"findings": [{"kind": "inference", "axis": "reader",
+                                                     "text": "Unease", "evidence": [key]}]})
+                return json.dumps({"theme": "DIRECTOR_ONLY_THEME", "narration": "Measured pace",
+                                   "uncertainties": [], "findings": [
+                                       dict(data["material"][i % 2], axis=axis) for i, axis in enumerate(
+                                           ("event", "reader", "character", "performance"))],
+                                   "movements": [{"from": m["from"], "through": m["through"],
+                                                  "subtext": "Unease", "delivery": "Leave room for the response",
+                                                  "evidence": [m["id"]]} for m in data["movement"]]})
+            model.side_effect = answer
             draft = self.cli("build-bible", "--director-model")
             self.assertEqual(model.call_args.kwargs["duty"], "analysis")
-            self.assertEqual(model.call_args.args[0], prompt)
+            self.assertEqual(model.call_args_list[0].args[0], prompt)
             rebuilt = self.cli("build-bible", "--director-model", "--force")
             self.assertTrue(rebuilt["metrics"]["director_cache_hit"])
             self.assertEqual(rebuilt["artifacts"]["outline"], draft["artifacts"]["outline"])
-            model.assert_called_once()
+            self.assertEqual(model.call_count, 3)
+        draft = reviewed(self, draft)
         casting_path = self.root / draft["artifacts"]["casting"]
         casting = read_json(casting_path)
         casting["reviewer"] = "test"
@@ -206,7 +218,7 @@ class PreproductionTests(unittest.TestCase):
         output = self.cli("generate", "--chapter", "arrival", "--dry-run")
         writer = next((self.root / output["artifacts"]["prompts"]).glob("*.txt")).read_text()
         self.assertNotIn("DIRECTOR_ONLY_THEME", writer)
-        (self.root / draft["artifacts"]["interpretation"]).write_text("{}")
+        (self.root / draft["artifacts"]["outline_review"]).write_text("{}")
         denied = self.cli("generate", "--chapter", "arrival", "--dry-run", status=1)
         self.assertIn("interpretation changed", denied["errors"][0])
 
@@ -216,7 +228,15 @@ class PreproductionTests(unittest.TestCase):
         body = {"theme": "Home", "narration": "Measured pace", "uncertainties": [],
                 "movements": [{"from": "missing", "through": "loss", "subtext": "Unease",
                                "delivery": "Pause"}]}
-        with patch("model_client.call_with_retries", return_value=json.dumps(body)):
+        with patch("model_client.call_with_retries") as model:
+            def answer(text, *args, **kwargs):
+                data = json.loads(text.splitlines()[-1])
+                if data["movement"] is not None:
+                    return json.dumps(body)
+                key = next(r["id"] for r in data["material"] if "id" in r)
+                return json.dumps({"findings": [{"axis": "event", "kind": "fact", "text": "Arrival",
+                                                 "evidence": [key]}]})
+            model.side_effect = answer
             error = self.cli("build-bible", "--director-model", status=1)
         self.assertIn("ordered movements", error["errors"][0])
         self.assertFalse(prep.bible_path(Project(self.config)).exists())
@@ -259,6 +279,7 @@ class PreproductionTests(unittest.TestCase):
             write_json(path, doc)
         self.volumes()
         draft = self.cli("build-bible")
+        draft = reviewed(self, draft)
         self.assertIn("FUTURE_PROFILE_ONLY", (self.root / draft["artifacts"]["outline"]).read_text())
         casting_path = self.root / draft["artifacts"]["casting"]
         casting = read_json(casting_path)
@@ -272,7 +293,7 @@ class PreproductionTests(unittest.TestCase):
         self.assertNotIn("FUTURE_PROFILE_ONLY", prompt)
 
     def test_missing_voice_review_or_matching_hash_prevents_approval(self):
-        result = self.draft()
+        result = reviewed(self, self.draft())
         path = self.root / result["artifacts"]["casting"]
         casting = read_json(path)
         self.cli("approve-bible", "--input", path.relative_to(self.root).as_posix(), status=1)
@@ -350,7 +371,7 @@ class PreproductionTests(unittest.TestCase):
                                       "evidence": chapter["beats"][0]["evidence"]}]
         write_json(path, chapter)
         self.volumes()
-        result = self.cli("build-bible")
+        result = reviewed(self, self.cli("build-bible"))
         path = self.root / result["artifacts"]["casting"]
         casting = read_json(path)
         self.assertEqual(len(casting["resolutions"]), 2)

@@ -16,6 +16,8 @@ def production_outline(project):
     validate_bible(project, bible)
     if not bible.get("outline"):
         raise ValueError("rebuild the Bible with a director outline before production casting")
+    if read_json(local_path(project.root, bible["outline"]["path"]))["schema_version"] != "3.0":
+        raise ValueError("outline-review approval required before production casting")
     return bible["outline"]
 
 

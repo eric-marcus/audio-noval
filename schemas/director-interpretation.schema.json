@@ -5,6 +5,7 @@
   "additionalProperties": false,
   "required": ["theme", "narration", "movements", "uncertainties"],
   "properties": {
+    "findings": {"type":"array"},
     "theme": {"$ref": "#/$defs/advice"},
     "narration": {"$ref": "#/$defs/advice"},
     "movements": {
@@ -13,6 +14,7 @@
         "type": "object", "additionalProperties": false,
         "required": ["from", "through", "subtext", "delivery"],
         "properties": {
+          "evidence": {"type":"array","uniqueItems":true,"minItems":1,"maxItems":4,"items":{"type":"string"}},
           "from": {"type": "string"}, "through": {"type": "string"},
           "subtext": {"$ref": "#/$defs/advice"},
           "delivery": {"$ref": "#/$defs/advice"}

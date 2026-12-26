@@ -24,7 +24,7 @@ python tools/audiobook.py voice-check --project project.json --chapter arrival
 python tools/audiobook.py index-voices --project project.json
 ```
 
-`index-voices` 保留原配置历史，要求所有 ID 已选定，不改变剧本。要求批准 Bible 的旧项目通过重新 `build-bible --force` 和人工 `approve-bible` 转为新结构。旧内嵌配置/Bible 仍可读取，但仍加载内嵌音色表；迁移后才有按角色文件读取的效果。
+`index-voices` 保留原配置历史，要求所有 ID 已选定，不改变剧本。要求批准 Bible 的旧项目通过重新 `build-bible --force`、`outline-review` 审定总纲和人工 `approve-bible` 转为新结构。旧内嵌配置/Bible 仍可读取，但仍加载内嵌音色表；迁移后才有按角色文件读取的效果。
 
 `voice-check` 证明剧本使用锁定 ID；合成音频听起来是否漂移需要实际听审。
 

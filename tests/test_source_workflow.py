@@ -15,6 +15,7 @@ import audiobook
 import preproduction as prep
 import test_preproduction as fixtures
 from pipeline_contract import Project, read_json, validate_schema, write_json
+from director_fixture import reviewed
 
 
 class SourceWorkflowTests(unittest.TestCase):
@@ -169,6 +170,7 @@ class RangeWorkflowTests(unittest.TestCase):
         write_json(self.config, data)
 
     def approve_draft(self, result):
+        result = reviewed(self, result)
         path = self.root / result["artifacts"]["casting"]
         casting = read_json(path)
         casting["reviewer"] = "test-editor"

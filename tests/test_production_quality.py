@@ -13,6 +13,10 @@ class ProductionQualityTests(unittest.TestCase):
 
     def setUp(self):
         fixture.PipelineTests.setUp(self)
+        from director_fixture import prepare_book, approve_script
+        from pipeline_contract import Project
+        prepare_book(self)
+        project = Project(self.config)
         imported = self.import_plan()
         self.plan = read_json(self.root / imported["artifacts"]["plan"])
         self.directory = self.root / "artifacts/arrival/renders/take-1"
@@ -29,6 +33,7 @@ class ProductionQualityTests(unittest.TestCase):
                     "plan_sha256": imported["metrics"]["plan_sha256"], "source_sha256": self.plan["source"]["sha256"],
                     "status": "ok", "provider": "fish", "model": "s3-pro-free", "config": {},
                     "audio": audio.relative_to(self.root).as_posix(), "duration": 3, "lufs": None, "runs": rows}
+        self.run["director_approval"] = approve_script(project, project.chapter("arrival"))
         write_json(self.directory / "run.json", self.run)
 
     def quality_cli(self, command, *options, status=0):

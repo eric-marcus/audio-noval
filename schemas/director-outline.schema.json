@@ -4,7 +4,9 @@
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "project_id", "role", "inputs_sha256", "chapters", "narration", "movement", "characters", "threads", "omitted"],
   "properties": {
-    "schema_version": {"enum":["1.0","2.0"]}, "project_id": {"type":"string"}, "role": {"const":"director_only"},
+    "schema_version": {"enum":["1.0","2.0","3.0"]}, "project_id": {"type":"string"}, "role": {"const":"director_only"},
+    "theme": {"type":"string"}, "findings":{"type":"array"},
+    "core_roles":{"type":"array","items":{"type":"string"},"contains":{"const":"narrator"}},
     "profiles": {"$ref":"#/$defs/file"},
     "interpretation": {"$ref":"#/$defs/interpretation"},
     "inputs_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"}, "chapters": {"type":"integer","minimum":1},
@@ -36,7 +38,7 @@
     }},
     "omitted":{"type":"object","required":["movement","characters","threads"], "additionalProperties":{"type":"integer","minimum":0}}
   },
-  "if":{"properties":{"schema_version":{"const":"2.0"}}},
+  "if":{"properties":{"schema_version":{"enum":["2.0","3.0"]}}},
   "then":{
     "required":["profiles"],
     "properties":{
@@ -45,6 +47,8 @@
     }
   },
   "else":{"properties":{"profiles":false,"interpretation":false}},
+  "allOf":[{"if":{"properties":{"schema_version":{"const":"3.0"}}},
+            "then":{"required":["theme","findings","core_roles","interpretation"]}}],
   "$defs":{
     "file":{"type":"object","additionalProperties":false,"required":["path","sha256"],
             "properties":{"path":{"type":"string","minLength":1},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},

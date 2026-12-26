@@ -287,6 +287,9 @@ def build_plan(project, catalog_path, chapters, max_candidates):
     extra = {}
     if outline or any(config.get("tier") == "supporting" for config in settings.values()):
         core = core_roles(roles, settings, len(project.data["chapters"]), full_book=bool(outline))
+        if outline:
+            director = read_json(local_path(project.root, outline["path"]))
+            core.update(project.aliases.get(name, name) for name in director["core_roles"])
         in_scope = {"narrator", *(name for scene in scenes for name in scene["roles"])}
         supporting = {}
         for name in sorted(in_scope - core):

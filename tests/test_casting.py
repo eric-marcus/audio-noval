@@ -17,6 +17,7 @@ import audiobook
 from casting import distinct_matching
 import fish_audiobook
 from pipeline_contract import Project, file_sha256, read_json, validate_schema, write_json
+from director_fixture import reviewed
 from preproduction import analysis_path, wrap
 
 
@@ -139,7 +140,7 @@ class CastingTests(unittest.TestCase):
         args = ("--input", self.catalog.name, "--from-chapter", "arrival", "--to-chapter", "c4")
         error = self.cli("casting-plan", *args, status=1)
         self.assertIn("build-bible", error["errors"][0])
-        draft = self.cli("build-bible")
+        draft = reviewed(self, self.cli("build-bible"))
         result = self.cli("casting-plan", *args)
         plan_path = result["artifacts"]["casting_plan"]
         plan = read_json(self.root / plan_path)
@@ -167,7 +168,7 @@ class CastingTests(unittest.TestCase):
         data = read_json(self.config)
         data["preproduction"] = {"required": True}
         write_json(self.config, data)
-        self.cli("build-bible")
+        reviewed(self, self.cli("build-bible"))
         args = ("--input", self.catalog.name, "--from-chapter", "arrival", "--to-chapter", "arrival")
         error = self.cli("casting-plan", *args, status=1)
         self.assertIn("source-backed", error["errors"][0])

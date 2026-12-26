@@ -82,7 +82,7 @@ def guard(project, chapter=None, command=None):
             raise ValueError("test casting differs from project; run set-workflow again")
     if chapter and chapter["id"] not in workflow["chapter_ids"]:
         raise ValueError("chapter is outside the configured test scope")
-    if command in {"build-bible", "approve-bible", "pilot-select", "pilot-build", "pilot-approve", "batch-create", "batch-run", "batch-review",
+    if command in {"build-bible", "outline-review", "approve-bible", "pilot-select", "pilot-build", "pilot-approve", "batch-create", "batch-run", "batch-review",
                    "quality-template", "listen-review", "quality", "deliver", "revision-accept", "revision-template", "revision-rollback"}:
         raise ValueError("test workflow produces technical samples, not production approvals or deliveries")
     if project.data.get("render", {}).get("model", "s3-pro-free") != "s3-pro-free":

@@ -14,6 +14,7 @@ import test_preproduction as fixture
 from context_builder import compact
 from fish_audiobook import load_config
 from pipeline_contract import Project, read_json, write_json
+from director_fixture import reviewed
 from preproduction import file_ref
 from production_batch import authorize, director_packet
 from production_quality import CRITERIA
@@ -53,7 +54,7 @@ class BatchProductionTests(unittest.TestCase):
             doc["summary"] += " DIRECTOR_ONLY_FUTURE_ARC"
             write_json(path, doc)
         self.book.volumes()
-        draft = self.cli("build-bible")
+        draft = reviewed(self, self.cli("build-bible"))
         casting_path = self.root / draft["artifacts"]["casting"]
         casting = read_json(casting_path)
         casting["reviewer"] = "human fixture"
@@ -97,6 +98,8 @@ class BatchProductionTests(unittest.TestCase):
                    "audio": audio.relative_to(mini.root).as_posix(), "duration": 1, "lufs": None,
                    "runs": [{"id": "sc01#1", "speaker": "narrator", "status": "ok", "segments": [1],
                              "take": 1, "start": 0, "duration": 1, "output": "clip.wav"}]}
+            from director_fixture import approve_script
+            run["director_approval"] = approve_script(mini, chapter)
             write_json(folder / "run.json", run)
             review = {"schema_version": "1.0", "project_id": mini.id, "chapter_id": "sample",
                       "plan_sha256": manifest["plan"]["sha256"], "run_sha256": file_ref(project, folder / "run.json")["sha256"],
@@ -269,7 +272,23 @@ class BatchProductionTests(unittest.TestCase):
         write_json(self.root / "wrong-outline.json", review)
         denied = self.cli("batch-review", "--batch", self.batch_path, "--input", "wrong-outline.json", status=1)
         self.assertIn("outline SHA", denied["errors"][0])
+        with patch("audiobook.child") as child, patch("execution_control.Ledger.reserve") as reserve:
+            self.cli("render", "--chapter", "arrival", "--approved-sha256", output["plan"]["sha256"], status=1)
+            self.cli("auto-produce", "--chapter", "arrival", status=1)
+            child.assert_not_called()
+            reserve.assert_not_called()
         self.director_review("worker-001")
+        dry = self.cli("render", "--chapter", "arrival", "--dry-run")
+        self.assertEqual(dry["metrics"]["director_approval"]["outline"], outline)
+        self.cli("auto-produce", "--chapter", "arrival")
+        path = self.root / output["plan"]["path"]
+        raw = path.read_bytes()
+        plan = read_json(path)
+        del plan["production"]
+        write_json(path, plan)
+        denied = self.cli("render", "--chapter", "arrival", "--dry-run")
+        self.assertIn("batch assignment", denied["metrics"]["director_blocker"])
+        path.write_bytes(raw)
         (self.root / outline["path"]).write_text("{}")
         self.cli("batch-run", "--batch", self.batch_path, "--dry-run", status=1)
 

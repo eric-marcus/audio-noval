@@ -6,10 +6,14 @@
 flowchart LR
   A[完整TXT或章节索引] --> B[逐章证据分析]
   B --> C[真实卷或可选章节范围弧光]
-  C --> D[Final Bible 草稿与选声表]
-  D --> E[人工选声和疑问处置]
+  C --> D[全书证据及结构草稿]
+  D --> R[人工综合或模型起草]
+  R --> O{导演核定总纲}
+  O -->|退回| R
+  O -->|通过| E[核心试镜、人工选声和疑问处置]
   E --> F[已确认 Bible]
-  F --> G[剧本与增量渲染]
+  F --> S[导演复核剧本版本]
+  S --> G[增量渲染]
   G --> H[QC和听审反馈]
 ```
 
@@ -112,18 +116,39 @@ python tools/audiobook.py build-bible --project books/my-book/project.json
 
 编译器按原始章目录顺序汇集全书人物状态。缺章、缺真实卷或已登记范围过期时拒绝编译。无卷书 `volumes={}`，范围资料独立保存在可选的 `ranges` 引用表。
 
-### 总导演 V2
+### 总导演 V3
 
-从回执的 `artifacts.outline` 查看全书节奏，从 `artifacts.director_profiles` 按姓名或伏笔名查找完整证据档案。人物档案按章节和 `as_of_line` 排序，旧版全章状态放在章末。声音基线取出现次数最多的画像文本，同票取最早记录。画像文字的变化会触发复核提示，实际音色由人工确认。试镜卡保留首末状态，优先抽取中间声音或状态发生变化的位置。
-
-若需要模型综合解读，在生成草稿前先预演，再根据额度执行第二条命令。
+`build-bible` 默认离线生成 V2 结构草稿、全量证据和待填审稿表。导演可以直接完成语义综合。选择模型起草时，先运行下面的预演，检查调用量和授权后再执行第二条命令。已存在草稿时，明确需要归档重建才使用 `--force`。
 
 ```bash
 python tools/audiobook.py build-bible --project books/my-book/project.json --director-model --dry-run
 python tools/audiobook.py build-bible --project books/my-book/project.json --director-model
 ```
 
-预演写入档案和提示文件，保留当前 Bible。执行时通过 `analysis` 路由发起一次请求，命中有效检查点时复用结果。已有草稿时须显式 `--force` 归档并重建。回执的 `artifacts.interpretation` 包含主题、旁白风格、各阶段的潜台词与表演建议、待核问题。模型看到总纲选取的证据，导演应对照原文核实推断。系统校验阶段顺序和范围。解读引用进入总纲 SHA，重新批准后方可用于正式制作。
+长书可显式选择复用已登记的真实卷分析。先检查每卷是否充分记录了跨章关系、铺垫与反转，再在预演和执行时都加上 `--reuse-volume-analyses`。预演命令如下。
+
+```bash
+python tools/audiobook.py build-bible --project books/my-book/project.json --director-model --reuse-volume-analyses --dry-run
+```
+
+复用要求真实卷连续且卷报告的有序输入哈希与全部卷内章节一致。模型通过该卷报告了解卷内剧情，另保留阶段转折锚点。无卷章节仍逐章纳入，登记范围保留。交给导演的证据包始终包含全部章卷材料。卷报告可能遗漏细节，复用前应特别核对延迟揭示。无真实卷的项目使用默认路径。
+
+默认模型路径中，每章的情节、角色关系、知情状态、伏笔和疑问均进入材料。真实卷另含已验证的卷分析，无卷章按顺序分组，登记范围只作补充。长卷先分批归纳再卷内合并，随后跨卷综合。每次提示最多 12000 字符，中间答复最多 1800 字符，单条材料过长会报错。现有连续阶段负责定位转折，完整人物和伏笔档案从 `artifacts.director_profiles` 回查。
+
+预演只保存首层提示和本地资料，不替换 Bible。`metrics.min_calls_before_cache` 与 `max_calls_before_cache` 是冷启动调用上下界。`director_leaf_checkpoints` 统计首层已有检查点，执行时再验内容。`director_remaining_calls` 是当前导演范围的调用余额，`director_leaf_shortfall` 仅计算首层缺口。后续层数依赖实际回答。无分析路由时查看 `director_route_blocker`。模型走现有 analysis 路由和账本，来源、提示、子节点或路线变更会使关联缓存失效。首层缺口明确或无缓存时最低所需调用超过剩余额度，执行会在首次模型请求前暂停。后续额度不足保留已落盘的节点。长书超出授权时可由导演依照同一材料人工综合。
+
+#### 导演审核步骤
+
+1. 复制回执中的 `artifacts.outline_review_template` 到项目内的工作文件，保留项目和三项 SHA。用 `artifacts.director_evidence` 的 `groups` 阅读章卷材料，用 `citations[ID]` 回查分析文件、字段、序号、原文行号与引文。模型路径会预填 `body`，决定仍为 `pending`。
+2. 填写 `body.theme` 和 `body.narration`，逐项复核 `findings`。全书 4 至 8 项，覆盖事件 `event`、读者认知 `reader`、人物认知 `character` 和表演 `performance`。每项需有 `text`、`axis`、`kind` 和 1 至 4 个 `evidence` ID。用 `fact`、`inference`、`uncertain` 标明判断性质。延迟揭示须核对铺垫、反证及揭示时点，避免让角色提前知情。
+3. 按模板原有顺序保留各阶段 `from` 与 `through`，补齐 `subtext`、`delivery` 和阶段内的 `evidence`。在 `resolutions` 中以疑问原文为键记录处理意见，覆盖模型原稿和审定稿的 `uncertainties` 及 `uncertain` 判断。证据不足可明确保留歧义并给出演法。
+4. 核定 `core_roles`，保留 `narrator`，补上应重点试镜的角色原名。填写真实的 `reviewer`、`note` 和 `decision`。退回用 `needs_changes`，只归档意见。确认用 `approved`。详见[审稿契约](../schemas/outline-review.schema.json)、[全书解读](../schemas/director-interpretation.schema.json)和[证据判断](../schemas/director-findings.schema.json)。
+
+```bash
+python tools/audiobook.py outline-review --project books/my-book/project.json --input director-review.json
+```
+
+批准回执中的 `artifacts.outline` 是最多 10000 字符的 V3 总纲，`artifacts.director_brief` 是附原文回查的导演阅读稿，`artifacts.outline_review` 保留审定内容及时间。总纲空间不足时先省略可由档案回查的人物、伏笔摘要。导演材料仅供导演复核，编剧按当前原文窗口获取局部指导。**批准会更新草稿 SHA，请使用这次回执的新选声表**。若需修改已批准总纲，重新编译草稿并核定新版本。旧版可读，正式渲染要求补齐 V3 和新剧本审批，既有批准不会自动转签。
 
 原项目根目录的 `FINAL_BIBLE.md` 不会被覆盖。新通用 Bible 的 JSON 是权威文件，Markdown 是派生阅读副本。
 

@@ -1,5 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "hash": {"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "file": {"type":"object","additionalProperties":false,"required":["path","sha256"],
+             "properties":{"path":{"type":"string"},"sha256":{"$ref":"#/$defs/hash"}}}
+  },
   "title": "Audiobook render run v1",
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "project_id", "chapter_id", "plan_sha256", "source_sha256", "status", "provider", "model", "config", "audio", "duration", "lufs", "runs"],
@@ -8,6 +13,16 @@
     "project_id": {"type": "string"},
     "chapter_id": {"type": "string"},
     "plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "director_approval": {"type": "object", "additionalProperties": false,
+      "required": ["project_id", "chapter_id", "bible_sha256", "plan_sha256", "source_sha256", "render_sha256", "outline", "outline_review", "review"],
+      "properties": {
+        "project_id": {"type":"string"}, "chapter_id": {"type":"string"},
+        "bible_sha256": {"$ref":"#/$defs/hash"}, "plan_sha256": {"$ref":"#/$defs/hash"},
+        "source_sha256": {"$ref":"#/$defs/hash"}, "render_sha256": {"$ref":"#/$defs/hash"},
+        "pilot_sha256": {"$ref":"#/$defs/hash"},
+        "outline": {"$ref":"#/$defs/file"}, "outline_review": {"$ref":"#/$defs/file"}, "review": {"$ref":"#/$defs/file"}
+      }
+    },
     "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "status": {"enum": ["ok", "partial"]},
     "provider": {"type": "string"},

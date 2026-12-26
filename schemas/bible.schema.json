@@ -17,6 +17,7 @@
     "reviewer": {"type": ["string", "null"]},
     "resolutions": {"type": "array", "items": {"type": "object"}},
     "questions": {"type": "array", "items": {"type": "string"}},
+    "director_evidence": {"$ref": "#/$defs/ref"},
     "outline": {"$ref": "#/$defs/ref"},
     "voice_catalog": {"$ref": "#/$defs/ref"}
   },

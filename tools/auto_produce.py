@@ -59,27 +59,6 @@ def evaluate(project, chapter, directory, asr, seconds, reserve=None, *, full_sh
     return report, ref
 
 
-def approved_worker(project, plan, chapter, path, batches):
-    """Only use batch output after its director has accepted the exact version."""
-    from production_batch import load
-    origin = plan.get("production")
-    if not origin:
-        return
-    batch_id = origin["batch_id"]
-    if batch_id not in batches:
-        location = project.output / "batches" / batch_id / "batch.json"
-        _, spec, state = load(project, relative(project, location))
-        batches[batch_id] = spec, state["jobs"]
-    spec, jobs = batches[batch_id]
-    if spec["id"] != batch_id or spec["style_approval"] != origin["style_approval"]:
-        raise ValueError("production batch or style mismatch")
-    entry = jobs[origin["job_id"]]
-    if entry["status"] != "approved" or not any(
-            out["chapter_id"] == chapter["id"] and out["plan"] == file_ref(project, path)
-            for out in entry["outputs"]):
-        raise ValueError("batch chapter requires director review of this plan first")
-
-
 def preview(project, args, asr, result):
     if len(set(args.members)) != len(args.members):
         raise ValueError("duplicate chapter in production request")
@@ -95,19 +74,17 @@ def preview(project, args, asr, result):
                 "config_sha256": file_sha256(local_path(project.root, config)) if config else None,
                 "max_syntheses": args.max_syntheses, "max_redos": args.max_redos,
                 "gemini_model": gemini_audio.MODEL, "gemini_seconds": args.gemini_seconds, "asr_argv_sha256": digest(asr), "chapters": []}
-    batches = {}
     previews = []
     for identity in args.members:
         chapter = project.chapter(identity)
         guard(project, chapter, "render")
         path = project.plan_path(chapter)
-        plan = read_json(path)
-        approved_worker(project, plan, chapter, path, batches)
         plan_sha = file_sha256(path)
         dry = render(project, chapter, plan_sha)
         metrics = dry["metrics"]
         # Cache availability changes during a job. Bind actual requests, not cache hit counts.
         contract["chapters"].append({"chapter_id": identity, "plan_sha256": plan_sha,
+                                     "director_approval": metrics["director_approval"],
                                      "baseline": metrics["baseline"], "requests": dry["keys"],
                                      "locked": metrics.get("audition_selections", [])})
         previews.append({"chapter_id": identity, "requests": dry["artifacts"]["requests"],
@@ -227,6 +204,7 @@ class Production:
                 nonlocal repair_event
                 metrics = preflight["metrics"]
                 if (metrics["baseline"] != spec["baseline"] or metrics["plan_sha256"] != spec["plan_sha256"]
+                        or metrics["director_approval"] != spec["director_approval"]
                         or metrics.get("audition_selections", []) != spec["locked"]
                         or preflight["keys"] != spec["requests"]):
                     raise ValueError("render inputs changed after approval")

@@ -55,7 +55,7 @@ python tools/audiobook.py init books/my-book --id my-book --title '我的书' --
 
 `init-book` 默认写到仓库根目录，可用 `--root <目录>` 覆盖 books 父目录。后续所有命令用 `--project books/<id>/project.json` 指向对应书，互不串文件。
 
-编辑 `books/my-book/project.json`：用 `split-source` 接入完整 TXT，或用 `index-sources` 扫描已有章节。角色和音色不用预先手填齐，初始 narrator ID 为 `null`。新项目默认正式模式，分析模型提出声音画像，人工选声后由 `approve-bible` 回填音色与别名；首章测试显式选择 test 模式。章节 ID 使用英文、数字、下划线或连字符；标题和说话人支持 Unicode。
+编辑 `books/my-book/project.json`：用 `split-source` 接入完整 TXT，或用 `index-sources` 扫描已有章节。角色和音色不用预先手填齐，初始 narrator ID 为 `null`。新项目默认正式模式，分析模型提出声音画像，先通过[总导演 V3](docs/PREPRODUCTION.md#总导演-v3) 核定全书总纲，再试镜和选声，确认后由 `approve-bible` 回填音色与别名；首章测试显式选择 test 模式。章节 ID 使用英文、数字、下划线或连字符；标题和说话人支持 Unicode。
 
 所有文件路径相对于 **project.json 所在目录**，与调用命令时的目录无关。原文是 UTF-8 `.txt`，一条章节记录对应一个文件。路径不能逃出项目目录，输出目录不能包含原文或项目配置。某章的 source 引用缺失时命令会报错并指出章节 ID 与缺失路径。
 
@@ -109,7 +109,10 @@ python tools/audiobook.py validate --project books/my-book/project.json --chapte
 # 预演返回 runs/cached/to_synthesize，不请求 API，也不要求安装 ffmpeg
 python tools/audiobook.py render --project books/my-book/project.json --chapter chapter-001 --dry-run
 
-# 将下方 SHA 替换为人工复核的完整 SHA；真正执行会调用合成服务
+# 独立正式剧本由导演提交 Review v1。批次剧本走 batch-review
+python tools/audiobook.py review --project books/my-book/project.json --chapter chapter-001 --input feedback.json --director --note '<导演的复核依据>'
+
+# 仅在导演批准后传入已复核的完整 SHA。真正执行会调用合成服务
 python tools/audiobook.py render --project books/my-book/project.json --chapter chapter-001 --approved-sha256 '<SHA256>'
 
 # run-dir 使用 render 结果中的 artifacts.run_dir
@@ -137,7 +140,9 @@ python tools/audiobook.py qc --project books/my-book/project.json --chapter chap
 python tools/audiobook.py review --project books/my-book/project.json --chapter chapter-001 --input feedback.json
 ```
 
-QC 相似度是筛查信号，不能证明情绪正确、字词完整或声音合适。当前校验会检查来源哈希、锁定音色、唯一场景 ID、非空正文、旁白回源和部分重复问题；**不会认证台词含义、漏句或整章叙事完整性**。这些需要人工复核。通用 CLI 的 `review` 保存反馈，`render --approved-sha256` 执行版本确认，两者都绑定 plan SHA。
+QC 相似度是筛查信号，不能证明情绪正确、字词完整或声音合适。当前校验会检查来源哈希、锁定音色、唯一场景 ID、非空正文、旁白回源和部分重复问题；**不会认证台词含义、漏句或整章叙事完整性**。这些需要人工复核。普通 `review` 保存反馈。正式单章和试制片段须有 `review --director --note` 的具名批准，批次须有 `batch-review`。提交 `needs_changes` 的独立导演复核可撤回对应批准。执行时校验剧本、原文、Bible、总纲、导演决定和渲染配置。直接预演可从 `metrics.director_blocker` 查看缺项。只有限定章范围的 test 模式允许跳过，测试产物禁止晋升和交付。
+
+[下一轮制作方案与流程图](docs/NEXT_PRODUCTION_PLAN.md) · [独立听审 CLI 任务书](docs/LISTENING_OPTIMIZATION_BRIEF.md)
 
 ## 标准输入和输出
 
@@ -146,6 +151,7 @@ QC 相似度是筛查信号，不能证明情绪正确、字词完整或声音�
 | Project v1 | 书籍、角色、规则、章节索引和路径 | [project.schema.json](schemas/project.schema.json) |
 | Analysis v1 / v1.1 | 独立保存章节/卷级分析；v1.1 支持按原文行标注人物状态时间点 | [analysis.schema.json](schemas/analysis.schema.json) |
 | Bible v1.1 / v1.2 | 分析引用、身份与问题处置；v1.2 外置音色锁；兼容旧版内嵌 Bible v1 | [bible.schema.json](schemas/bible.schema.json) |
+| Director Outline v3 / Outline Review v1 | 带证据的全书解读、导演决定、核心角色与版本绑定 | [director-outline.schema.json](schemas/director-outline.schema.json) / [outline-review.schema.json](schemas/outline-review.schema.json) / [director-findings.schema.json](schemas/director-findings.schema.json) |
 | Context v1 | 按原文片段组装的编剧输入、预算、实际长度、取舍及回查引用 | [context.schema.json](schemas/context.schema.json) |
 | Voice catalog / lock v1 | 姓名索引与逐角色音色锁，运行时只读取用到的角色 | [voice-catalog.schema.json](schemas/voice-catalog.schema.json) |
 | Listening Review v1 | 绑定最终音频与 run 的八维听审、全长覆盖与定点返工 | [listening-review.schema.json](schemas/listening-review.schema.json) |
@@ -155,10 +161,10 @@ QC 相似度是筛查信号，不能证明情绪正确、字词完整或声音�
 | Casting v1 | 人工音色锁、身份映射及疑问处置，绑定 Bible SHA | [casting.schema.json](schemas/casting.schema.json) |
 | Plan v1 | 来源哈希、章节身份、说话人、正文及语气 | [plan.schema.json](schemas/plan.schema.json) |
 | Review v1 | 版本绑定的人工复核/听审反馈 | [review.schema.json](schemas/review.schema.json) |
-| Run v1 | 渲染结果、模型/配置、时长、响度、逐 run 时间轴 | [run.schema.json](schemas/run.schema.json) |
+| Run v1 | 渲染结果、导演审批引用、模型/配置、时长、响度、逐 run 时间轴 | [run.schema.json](schemas/run.schema.json) |
 | Result v1 | 每条 CLI 命令的状态、产物路径、指标和错误 | [result.schema.json](schemas/result.schema.json) |
 
-除 `--help`/参数解析错误外，每条命令 **stdout 只输出一个 JSON**，运行日志走 stderr；退出码 `0` 是成功或预演、`1` 是失败、`2` 是参数解析错误、`3` 是部分渲染失败。业务返回对象也持久化到 `artifacts/results/`。产物路径相对项目根目录；`init`/`init-book` 的 `artifacts.project` 返回新配置的绝对路径。
+除 `--help`/参数解析错误外，每条命令 **stdout 只输出一个 JSON**，运行日志走 stderr；退出码 `0` 是成功或预演、`1` 是失败、`2` 是参数解析错误、`3` 表示部分失败或执行暂停。业务返回对象也持久化到 `artifacts/results/`。产物路径相对项目根目录；`init`/`init-book` 的 `artifacts.project` 返回新配置的绝对路径。
 
 ```json
 {

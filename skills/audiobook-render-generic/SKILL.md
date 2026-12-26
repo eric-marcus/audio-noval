@@ -9,7 +9,7 @@ description: 通用有声书渲染、QC 与音频复核：从已复核的精确�
 
 ## 输入门
 
-正式渲染必须取得已完成编辑复核的精确 plan SHA，并确认项目配置的实际模型、Fish 参数文件、角色音色锁和批准 Bible SHA。先运行 `render --dry-run`，核对 run 数、缓存命中、待合成 run、局部范围与基线影响；用户给出的模型限制优先，绝不静默切换模型。实际运行以 `render --approved-sha256 <复核通过的 plan SHA>` 绑定输入。
+正式渲染必须取得已完成编辑复核的精确 plan SHA，并确认项目配置的实际模型、Fish 参数文件、角色音色锁和批准 Bible SHA。先运行 `render --dry-run`，检查 `metrics.director_blocker`。批次由 `batch-review` 批准，独立正式剧本和试制片段由 `review --director --note` 批准。核对 run 数、缓存命中、待合成 run、局部范围与基线影响；用户给出的模型限制优先，绝不静默切换模型。实际运行以 `render --approved-sha256 <复核通过的 plan SHA>` 绑定输入。
 
 dry-run 不是剧本审批，也不调用 TTS。计划 SHA 变化、角色无音色、Bible 过期、配置/模型不符或影响范围超出授权时停止，回到编剧复核或配置阶段。
 
