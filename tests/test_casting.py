@@ -160,6 +160,21 @@ class CastingTests(unittest.TestCase):
         error = self.cli("casting-plan", "--input", self.catalog.name, "--from-chapter", "arrival", "--to-chapter", "arrival", status=1)
         self.assertIn("absent from trained provider evidence", error["errors"][0])
 
+    def test_audition_crop_preserves_original_and_binds_excerpt(self):
+        from casting import bounded_clip
+        from preproduction import file_ref
+        project = Project(self.config)
+        original = self.root / "long.wav"
+        with wave.open(str(original), "wb") as audio:
+            audio.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+            audio.writeframes(b"\x00\x02\x00\xfe" * (22050 * 18))
+        clip = {"duration": 18, "audio": file_ref(project, original)}
+        cropped = bounded_clip(project, clip)
+        self.assertEqual(cropped["duration"], 15)
+        self.assertEqual(cropped, bounded_clip(project, clip))
+        self.assertNotEqual(cropped["audio"]["sha256"], clip["audio"]["sha256"])
+        self.assertEqual(file_sha256(original), clip["audio"]["sha256"])
+
     def test_astra_is_blind_budgeted_and_cached(self):
         plan = self.plan()
         auditions = self.auditions(plan)

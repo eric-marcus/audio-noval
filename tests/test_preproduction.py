@@ -104,6 +104,14 @@ class PreproductionTests(unittest.TestCase):
         self.assertIn("L1: The harbor was quiet.", prompt)
         self.assertIn("NEVER a provider voice ID", prompt)
 
+    def test_partial_analysis_resumes_only_validated_chunks(self):
+        with patch("preproduction.text_chunks", return_value=["first", "second"]), \
+                patch("preproduction.ask", side_effect=[self.body(), ValueError("stop"), self.body()]) as ask:
+            first = self.cli("analyze", "--chapter", "arrival", status=1)
+            self.assertIn("stop", first["errors"][0])
+            self.cli("analyze", "--chapter", "arrival")
+            self.assertEqual(ask.call_count, 3)
+
     def test_model_analysis_has_verified_evidence_and_preserves_original(self):
         original = (self.root / "sources/arrival.txt").read_bytes()
         with patch("model_client.call_with_retries", return_value=json.dumps(self.body())):

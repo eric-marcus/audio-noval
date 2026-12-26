@@ -123,6 +123,12 @@ else:
         self.assertEqual(report["audio"]["sha256"], file_sha256(self.audio))
         self.assertEqual(report["tiers"]["astra"]["status"], "not_needed")
 
+    def test_seam_jump_and_missing_asr_block_art_without_autorepair(self):
+        self.publish(self._wav(lambda t, v: -29000 if t == 7999 / 8000 else 29000 if t == 1 else v))
+        report = self.assess(focus=self.select(1), astra_seconds=3)
+        self.assertIn("seam_jump", [issue["code"] for issue in report["issues"]])
+        self.assertEqual(report["tiers"]["astra"]["status"], "blocked")
+
     def test_objective_localizes_silent_and_clipped_runs(self):
         self.publish(self._wav(lambda time, value: 0 if 1 <= time < 2 else (
             32767 if 2.5 <= time < 2.6 else value)))
@@ -222,9 +228,51 @@ output = Path(args[args.index("-of") + 1] + ".json")
         return io.BytesIO(json.dumps({"status": "completed", "model": astra_audio.MODEL,
             "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(judgment)}]}]}).encode())
 
+    def test_cli_and_local_gates_prevent_premature_art_review(self):
+        with patch("astra_audio.evaluate") as evaluate:
+            result = self.cli("machine-qc", "--run-dir", str(self.directory.relative_to(self.root)),
+                              "--astra-seconds", "20", status=3)
+            evidence = read_json(self.root / result["artifacts"]["machine_review"])
+            self.assertEqual(evidence["tiers"]["astra"]["status"], "blocked")
+            self.assertAlmostEqual(evidence["tiers"]["objective"]["coverage"][1]["f0_median_hz"], 220, delta=3)
+            mismatch = self.assess(asr_command=self.command("omit"), focus=self.select(0), astra_seconds=20)
+            self.assertEqual(mismatch["tiers"]["astra"]["status"], "blocked")
+            evaluate.assert_not_called()
+
+    def test_full_review_requires_exact_audio_and_enough_seconds(self):
+        sha = file_sha256(self.audio)
+        with self.assertRaisesRegex(ValueError, "exact final audio"):
+            self.assess(full_sha="wrong", astra_seconds=3)
+        with self.assertRaisesRegex(ValueError, "explicit budget"):
+            self.assess(full_sha=sha, astra_seconds=2)
+
+        def review(prompt, paths, before_send):
+            before_send()
+            self.assertNotIn("pronunciations", prompt)
+            self.assertIn("progression", prompt)
+            return {"verdict": "pass", "findings": []}
+
+        with patch("astra_audio.evaluate", side_effect=review) as evaluate:
+            report = self.assess(asr_command=self.command(), full_sha=sha, astra_seconds=3)
+            self.assertEqual(evaluate.call_count, 3)
+            self.assertEqual(report["tiers"]["astra"]["charged_seconds"], 3)
+            self.assertEqual(report["status"], "pass")
+
+    def test_quota_pause_keeps_evidence_and_does_not_debit_batch(self):
+        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture", "AUDIOBOOK_REQUIRE_QUOTA_METER": "1",
+                                      "PATH": os.environ["PATH"]}, clear=True), \
+                patch("astra_audio.urllib.request.build_opener") as factory:
+            reserved = []
+            report = self.assess(asr_command=self.command(), focus=self.select(1),
+                                 astra_seconds=20, reserve_seconds=reserved.append)
+            factory.assert_not_called()
+            self.assertEqual(reserved, [])
+            self.assertIn("quota_unknown", report["tiers"]["astra"]["paused"])
+            self.assertEqual(report["tiers"]["asr"]["covered_runs"], 3)
+
     def test_astra_priority_budget_live_wire_and_cache_reuse(self):
         selected, reserved = self.select(1, 0), []
-        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key"}, clear=True), \
+        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
                 patch("astra_audio.urllib.request.build_opener") as factory:
             opener = factory.return_value
             opener.open.return_value = self.api_response({"verdict": "pass", "findings": []})
@@ -245,31 +293,32 @@ output = Path(args[args.index("-of") + 1] + ".json")
         prefix, data = content[1]["audio_url"].split(",", 1)
         self.assertEqual(prefix, "data:audio/wav;base64")
         with wave.open(io.BytesIO(base64.b64decode(data)), "rb") as clip:
-            self.assertEqual(clip.getnframes(), 48000)
+            self.assertEqual(clip.getnframes(), 6000)
             self.assertTrue(any(clip.readframes(clip.getnframes())))
-        self.assertEqual(reserved, [3])
-        self.assertEqual(report["tiers"]["astra"]["charged_seconds"], 3)
+        self.assertEqual(reserved, [0.375])
+        self.assertEqual(report["tiers"]["astra"]["charged_seconds"], 0.375)
         self.assertEqual(report["tiers"]["astra"]["coverage"][0]["run_id"], self.rows[1]["id"])
         self.assertEqual(report["issues"][0]["code"], "astra_budget_exhausted")
         self.assertEqual(report["issues"][0]["run_id"], self.rows[0]["id"])
         self.assertNotIn("fixture-api-key", json.dumps(report))
-        with patch.dict(os.environ, {}, clear=True), patch("astra_audio.urllib.request.build_opener") as factory:
+        with patch.dict(os.environ, {"PATH": os.environ["PATH"]}, clear=True), patch("astra_audio.urllib.request.build_opener") as factory:
             report = self.assess(asr_command=self.command(), focus=selected, astra_seconds=0,
                                  reserve_seconds=reserved.append)
             factory.assert_not_called()
         self.assertEqual(report["tiers"]["astra"]["charged_seconds"], 0)
         self.assertTrue(report["tiers"]["astra"]["coverage"][0]["cached"])
         self.assertEqual(report["issues"][0]["code"], "astra_budget_exhausted")
-        self.assertEqual(reserved, [3])
+        self.assertEqual(reserved, [0.375])
 
     def test_astra_localized_fail_and_bad_response_have_different_retry_behavior(self):
-        findings = [{"category": "acting", "reason": "The hesitation lands after the turn.", "start": 1.1, "end": 1.3}]
+        findings = [{"category": "emotion", "reason": "The hesitation lands after the turn.", "start": 0.1, "end": 0.3}]
         for verdict, expected in (({"verdict": "fail", "findings": findings}, "astra_finding"),
                                   ({"verdict": "pass", "findings": findings}, "astra_invalid_response")):
             with self.subTest(expected=expected):
                 focus = self.select(1)
-                focus[0]["reason"] += f" {expected}"
-                with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key"}, clear=True), \
+                if expected == "astra_invalid_response":
+                    self.publish(self._wav(lambda t, v: int(v * .8)))
+                with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
                         patch("astra_audio.urllib.request.build_opener") as factory:
                     factory.return_value.open.return_value = self.api_response(verdict)
                     report = self.assess(asr_command=self.command(), astra_seconds=10, focus=focus)
@@ -277,7 +326,7 @@ output = Path(args[args.index("-of") + 1] + ".json")
                 self.assertEqual(report["issues"][0]["retryable"], expected == "astra_finding")
 
     def test_quota_pauses_uncached_astra_calls_and_redacts_provider_body(self):
-        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key"}, clear=True), \
+        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
                 patch("astra_audio.urllib.request.build_opener") as factory:
             opener = factory.return_value
             opener.open.side_effect = urllib.error.HTTPError("https://api.openai.com/v1/responses", 429, "quota",
@@ -287,7 +336,7 @@ output = Path(args[args.index("-of") + 1] + ".json")
                                  reserve_seconds=reserved.append)
             opener.open.assert_called_once()
         self.assertEqual(report["status"], "review")
-        self.assertEqual(reserved, [2])
+        self.assertEqual(reserved, [0.375])
         self.assertEqual([item["code"] for item in report["issues"]], ["astra_quota", "astra_quota"])
         self.assertNotIn("fixture-api-key", json.dumps(report))
 
@@ -295,10 +344,10 @@ output = Path(args[args.index("-of") + 1] + ".json")
         def reject(_seconds):
             raise ValueError("batch limit")
 
-        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key"}, clear=True), \
+        with patch.dict(os.environ, {"ASTRA_API_KEY": "fixture-api-key", "PATH": os.environ["PATH"]}, clear=True), \
                 patch("astra_audio.urllib.request.build_opener") as factory:
             with self.assertRaisesRegex(ValueError, "batch limit"):
-                self.assess(asr_command=self.command(), focus=self.select(0), astra_seconds=2, reserve_seconds=reject)
+                self.assess(asr_command=self.command(), focus=self.select(0), astra_seconds=10, reserve_seconds=reject)
             factory.assert_not_called()
 
     def test_custom_astra_endpoints_do_not_receive_a_generic_api_key(self):
@@ -311,6 +360,20 @@ output = Path(args[args.index("-of") + 1] + ".json")
 
 
 class LocalASRTests(unittest.TestCase):
+    def test_chinese_variants_homophones_tones_dictionary_and_interjections(self):
+        self.assertEqual(local_asr.align("圖書館", "图书馆")["changes"], [])
+        for source, transcript, reason in [("他", "她", "homophone"), ("妈", "马", "tone_only"),
+                                           ("啊", "", "interjection")]:
+            self.assertEqual(local_asr.align(source, transcript)["changes"][0]["uncertain"], reason)
+        item = local_asr.align("重阳", "崇阳", {"重阳": ["chong2", "yang2"]})["changes"][0]
+        self.assertEqual(item["expected_pinyin"], ["chong2"])
+        self.assertEqual(item["uncertain"], "dictionary_term")
+
+    def test_only_artistic_categories_can_become_findings(self):
+        with self.assertRaises(astra_audio.AstraError):
+            machine_quality._validate_judgment({"verdict": "fail", "findings": [
+                {"category": "pronunciation", "reason": "test", "start": 0, "end": 1}]}, 1, 0, 1)
+
     def test_alignment_normalizes_and_separates_omission_addition_and_repetition(self):
         self.assertEqual(local_asr.align("ＡＢＣ，你好！", "abc 你好")["changes"], [])
         self.assertEqual(local_asr.align("Hello, world", "hello hello world")["changes"][0]["kind"], "repetition")

@@ -20,6 +20,8 @@ from pipeline_contract import (
     write_json,
 )
 
+from execution_control import Paused
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -133,12 +135,12 @@ def child(command, env=None):
 
 def checkpoint_dir(project, chapter, args, source_sha, prepared):
     """Bind reusable work to the whole generation request, except the disposable worker lease."""
-    from model_client import CCODE_INSTRUCTIONS, resolve_engine
-    engine = resolve_engine(args.engine)
+    from model_client import CCODE_INSTRUCTIONS, text_route
+    engine, model = text_route(args.engine, args.model)
     settings = {k: os.environ.get(k) for k in (
         "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL", "DEEPSEEK_MAX_TOKENS", "DEEPSEEK_TEMPERATURE"
     )} if engine == "deepseek" else {"cli_instructions": CCODE_INSTRUCTIONS}
-    identity = [engine, args.model, settings, source_sha, sha256(project.path.read_bytes()),
+    identity = [engine, model, settings, source_sha, sha256(project.path.read_bytes()),
                 args.worker_ticket, [packet["prompt_sha256"] for _, packet in prepared]]
     key = sha256(json.dumps(identity, sort_keys=True).encode())
     return project.plan_path(chapter).parent / "generation-checkpoints" / key
@@ -150,6 +152,9 @@ def operate(args, project, chapter, result):
         from source_ingest import set_workflow, split
         (split if args.command == "split-source" else set_workflow)(project, args, result)
         return
+    if args.command == "cost-report":
+        from execution_control import report
+        return report(project, result)
     guard(project, chapter, args.command)
     if args.command == "casting-catalog":
         from casting_catalog import collect
@@ -299,6 +304,11 @@ def operate(args, project, chapter, result):
                     if (record["prompt_sha256"] != packet["prompt_sha256"] or
                             record["sha256"] != sha256(json.dumps(body, sort_keys=True).encode())):
                         raise ValueError(f"generation checkpoint changed for chunk {i}")
+                    from execution_control import Ledger, digest
+                    from model_client import text_route
+                    route, model = text_route(args.engine, args.model)
+                    Ledger(project).reserve("script", chapter["id"], digest([prompt, route, model]),
+                                            cached=True, model=f"{route}/{model}")
                     result["metrics"]["reused_chunks"] += 1
                 else:
                     body = ask(project, args, prompt, f"{project.id}/{chapter['id']} chunk {i}")
@@ -464,7 +474,18 @@ def operate(args, project, chapter, result):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("another chapter is rendering; retry after it finishes")
+            from execution_control import Ledger, digest
+            ledger = Ledger(project)
+            count = result["metrics"]["to_synthesize"]
+            task = digest([plan_sha, impact["synthesize_runs"], args.redo, effective_select])
+            event = ledger.reserve("render", chapter["id"], task, model=model,
+                                   amount=count or len(_runs), budget=count or None,
+                                   input_size=sum(len(r["compiled"]) for r in _runs),
+                                   purpose=args.redo or "approved plan", cached=not count)
+            if result["metrics"]["cached"] and count:
+                ledger.reserve("render", chapter["id"], task, amount=result["metrics"]["cached"], cached=True)
             proc = child(command, env)
+            ledger.finish(event, status="failed" if proc.returncode else "ok")
         result["metrics"]["exit_code"] = proc.returncode
         for line in proc.stdout.splitlines():
             if line.startswith("OUTPUT_DIR="):
@@ -531,6 +552,7 @@ def main(argv=None):
     book.add_argument("--title", required=True)
     book.add_argument("--language", default="zh")
     book.add_argument("--root", help="override the repository root that contains books/ (default: checkout root)")
+    sub.add_parser("cost-report").add_argument("--project", required=True, type=Path)
     catalog = sub.add_parser("casting-catalog", help="query Fish public voices for the book language")
     catalog.add_argument("--project", required=True, type=Path)
     catalog.add_argument("--query", help="optional public voice title, description or tag")
@@ -562,6 +584,7 @@ def main(argv=None):
         cmd.add_argument("--asr-command", help="JSON argv for a trusted local ASR command")
         cmd.add_argument("--astra-seconds", type=int, default=0, help="opt-in audio input budget, default off")
         if name == "machine-qc":
+            cmd.add_argument("--full-review-audio-sha256", help="explicitly authorize full review of this exact mix")
             cmd.add_argument("--chapter", required=True)
             cmd.add_argument("--run-dir", required=True)
         else:
@@ -669,7 +692,7 @@ def main(argv=None):
         if name == "batch-create":
             cmd.add_argument("--style-approval", required=True)
             cmd.add_argument("--chapters-per-worker", type=int, default=2)
-            cmd.add_argument("--parallel", type=int, default=3)
+            cmd.add_argument("--parallel", type=int, default=1)
             cmd.add_argument("--worker-input-chars", type=int, default=24000)
             cmd.add_argument("--supervisor-chars", type=int, default=8000)
             cmd.add_argument("--chunk-chars", type=int, default=4000)
@@ -749,6 +772,11 @@ def main(argv=None):
                 chapter = project.chapter(args.chapter) if hasattr(args, "chapter") else None
                 operate(args, project, chapter, result)
         result["project_id"] = project.id
+    except Paused as exc:
+        result["status"] = "partial"
+        result["metrics"]["paused"] = True
+        result["metrics"]["quota_pause"] = str(exc).startswith("quota_")
+        result["errors"].append(str(exc))
     except Exception as exc:  # noqa: BLE001 -- CLI boundary always returns a structured error.
         result["status"] = "error"
         result["errors"].append(str(exc))

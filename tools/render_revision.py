@@ -215,7 +215,7 @@ def render(args):
                 failures.append({"run_id": row["id"], "error": row["error"]})
         if row["_needs_synth"]:
             try:
-                audio, attempts = fish.synthesize(row["compiled"], row.get("payload", {}).get("reference_id", [row["voice"]]), fish.base_language(plan["language"]), args.model, cfg["request"])
+                audio, attempts = fish.synthesize(row["compiled"], row.get("payload", {}).get("reference_id", [row["voice"]]), fish.base_language(plan["language"]), args.model, cfg["request"], max_attempts=1)
                 if "payload" in row:
                     import s3_free
                     try:

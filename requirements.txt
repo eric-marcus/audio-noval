@@ -1,1 +1,4 @@
 jsonschema>=4.23,<5
+numpy>=1.26,<3
+opencc-python-reimplemented>=0.1.7,<0.2
+pypinyin>=0.51,<1

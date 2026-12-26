@@ -22,6 +22,7 @@
 
 - [选角与盲听试镜](docs/CASTING.md) 支持 `casting-catalog` 查询、分析驱动的试镜计划、缓存试演、盲评与同场角色合选。
 - [场景表演](docs/SCENE_DIRECTION.md) 记录情绪变化、潜台词和关键句，并在提示预算内复用前章演绎经验。
+- [执行预算与恢复](docs/EXECUTION_CONTROL.md) 说明模型路由、项目账本、额度暂停、后台任务和 `cost-report`。
 - [三级机器质检](docs/MACHINE_QUALITY.md) 用 `machine-qc` 检查最终音频，支持本地 ASR 和有预算的 Astra 重点听审。
 - [多章制作](docs/AUTO_PRODUCE.md) 用 `auto-produce` 预演、绑定批次审批、断点续跑和定向重录，输出供人工听审的候选。默认新合成和 Astra 音频输入预算均为零。
 
@@ -36,7 +37,7 @@ pip install -r requirements.txt
 # 需要声音 QC 时：pip install -r requirements-qc.txt
 ```
 
-密钥通过环境变量注入，不写入项目 JSON。默认 `--engine auto` 在存在 `DEEPSEEK_API_KEY` 时使用 DeepSeek，否则使用已安装和登录的 CCode。`--engine claude` 使用本地 Claude CLI。
+密钥通过环境变量注入，不写入项目 JSON。默认 `--engine auto` 使用 `AUDIOBOOK_TEXT_ENGINE`，未设置时固定为 DeepSeek。CCode 和 Claude 分别要求 `AUDIOBOOK_CCODE_MODEL` 和 `AUDIOBOOK_CLAUDE_MODEL`。缺少凭据或模型不可用时停止，不自动切换。
 
 ## 新建一本书
 

@@ -8,6 +8,7 @@ from collections import Counter, deque
 from io import BytesIO
 
 import fish_audiobook as fish
+from execution_control import Ledger, POLICY
 import s3_free
 from pipeline_contract import atomic_write, file_sha256, local_path, read_json, sha256, validate_schema, write_json
 from preproduction import file_ref, load_chapter, relative, sources
@@ -252,8 +253,8 @@ def feasible_shortlists(roles, settings, voices, limit):
 
 
 def build_plan(project, catalog_path, chapters, max_candidates):
-    if not 1 <= max_candidates <= 5:
-        raise ValueError("--max-candidates must be between 1 and 5")
+    if not 1 <= max_candidates <= POLICY["candidates"]:
+        raise ValueError("--max-candidates must be between 1 and 3")
     catalog, voices = load_catalog(project, catalog_path)
     roles, aliases, analyses, scenes = chapter_cast(project, chapters)
     if len(roles) > 999:
@@ -339,6 +340,25 @@ def clip_duration(audio):
         return wav.getnframes() / wav.getframerate()
 
 
+def bounded_clip(project, clip):
+    """Leave original takes intact. Bind blind evidence to the actual shorter WAV."""
+    limit = POLICY["spot_seconds"]
+    original = checked(project, clip["audio"], "original audition")
+    if clip_duration(original.read_bytes()) <= limit:
+        return clip
+    path = artifact_dir(project) / "excerpts" / f"{clip['audio']['sha256']}-{limit}.wav"
+    data = BytesIO()
+    with wave.open(str(original), "rb") as source, wave.open(data, "wb") as dest:
+        dest.setparams(source.getparams())
+        dest.writeframes(source.readframes(source.getframerate() * limit))
+    raw = data.getvalue()
+    if not path.exists():
+        atomic_write(path, raw)
+    if file_sha256(path) != sha256(raw):
+        raise ValueError("cropped audition audio SHA changed")
+    return {"audio": file_ref(project, path), "duration": clip_duration(raw), "cropped": True}
+
+
 def audition(project, args, result):
     limit = args.max_requests
     if limit < 0:
@@ -356,26 +376,32 @@ def audition(project, args, result):
         result["status"] = "dry_run"
         return
     entries = {entry["cache_key"]: entry for entry in plan["entries"]}
+    ledger = Ledger(project)
     blocked = None
     for key, clip in clips.items():
+        entry = entries[key]
         if clip is not None:
+            ledger.reserve("audition", entry["role"], key, target=entry["voice"]["id"], cached=True)
             continue
         if result["metrics"]["requests"] >= limit:
             blocked = "request_budget"
             break
-        entry = entries[key]
         try:
             credential = fish.api_key()
         except fish.Fatal as exc:
             blocked = "authentication"
             result["errors"].append(str(exc))
             break
+        event = ledger.reserve("audition", entry["role"], key, target=entry["voice"]["id"],
+                               budget=limit, input_size=len(entry["compiled"]))
         result["metrics"]["requests"] += 1
         try:
             audio, _ = fish.synthesize(entry["compiled"], [entry["voice"]["id"]], plan["language"],
                                        s3_free.MODEL, plan["request"], max_attempts=1)
             duration = clip_duration(audio)
+            ledger.finish(event, len(audio))
         except (fish.Fatal, fish.SceneError, ValueError) as exc:
+            ledger.finish(event, status="failed")
             message = str(exc)
             blocked = ("quota_or_rate_limit" if re.search(r"\b(402|429)\b|quota|fair.use|balance|credit|配额|额度", message, re.I)
                        else "synthesis_error")
@@ -388,7 +414,7 @@ def audition(project, args, result):
         clip = {"audio": file_ref(project, path), "duration": duration}
         write_json(receipt, clip)
         clips[key] = clip
-    rows = [{"slot": entry["slot"], **clips[entry["cache_key"]]} for entry in plan["entries"]
+    rows = [{"slot": entry["slot"], **bounded_clip(project, clips[entry["cache_key"]])} for entry in plan["entries"]
             if clips[entry["cache_key"]] is not None]
     remaining = sum(clip is None for clip in clips.values())
     manifest = {"schema_version": VERSION, "project_id": project.id, "plan": ref, "clips": rows}
@@ -410,8 +436,9 @@ def load_auditions(project, path):
     for entry in plan["entries"]:
         slot = entry["slot"]
         clip = get_clip(project, entry["cache_key"])
-        if not clip or clips[slot] != {"slot": slot, **clip}:
+        if not clip or clips[slot] != {"slot": slot, **bounded_clip(project, clip)}:
             raise ValueError(f"audition receipt disagrees with the audio cache for {slot}")
+        clip = clips[slot]
         audio = checked(project, clip["audio"], "audition audio")
         if clip_duration(audio.read_bytes()) != clip["duration"]:
             raise ValueError(f"audition clip duration changed for {slot}")
@@ -488,7 +515,8 @@ def astra_scores(project, ref, plan, clips, limit, result):
         raise ValueError("--max-audio-seconds must be finite and positive")
     entries = blind_entries(plan, clips)
     pairs = compared_slots(plan)
-    prompt = RUBRIC_TEXT + "\n" + json.dumps({"clips_in_order": entries, "compare": pairs}, ensure_ascii=False)
+    prompt = RUBRIC_TEXT + (" Clips may be cropped. Never invent notes or times for inaudible trials."
+                            " If any required trial is missing return an empty object.\n") + json.dumps({"clips_in_order": entries, "compare": pairs}, ensure_ascii=False)
     output_tokens = 320 + 180 * len(entries) + 70 * len(pairs)
     if output_tokens > 8192:
         raise ValueError("this audition set exceeds one bounded Astra judgment; use a narrower shortlist or import scores")
@@ -497,29 +525,44 @@ def astra_scores(project, ref, plan, clips, limit, result):
     key = sha256(encoded(binding))
     cache = artifact_dir(project) / "astra" / f"{key}.json"
     result["metrics"].update(astra_requests=0, astra_cache_hit=cache.exists())
+    ledger = Ledger(project)
+    seconds = sum(entry["duration"] for entry in entries)
     if cache.exists():
         cached = read_json(cache)
         if cached["binding"] != binding or cached["scores_sha256"] != sha256(encoded(cached["scores"])):
             raise ValueError("cached Astra scores changed")
+        validate_scores(cached["scores"], ref, plan, clips)
+        ledger.reserve("blind", project.id, key, cached=True, amount=seconds)
         return cached["scores"]
-    seconds = sum(entry["duration"] for entry in entries)
     if seconds > limit:
         raise ValueError(f"Astra audition audio totals {seconds:.2f}s and exceeds the {limit:g}s budget")
     paths = [checked(project, clips[entry["slot"]]["audio"], "Astra audition audio") for entry in entries]
 
+    event = None
+
     def count_request():
+        nonlocal event
+        event = ledger.reserve("blind", project.id, key, budget=limit, amount=seconds,
+                               model=astra_audio.MODEL, purpose="blind audition", input_size=len(prompt))
         result["metrics"]["astra_requests"] = 1
 
     try:
         answer = astra_audio.evaluate(prompt, paths, max_output_tokens=output_tokens, before_send=count_request)
+        scores = {"schema_version": VERSION, "auditions_sha256": ref["sha256"],
+                  "reviewer": f"Astra ({astra_audio.MODEL})", "candidates": answer.get("candidates"),
+                  "comparisons": answer.get("comparisons")}
+        validate_scores(scores, ref, plan, clips)
+        ledger.finish(event, len(encoded(answer)))
     except astra_audio.AstraError as exc:
+        ledger.finish(event, status="failed")
         result["status"] = "partial" if exc.kind in {"quota", "rate_limit"} else "error"
         result["metrics"]["blocked"] = exc.kind
         result["errors"].append(str(exc))
         return None
-    scores = {"schema_version": VERSION, "auditions_sha256": ref["sha256"], "reviewer": f"Astra ({astra_audio.MODEL})",
-              "candidates": answer["candidates"], "comparisons": answer["comparisons"]}
-    validate_scores(scores, ref, plan, clips)
+    except Exception:
+        if event:
+            ledger.finish(event, status="failed")
+        raise
     write_json(cache, {"binding": binding, "scores_sha256": sha256(encoded(scores)), "scores": scores})
     return scores
 
