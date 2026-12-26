@@ -762,6 +762,11 @@ def main(argv=None):
             choice = cmd.add_mutually_exclusive_group()
             choice.add_argument("--input", help="import an external Analysis v1 instead of calling a model")
             choice.add_argument("--dry-run", action="store_true")
+        if name == "build-bible":
+            cmd.add_argument("--director-model", action="store_true",
+                             help="request an evidence-bound interpretation on the analysis route")
+            cmd.add_argument("--dry-run", action="store_true", help="preview the director model prompt")
+        if name in ("analyze", "summarize-volume", "summarize-range", "build-bible"):
             cmd.add_argument("--engine", default="auto", help="assigned text provider, default auto")
             cmd.add_argument("--model")
             cmd.add_argument("--timeout", type=int, default=900)

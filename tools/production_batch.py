@@ -43,6 +43,15 @@ def director_packet(project, members, budget, outline=None):
     # Material paths remain available for explicit bounded follow-up. The
     # packet itself, including metadata, has a hard serialized character cap.
     candidates = []
+    if outline:
+        arc = read_json(checked_ref(project, outline))
+        if "interpretation" in arc:
+            body = read_json(checked_ref(project, arc["interpretation"]))["body"]
+            positions = {c["id"]: i for i, c in enumerate(project.data["chapters"])}
+            first, last = positions[members[0]["id"]], positions[members[-1]["id"]]
+            for stage in body["movements"]:
+                if positions[stage["from"]] <= last and positions[stage["through"]] >= first:
+                    candidates.append({"kind": "director_interpretation", **stage})
     seen_volumes = set()
     for chapter in members:
         volume = chapter.get("volume_id")
@@ -74,7 +83,7 @@ def director_packet(project, members, budget, outline=None):
             candidates.append({"kind": "range_arc", "range_id": identity, "summary": doc["summary"]})
     # Cover summaries first instead of allowing one chapter's character list
     # to displace the narrative outline of every later chapter.
-    candidates.sort(key=lambda c: c["kind"] not in ("volume_arc", "range_arc", "chapter"))
+    candidates.sort(key=lambda c: c["kind"] not in ("director_interpretation", "volume_arc", "range_arc", "chapter"))
     packet["omitted"] = len(candidates)
     for item in candidates:
         packet["materials"].append(item)

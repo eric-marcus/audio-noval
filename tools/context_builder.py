@@ -2,7 +2,8 @@
 import json
 import re
 
-from pipeline_contract import sha256
+from local_direction import local_direction
+from pipeline_contract import local_path, read_json, sha256
 from preproduction import analysis_path, approved_bible, load_chapter, relative
 from scene_direction import SCENE_PROMPT, memory_support
 
@@ -60,6 +61,11 @@ class ContextBuilder:
         # Validate the complete dependency graph once before assembling chunks.
         # Publication validates it again after the model calls finish.
         self.bible, self.bible_sha = approved_bible(project) if load_bible else (None, None)
+        outline = (self.bible or {}).get("outline")
+        self.directed = False
+        if outline:
+            version = read_json(local_path(project.root, outline["path"]))["schema_version"]
+            self.directed = version == "2.0"
         self.documents = {}
         self.analysis_refs = {}
         self.performance_assets = {}
@@ -93,9 +99,16 @@ class ContextBuilder:
         active.update(name for alias, name in aliases.items() if matches(alias, visible))
         if doc:
             for char in doc["characters"]:
-                span = evidence_range(char, chapter["id"])
                 name = aliases.get(char["name"], char["name"])
-                if span and span[0] <= end and span[1] >= start and name in voices:
+                if self.directed:
+                    # Separate sightings can straddle an unrelated scene. Require
+                    # at least one completed sighting touching this window.
+                    present = any(ref["chapter_id"] == chapter["id"] and start <= ref["end_line"] <= end
+                                  for ref in char["evidence"])
+                else:
+                    span = evidence_range(char, chapter["id"])
+                    present = span and span[0] <= end and span[1] >= start
+                if present and name in voices:
                     active.add(name)
         selected_aliases = {alias: name for alias, name in aliases.items() if name in active and matches(alias, visible)}
 
@@ -159,12 +172,13 @@ class ContextBuilder:
             header = header.replace("{id,segments:", "{id,performance?,segments:")
             header = header.replace("SUPPORT is reference only:", SCENE_PROMPT + "SUPPORT is reference only:")
         config = self.project.data.get("render", {}).get("config")
+        s3 = False
         if config:
-            from pipeline_contract import local_path
             from fish_audiobook import load_config
             import s3_free
             if load_config(local_path(self.project.root, config))[0]["compile"].get("profile") == s3_free.MODEL:
                 from s3_free_benchmark import writer_prompt
+                s3 = True
                 header = header.replace("speaker,text,direction?", "speaker,text,delivery?") + writer_prompt(self.project, active)
         if self.project.data.get("dialogue_particles"):
             from dialogue_particles import PROMPT
@@ -177,7 +191,7 @@ class ContextBuilder:
             raise ValueError(f"source plus required rules/cast exceed max_prompt_chars ({len(baseline)} > "
                              f"{self.budget['max_prompt_chars']}); reduce --chunk-chars or shorten/scope the rules; nothing was silently removed")
 
-        candidates, references, excluded = self.support(chapter, doc, active, lines, start, end, neighbors)
+        candidates, references, excluded = self.support(chapter, doc, active, source, start, end, neighbors, s3)
         support_limit = min(self.budget["max_support_chars"], max(
             0, self.budget["max_prompt_chars"] - len(baseline) - len("SUPPORT\n\n")))
         selected, omitted = [], dict(excluded)
@@ -204,7 +218,7 @@ class ContextBuilder:
         }
         return prompt, packet
 
-    def support(self, chapter, doc, active, lines, start, end, neighbors):
+    def support(self, chapter, doc, active, source, start, end, neighbors, s3):
         candidates, references, excluded, states = [], [], {}, {}
         chapters = self.project.data["chapters"]
         position = next(i for i, c in enumerate(chapters) if c["id"] == chapter["id"])
@@ -242,12 +256,19 @@ class ContextBuilder:
             description = self.project.voices[name].get("description")
             if description:
                 candidates.append({"kind": "voice_brief", "speaker": name, "description": description})
+        beats = []
         if doc:
             for beat in doc["beats"]:
                 span = evidence_range(beat, chapter["id"])
                 if span and start <= span[0] <= span[1] <= end:
-                    candidates.append({"kind": "performance", "start_line": span[0], "end_line": span[1],
-                                       "emotion": beat["emotion"], "tension": beat["tension"]})
+                    beats.append({"kind": "performance", "start_line": span[0], "end_line": span[1],
+                                  "emotion": beat["emotion"], "tension": beat["tension"]})
+        if self.directed:
+            advice = local_direction(beats, states, source, start, end,
+                                     particles=self.project.data.get("dialogue_particles"), s3=s3)
+            if advice:
+                candidates.append(advice)
+        candidates.extend(beats)
         memory, memory_refs, memory_omitted = memory_support(self, chapter, active, start)
         candidates.extend(memory)
         references.extend(memory_refs)

@@ -1,7 +1,7 @@
 """Select original passages for human audition, never inventing dialogue."""
 import re
 
-from pipeline_contract import read_json
+from pipeline_contract import local_path, read_json
 from preproduction import bible_path, validate_bible
 from source_ingest import test_mode
 
@@ -109,12 +109,23 @@ def automatic_trials(name, role, aliases, beats, lines):
     return [dict(first, emotion="neutral"), dict(last, emotion=expressive)]
 
 
-def human_cards(plan, ref):
+def human_cards(project, plan, ref):
+    from director_profiles import sample_profiles
+    outline = read_json(local_path(project.root, plan["outline"]["path"]))
+    arcs = {}
+    if "profiles" in outline:
+        arcs = sample_profiles(project, outline["profiles"], plan["roles"])
     cards = []
     for name, role in plan["roles"].items():
+        arc = arcs.get(name)
+        stages = arc["stages"] if arc else spread(role["states"], 3)
         cards.append({"role": name, "tier": "core", "profiles": spread(role["profiles"], 4),
-                      "state_arc": spread(role["states"], 3), "trials": role["trials"],
+                      "state_arc": stages, "trials": role["trials"],
                       "slots": [e["slot"] for e in plan["entries"] if e["role"] == name]})
+        if arc:
+            cards[-1]["voice_baseline"] = arc["baseline"]
+        if name == "narrator":
+            cards[-1]["direction"] = outline["narration"]["direction"]
     return {"project_id": plan["project_id"], "plan_sha256": ref["sha256"],
             "outline_sha256": plan["outline"]["sha256"], "cards": cards,
             "instructions": "Confirm speaker attribution, wording and emotional contrast against the cited lines. "

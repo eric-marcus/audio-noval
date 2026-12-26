@@ -740,7 +740,7 @@ def run_casting(project, args, result):
         ref = publish(project, "plans", plan)
         result["artifacts"]["casting_plan"] = ref["path"]
         if "outline" in plan:
-            cards = publish(project, "cards", human_cards(plan, ref))
+            cards = publish(project, "cards", human_cards(project, plan, ref))
             result["artifacts"].update(audition_cards=cards["path"], outline=plan["outline"]["path"])
             result["metrics"].update(core_roles=list(plan["roles"]), supporting_roles=len(plan["supporting"]),
                                      outline_sha256=plan["outline"]["sha256"])

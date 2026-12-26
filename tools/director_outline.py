@@ -1,4 +1,4 @@
-"""Extract a bounded, evidence-linked book arc without calling a model."""
+"""Compile a bounded, evidence-linked book arc and director-only references."""
 from collections import Counter, defaultdict
 
 from context_builder import compact
@@ -6,52 +6,136 @@ from pipeline_contract import atomic_write, local_path, read_json, sha256, valid
 from preproduction import directory, file_ref
 
 LIMIT = 10_000
+MAX_MOVEMENTS = 10
 
 
 def anchor(item):
-    ref = item["evidence"][0]
-    return [ref["chapter_id"], ref["start_line"], ref["end_line"]]
+    refs = item["evidence"]
+    return [refs[0]["chapter_id"], min(ref["start_line"] for ref in refs),
+            max(ref["end_line"] for ref in refs)]
 
 
-def synthesize(project, chapters, inputs):
-    beats, roles, threads = [], defaultdict(list), defaultdict(list)
-    for doc in chapters.values():
-        beats.extend(sorted(doc["beats"], key=lambda b: anchor(b)[1]))
-        for role in sorted(doc["characters"], key=lambda c: c.get("as_of_line", anchor(c)[2])):
+def snapshot_order(item):
+    # Legacy chapter-wide states represent the completed chapter, as in ContextBuilder.
+    return item.get("as_of_line", float("inf")), *anchor(item)[1:]
+
+
+def beat_order(item):
+    return (*anchor(item)[1:], item["id"])
+
+
+def beat(item, width=150):
+    return {"at": anchor(item), "event": item["event"][:width],
+            "emotion": item["emotion"][:min(width, 60)], "tension": item["tension"]}
+
+
+def stage_boundaries(docs):
+    """Rank actual transitions. Spread equally strong cuts across the remaining arc."""
+    candidates = {}
+    for i in range(1, len(docs)):
+        previous_beats = docs[i - 1][1]
+        previous = previous_beats[-1]
+        _, beats, threads = docs[i]
+        opening = beats[0]
+        peak_change = max(b["tension"] for b in beats) - max(b["tension"] for b in previous_beats)
+        change = max(abs(opening["tension"] - previous["tension"]), abs(peak_change))
+        payoff = any(thread["status"] == "resolved" for thread in threads)
+        shift = opening["emotion"] != previous["emotion"]
+        if change or payoff or shift:
+            candidates[i] = (change, payoff, shift)
+    selected = []
+    while candidates and len(selected) < MAX_MOVEMENTS - 1:
+        edges = [0, *selected, len(docs)]
+        index = max(candidates, key=lambda i: (candidates[i], min(abs(i - edge) for edge in edges)))
+        selected.append(index)
+        del candidates[index]
+    return selected
+
+
+def movements(docs, cuts):
+    edges = [0, *sorted(cuts), len(docs)]
+    stages = []
+    for start, stop in zip(edges, edges[1:]):
+        events = [b for _, beats, _ in docs[start:stop] for b in beats]
+        strongest = max(events, key=lambda b: b["tension"])
+        dominant = Counter(b["emotion"] for b in events).most_common(1)[0][0]
+        stages.append({"from": docs[start][0], "through": docs[stop - 1][0],
+                       "tension_range": [min(b["tension"] for b in events), strongest["tension"]],
+                       "dominant": dominant[:32], "turn": beat(strongest, 72),
+                       "entry": beat(events[0], 30), "exit": beat(events[-1], 30)})
+    return stages
+
+
+def direction(chinese, opening, peak, ending, low):
+    start, high, close = (b["emotion"][:40] for b in (opening, peak, ending))
+    if low["tension"] == peak["tension"]:
+        if chinese:
+            return f"张力持平。开场以「{start}」定调，收尾落在「{close}」，靠语气和停连区分情绪，避免刻意抬高音量。"
+        return (f"Keep intensity level from {start} to {close}. "
+                "Use phrasing and pauses to mark emotional shifts.")
+    cue = peak["event"][:60]
+    if chinese:
+        return f"以「{start}」开场。将力度集中在「{cue}」的「{high}」，与「{low['emotion'][:40]}」低谷形成反差。以「{close}」收尾。"
+    return (f"Open with {start}. Focus intensity on {high} at “{cue}”, "
+            f"in contrast to the quiet {low['emotion'][:40]} passage. Close with {close}.")
+
+
+def fill_details(outline, characters, motifs):
+    # Reserve space for both kinds of evidence, then share any unused allowance.
+    groups = {"characters": characters, "threads": motifs}
+    remaining = LIMIT - len(compact(outline))
+    for key, weight in (("characters", 5), ("threads", 3)):
+        allowance = remaining * weight // 8
+        for row in groups[key]:
+            cost = len(compact(row)) + bool(outline[key])
+            if cost > allowance:
+                break
+            outline[key].append(row)
+            allowance -= cost
+            outline["omitted"][key] -= 1
+    available = LIMIT - len(compact(outline))
+    for key, rows in groups.items():
+        for row in rows[len(outline[key]):]:
+            cost = len(compact(row)) + bool(outline[key])
+            if cost <= available:
+                outline[key].append(row)
+                available -= cost
+                outline["omitted"][key] -= 1
+
+
+def assemble(project, chapters, inputs, profiles, interpretation=None):
+    docs = []
+    roles, threads = defaultdict(list), defaultdict(list)
+    for chapter_id, doc in chapters.items():
+        docs.append((chapter_id, sorted(doc["beats"], key=beat_order), doc["threads"]))
+        for role in sorted(doc["characters"], key=snapshot_order):
             roles[role["name"]].append(role)
-        for thread in sorted(doc["threads"], key=lambda t: anchor(t)[1]):
+        for thread in sorted(doc["threads"], key=anchor):
             threads[thread["name"]].append(thread)
+    beats = [b for _, events, _ in docs for b in events]
     if not beats:
         raise ValueError("director outline needs evidence-backed story beats")
-    # Preserve bookends and the strongest turn even when the book is very long.
     peak = max(beats, key=lambda b: b["tension"])
     low = min(beats, key=lambda b: b["tension"])
-
-    def beat(item):
-        return {"at": anchor(item), "event": item["event"][:150],
-                "emotion": item["emotion"][:60], "tension": item["tension"]}
-
-    outline = {"schema_version": "1.0", "project_id": project.id, "role": "director_only",
+    chinese = project.data["language"].split("-")[0] == "zh"
+    outline = {"schema_version": "2.0", "project_id": project.id, "role": "director_only",
                "inputs_sha256": sha256(compact(inputs).encode()), "chapters": len(chapters),
+               "profiles": profiles,
                "narration": {"opening": beat(beats[0]), "quiet": beat(low), "peak": beat(peak),
                              "ending": beat(beats[-1]),
-                             "direction": "Reserve vocal headroom for the peak. Contrast quiet passages with the turn. "
-                                          "Keep each role's baseline distinct from temporary changes of state."},
+                             "direction": direction(chinese, beats[0], peak, beats[-1], low)},
                "movement": [], "characters": [], "threads": [],
-               "omitted": {"movement": 0, "characters": 0, "threads": 0}}
-    sections = min(10, len(chapters))
-    docs = list(chapters.items())
-    movements = []
-    for index in range(sections):
-        part = docs[index * len(docs) // sections:(index + 1) * len(docs) // sections]
-        events = [b for _, doc in part for b in doc["beats"]]
-        if not events:
-            continue
-        strongest = max(events, key=lambda b: b["tension"])
-        movements.append({"from": part[0][0], "through": part[-1][0],
-                          "tension_range": [min(b["tension"] for b in events), strongest["tension"]],
-                          "dominant": Counter(b["emotion"] for b in events).most_common(1)[0][0][:60],
-                          "turn": beat(strongest)})
+               "omitted": {"movement": 0, "characters": len(roles), "threads": len(threads)}}
+    if interpretation is not None:
+        outline["interpretation"] = interpretation
+
+    # Merge the weakest cut first. Never truncate the last chapters to fit the budget.
+    cuts = stage_boundaries(docs)
+    while True:
+        outline["movement"] = movements(docs, cuts)
+        if not cuts or len(compact(outline)) <= LIMIT - 4000:
+            break
+        cuts.pop()
     characters = []
     counts = {name: len({anchor(state)[0] for state in states}) for name, states in roles.items()}
     for name in sorted(roles, key=lambda n: (-counts[n], -len(roles[n]))):
@@ -63,23 +147,28 @@ def synthesize(project, chapters, inputs):
     motifs = [{"name": name, "from": [anchor(rows[0]), rows[0]["status"]],
                "to": [anchor(rows[-1]), rows[-1]["status"], rows[-1]["note"][:120]]}
               for name, rows in sorted(threads.items(), key=lambda pair: -len(pair[1]))]
-    # Round robin keeps a long list of minor characters from crowding out motifs.
-    groups = {"movement": movements, "characters": characters, "threads": motifs}
-    for key, rows in groups.items():
-        outline["omitted"][key] = len(rows)
-    for i in range(max(map(len, groups.values()))):
-        for key, rows in groups.items():
-            if i < len(rows):
-                outline[key].append(rows[i])
-                if len(compact(outline)) > LIMIT:
-                    outline[key].pop()
-                else:
-                    outline["omitted"][key] -= 1
+    fill_details(outline, characters, motifs)
+    validated_text(outline)
+    return outline
+
+
+def validated_text(outline):
     text = compact(outline)
     if len(text) > LIMIT:
         raise ValueError("director outline metadata exceeds 10000 characters")
     validate_schema(outline, "director-outline")
-    raw = text.encode()
+    return text
+
+
+def synthesize(project, chapters, inputs, interpretation=None):
+    from director_profiles import build_profiles
+    profiles = build_profiles(project, chapters, inputs)
+    outline = assemble(project, chapters, inputs, profiles, interpretation)
+    return publish_outline(project, outline)
+
+
+def publish_outline(project, outline):
+    raw = validated_text(outline).encode()
     path = directory(project) / "outlines" / (sha256(raw) + ".json")
     atomic_write(path, raw)
     return file_ref(project, path)
@@ -94,3 +183,17 @@ def validate_outline(project, ref, inputs):
     if (outline["project_id"] != project.id or outline["chapters"] != len(project.data["chapters"])
             or outline["inputs_sha256"] != sha256(compact(inputs).encode())):
         raise ValueError("stale director outline")
+    if outline["schema_version"] == "2.0":
+        from director_profiles import validate_profiles
+        validate_profiles(project, outline["profiles"], inputs)
+        previous = 0
+        positions = {chapter["id"]: i for i, chapter in enumerate(project.data["chapters"])}
+        for stage in outline["movement"]:
+            start = positions.get(stage["from"])
+            end = positions.get(stage["through"])
+            if start != previous or end is None or end < start:
+                raise ValueError("director outline movement does not cover consecutive chapters")
+            previous = end + 1
+        if previous != len(positions):
+            raise ValueError("director outline movement missing ending")
+    return outline

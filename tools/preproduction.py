@@ -167,7 +167,7 @@ def ask(project, args, prompt, tag):
     from contextlib import contextmanager
     from execution_control import Ledger, digest
     ledger = Ledger(project)
-    stage = ("analysis" if args.command in ("analyze", "summarize-volume", "summarize-range")
+    stage = ("analysis" if args.command in ("analyze", "summarize-volume", "summarize-range", "build-bible")
              else "patch" if " patch " in tag else "script")
     duty = "analysis" if stage == "analysis" else "script"
     route, model, endpoint = engine.route_binding(args.engine, args.model, duty)
@@ -439,9 +439,23 @@ def markdown(bible):
 
 
 def build(project, args, result):
+    path = bible_path(project)
+    if path.exists() and not args.force and not args.dry_run:
+        raise ValueError("artifact exists; use --force to archive and replace: " + relative(project, path))
     chapters, volumes, inputs = all_inputs(project)
-    from director_outline import synthesize
-    outline = synthesize(project, chapters, inputs)
+    if args.director_model or args.dry_run:
+        from director_interpretation import interpret
+        outline = interpret(project, chapters, inputs, args, result)
+        if args.dry_run:
+            return
+        if inputs != all_inputs(project)[2]:
+            raise ValueError("analyses changed during director interpretation")
+    else:
+        from director_outline import synthesize
+        outline = synthesize(project, chapters, inputs)
+    director = read_json(local_path(project.root, outline["path"]))
+    result["artifacts"]["director_profiles"] = director["profiles"]["path"]
+    result["metrics"]["movements"] = len(director["movement"])
     characters = {}
     for chapter_id, doc in chapters.items():
         for char in doc["characters"]:
@@ -465,7 +479,6 @@ def build(project, args, result):
             bible["questions"].extend(f"{key}: pronunciation {p['term']}: {p['note']}" for p in document["pronunciations"])
         bible["questions"] = list(dict.fromkeys(bible["questions"]))
     validate_schema(bible, "bible")
-    path = bible_path(project)
     publish(project, path, bible, args.force)
     atomic_write(path.with_name("FINAL_BIBLE.md"), markdown(bible).encode())
     voices = {"narrator": dict(project.voices["narrator"])}
@@ -495,7 +508,10 @@ def validate_bible(project, bible):
         raise ValueError("bible does not match current project settings; rebuild it")
     if "outline" in bible:
         from director_outline import validate_outline
-        validate_outline(project, bible["outline"], bible["inputs"])
+        outline = validate_outline(project, bible["outline"], bible["inputs"])
+        if "interpretation" in outline:
+            from director_interpretation import validate_interpretation
+            validate_interpretation(project, outline)
     if bible["sources"] != sources(project, project.data["chapters"]):
         raise ValueError("bible source text changed; re-analyze affected chapters and volumes")
     if bible["schema_version"] in ("1.1", "1.2"):
@@ -526,6 +542,10 @@ def approve(project, args, result):
         raise ValueError("rebuild the draft to generate the director outline before approval")
     if bible["status"] != "draft":
         raise ValueError("bible is already approved; rebuild a draft to revise casting")
+    outline = read_json(local_path(project.root, bible["outline"]["path"]))
+    if outline["schema_version"] == "2.0":
+        from director_profiles import validate_profiles
+        validate_profiles(project, outline["profiles"], bible["inputs"], full=True)
     casting = read_json(local_path(project.root, args.input))
     validate_schema(casting, "casting")
     if casting["project_id"] != project.id or casting["bible_sha256"] != sha256(path.read_bytes()):

@@ -110,7 +110,20 @@ python tools/audiobook.py build-bible --project books/my-book/project.json
 - `artifacts/preproduction/FINAL_BIBLE.md`：可读的声音锁、角色身份、问题处置及资料索引。情节起伏、人物弧光、知情边界和原文证据留在独立的章节/卷级分析文件中。
 - `artifacts/preproduction/casting-<bible哈希>.json`：待填写的音色锁、身份映射和疑问处置表。
 
-编译器按原始章目录顺序汇集全书人物状态，不用新模型再猜一次原文。同名角色状态按章保留；无法确定是否同一人的别名不会自动合并。缺章、缺真实卷或已登记范围过期时拒绝编译。无卷书 `volumes={}`，范围资料独立保存在可选的 `ranges` 引用表，不能把范围伪装成卷或把部分资料称为全书分析。
+编译器按原始章目录顺序汇集全书人物状态。缺章、缺真实卷或已登记范围过期时拒绝编译。无卷书 `volumes={}`，范围资料独立保存在可选的 `ranges` 引用表。
+
+### 总导演 V2
+
+从回执的 `artifacts.outline` 查看全书节奏，从 `artifacts.director_profiles` 按姓名或伏笔名查找完整证据档案。人物档案按章节和 `as_of_line` 排序，旧版全章状态放在章末。声音基线取出现次数最多的画像文本，同票取最早记录。画像文字的变化会触发复核提示，实际音色由人工确认。试镜卡保留首末状态，优先抽取中间声音或状态发生变化的位置。
+
+若需要模型综合解读，在生成草稿前先预演，再根据额度执行第二条命令。
+
+```bash
+python tools/audiobook.py build-bible --project books/my-book/project.json --director-model --dry-run
+python tools/audiobook.py build-bible --project books/my-book/project.json --director-model
+```
+
+预演写入档案和提示文件，保留当前 Bible。执行时通过 `analysis` 路由发起一次请求，命中有效检查点时复用结果。已有草稿时须显式 `--force` 归档并重建。回执的 `artifacts.interpretation` 包含主题、旁白风格、各阶段的潜台词与表演建议、待核问题。模型看到总纲选取的证据，导演应对照原文核实推断。系统校验阶段顺序和范围。解读引用进入总纲 SHA，重新批准后方可用于正式制作。
 
 原项目根目录的 `FINAL_BIBLE.md` 不会被覆盖。新通用 Bible 的 JSON 是权威文件，Markdown 是派生阅读副本。
 

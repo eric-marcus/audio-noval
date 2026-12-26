@@ -170,6 +170,57 @@ class PreproductionTests(unittest.TestCase):
         self.cli("generate", "--chapter", "arrival", "--dry-run", status=1)
         self.assertTrue((self.root / result["artifacts"]["bible_markdown"]).is_file())
 
+    def test_director_interpretation_preview_cache_binding_and_scope(self):
+        self.analyze_all()
+        self.volumes()
+        with patch("model_client.call_with_retries") as model:
+            preview = self.cli("build-bible", "--director-model", "--dry-run")
+            model.assert_not_called()
+            prompt = (self.root / preview["artifacts"]["prompts"] / "part-001.txt").read_text()
+            self.assertLessEqual(len(prompt), 12000)
+            stages = json.loads(prompt.splitlines()[-1])["movement"]
+            body = {"theme": "DIRECTOR_ONLY_THEME", "narration": "Measured pace", "uncertainties": [],
+                    "movements": [{"from": m["from"], "through": m["through"], "subtext": "Unease",
+                                   "delivery": "Leave room for the response"} for m in stages]}
+            model.return_value = json.dumps(body)
+            draft = self.cli("build-bible", "--director-model")
+            self.assertEqual(model.call_args.kwargs["duty"], "analysis")
+            self.assertEqual(model.call_args.args[0], prompt)
+            rebuilt = self.cli("build-bible", "--director-model", "--force")
+            self.assertTrue(rebuilt["metrics"]["director_cache_hit"])
+            self.assertEqual(rebuilt["artifacts"]["outline"], draft["artifacts"]["outline"])
+            model.assert_called_once()
+        casting_path = self.root / draft["artifacts"]["casting"]
+        casting = read_json(casting_path)
+        casting["reviewer"] = "test"
+        casting["voices"]["keeper"]["id"] = "approved-keeper"
+        write_json(casting_path, casting)
+        self.cli("approve-bible", "--input", draft["artifacts"]["casting"])
+        from production_batch import director_packet
+        project = Project(self.config)
+        outline = read_json(self.root / draft["artifacts"]["bible"])["outline"]
+        packet = director_packet(project, [project.chapter("arrival")], 3000, outline)
+        advice = [item for item in packet["materials"] if item["kind"] == "director_interpretation"]
+        self.assertEqual([item["from"] for item in advice], ["arrival"])
+        self.assertEqual(advice[0]["delivery"], "Leave room for the response")
+        output = self.cli("generate", "--chapter", "arrival", "--dry-run")
+        writer = next((self.root / output["artifacts"]["prompts"]).glob("*.txt")).read_text()
+        self.assertNotIn("DIRECTOR_ONLY_THEME", writer)
+        (self.root / draft["artifacts"]["interpretation"]).write_text("{}")
+        denied = self.cli("generate", "--chapter", "arrival", "--dry-run", status=1)
+        self.assertIn("interpretation changed", denied["errors"][0])
+
+    def test_director_rejects_invented_movement_before_publication(self):
+        self.analyze_all()
+        self.volumes()
+        body = {"theme": "Home", "narration": "Measured pace", "uncertainties": [],
+                "movements": [{"from": "missing", "through": "loss", "subtext": "Unease",
+                               "delivery": "Pause"}]}
+        with patch("model_client.call_with_retries", return_value=json.dumps(body)):
+            error = self.cli("build-bible", "--director-model", status=1)
+        self.assertIn("ordered movements", error["errors"][0])
+        self.assertFalse(prep.bible_path(Project(self.config)).exists())
+
     def test_missing_chapter_or_volume_blocks_bible(self):
         self.cli("build-bible", status=1)
         self.analyze_all()
