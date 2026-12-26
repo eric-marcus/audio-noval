@@ -16,7 +16,7 @@
 
 范围试制与多 worker 批量入口见 [BATCH_PRODUCTION.md](docs/BATCH_PRODUCTION.md)：自动从指定范围选出张力峰值、爆发上升与安静反差，实际样本听审后确认风格；主 agent 管理较广情节脉络并逐波审核，worker 默认最多两章后退出，新任务启用新进程，不续接对话历史。
 
-通用入口是 `tools/audiobook.py`。它不依赖某本书的角色名、Bible Markdown 章节或固定目录结构。当前支持 Fish Audio 合成，模型调用支持 DeepSeek API、CCode 和 Claude CLI。剧本和听审格式独立于服务商；其他 TTS 服务商需要新增渲染适配器。
+通用入口是 `tools/audiobook.py`。它不依赖某本书的角色名、Bible Markdown 章节或固定目录结构。当前支持 Fish Audio 合成，文本模型通过 Sol 和 Luna 的兼容端点调用。剧本和听审格式独立于服务商；其他 TTS 服务商需要新增渲染适配器。
 
 ## 试镜、表演和自动质检
 
@@ -37,7 +37,7 @@ pip install -r requirements.txt
 # 需要声音 QC 时：pip install -r requirements-qc.txt
 ```
 
-密钥通过环境变量注入，不写入项目 JSON。默认 `--engine auto` 使用 `AUDIOBOOK_TEXT_ENGINE`，未设置时固定为 DeepSeek。CCode 和 Claude 分别要求 `AUDIOBOOK_CCODE_MODEL` 和 `AUDIOBOOK_CLAUDE_MODEL`。缺少凭据或模型不可用时停止，不自动切换。
+文本任务按职责分别使用 Sol 与 Luna。首次使用请配置[本地端点、双重额度授权与批次预算](docs/EXECUTION_CONTROL.md)。模型调用在额度缺失或过期时暂停。密钥通过环境注入。
 
 ## 新建一本书
 
@@ -101,7 +101,7 @@ python tools/audiobook.py render --project examples/minimal/project.json --chapt
 
 ```bash
 # 分块生成；生成完仍需人工对照原文和选声
-python tools/audiobook.py generate --project books/my-book/project.json --chapter chapter-001 --engine deepseek
+python tools/audiobook.py generate --project books/my-book/project.json --chapter chapter-001 --engine auto
 
 # 校验结果返回 metrics.plan_sha256；人工复核的是这个版本
 python tools/audiobook.py validate --project books/my-book/project.json --chapter chapter-001

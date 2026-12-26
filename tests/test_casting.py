@@ -22,6 +22,8 @@ from preproduction import analysis_path, wrap
 
 class CastingTests(unittest.TestCase):
     def setUp(self):
+        from test_pipeline import offline_routes
+        offline_routes(self)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve() / "book"

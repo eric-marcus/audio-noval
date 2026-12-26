@@ -1,10 +1,4 @@
-"""Book-independent model transport: DeepSeek API, CCode and Claude CLI.
-
-The generic pipeline calls :func:`call_with_retries` and :func:`extract_json`
-through this module. It never imports FINAL_BIBLE, speaker aliases, volume
-paths or any book title; callers set the module-level ``ROOT``,
-``USAGE_LOG`` and ``MODEL_SLOT_DIR`` for the active project before calling.
-"""
+"""Bounded Sol and Luna chat-completion clients for the audiobook pipeline."""
 import fcntl
 import http.client
 import json
@@ -15,7 +9,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -209,25 +203,22 @@ def _model_call_slot():
             os.close(fd)
 
 
-def call_deepseek(prompt, model, timeout, tag="", attempt=1):
-    """One stateless chat call.  Static rules come first in the prompt so the
-    chunks of one chapter share a cached prefix (DeepSeek bills cache hits at
-    a fraction of the miss price)."""
+def _call_endpoint(prompt, model, timeout, tag, attempt, engine):
     started = time.monotonic()
-    effective_model = model or os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
-    key = os.environ.get("DEEPSEEK_API_KEY")
+    effective_model = model
+    key = os.environ.get(engine.upper() + "_API_KEY")
     if not key:
-        message = "DEEPSEEK_API_KEY is not set (or use --engine ccode)"
-        _record_usage(tag, "deepseek", effective_model, (time.monotonic() - started) * 1000,
+        message = f"{engine.upper()}_API_KEY is not set"
+        _record_usage(tag, engine, effective_model, (time.monotonic() - started) * 1000,
                       {}, "error", "auth", attempt)
         raise ModelCallError(message, kind="auth")
-    base = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
+    base = endpoint(engine)
     body = {
         "model": effective_model,
         "messages": [{"role": "user", "content": prompt}],
         "response_format": {"type": "json_object"},
-        "max_tokens": int(os.environ.get("DEEPSEEK_MAX_TOKENS", "8192")),
-        "temperature": float(os.environ.get("DEEPSEEK_TEMPERATURE", "0.7")),
+        "max_tokens": int(os.environ.get("AUDIOBOOK_MAX_TOKENS", "8192")),
+        "temperature": float(os.environ.get("AUDIOBOOK_TEMPERATURE", "0.7")),
         "stream": False,
     }
     req = urllib.request.Request(f"{base}/chat/completions", data=json.dumps(body).encode("utf-8"),
@@ -235,30 +226,33 @@ def call_deepseek(prompt, model, timeout, tag="", attempt=1):
                                           "Content-Type": "application/json"})
 
     def fail(message, kind, status=None, retry_after=None, usage=None):
-        _record_usage(tag, "deepseek", effective_model, (time.monotonic() - started) * 1000,
+        _record_usage(tag, engine, effective_model, (time.monotonic() - started) * 1000,
                       usage or {}, "error", kind, attempt)
         raise ModelCallError(message, kind=kind, status=status,
                              retry_after=retry_after, usage=usage)
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        from astra_audio import _NoRedirect
+        with urllib.request.build_opener(_NoRedirect()).open(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         try:
             detail = exc.read().decode("utf-8", "replace")[:800]
         except Exception:
             detail = ""
-        message = f"deepseek HTTP {exc.code}: {detail}"
+        message = f"text provider HTTP {exc.code}: {detail}"
         fail(message, _classify_model_error(message, exc.code), exc.code,
              _parse_retry_after(exc.headers.get("Retry-After") if exc.headers else None))
     except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
-        message = f"deepseek unreachable: {exc}"
+        message = f"text provider unreachable: {exc}"
         kind = "timeout" if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower() else "provider_error"
         fail(message, kind)
     try:
         data = json.loads(raw)
     except ValueError as exc:
-        fail(f"deepseek returned invalid JSON: {exc}", "invalid_output")
+        fail(f"text provider returned invalid JSON: {exc}", "invalid_output")
+    if data.get("model", effective_model) != effective_model:
+        fail("provider returned a different model", "invalid_output")
     raw_usage = data.get("usage") or {}
     hit = _int_value(raw_usage.get("prompt_cache_hit_tokens"))
     usage = {
@@ -271,90 +265,48 @@ def call_deepseek(prompt, model, timeout, tag="", attempt=1):
     }
     choice = (data.get("choices") or [{}])[0]
     if choice.get("finish_reason") == "length":
-        fail("deepseek output hit max_tokens; lower --chunk-chars", "truncated", usage=usage)
+        fail("text provider output hit max_tokens; lower --chunk-chars", "truncated", usage=usage)
     content = (choice.get("message") or {}).get("content") or ""
     if not content.strip():
-        fail("deepseek returned no content", "invalid_output", usage=usage)
-    _record_usage(tag, "deepseek", effective_model, (time.monotonic() - started) * 1000,
+        fail("text provider returned no content", "invalid_output", usage=usage)
+    _record_usage(tag, engine, effective_model, (time.monotonic() - started) * 1000,
                   usage, "success", attempt=attempt)
     return content
 
 
-def resolve_engine(engine):
-    if engine == "auto":
-        return os.environ.get("AUDIOBOOK_TEXT_ENGINE", "deepseek")
-    return engine
+def endpoint(engine):
+    from urllib.parse import urlsplit
+    from execution_control import Paused
+    value = os.getenv(engine.upper() + "_BASE_URL", "").rstrip("/")
+    parts = urlsplit(value)
+    if (not parts.hostname or parts.username or parts.password or parts.query or parts.fragment or
+            not (parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"}))):
+        raise Paused(f"route_unavailable: configure {engine.upper()}_BASE_URL")
+    return value
 
 
-def text_route(engine, model):
-    engine = resolve_engine(engine)
-    if engine not in {"deepseek", "ccode", "claude"}:
-        raise ValueError("unsupported text engine")
-    default = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat") if engine == "deepseek" else None
-    pinned = os.environ.get("AUDIOBOOK_" + engine.upper() + "_MODEL", default)
-    if not pinned or not pinned.strip() or (model and model != pinned) or "astra" in pinned.lower():
-        raise ValueError(f"requested model is outside the pinned {engine} route")
-    return engine, pinned
+def text_route(engine, model, duty="sol"):
+    from execution_control import Paused
+    if duty not in {"sol", "luna"} or engine not in {"auto", duty}:
+        raise Paused("requested engine does not match assigned duty")
+    pinned = os.getenv(duty.upper() + "_MODEL", "").strip()
+    if not pinned or "astra" in pinned.lower() or model and pinned != model:
+        raise Paused(f"route_unavailable: configure {duty.upper()}_MODEL")
+    return duty, pinned
+
+
+def route_binding(engine, model, duty="sol"):
+    from execution_control import digest
+    engine, model = text_route(engine, model, duty)
+    return [engine, model, digest(endpoint(engine))]
 
 
 def call_engine(prompt, engine, model, timeout, tag="", max_turns=3, attempt=1):
-    engine = resolve_engine(engine)
-    with _model_call_slot():
-        if engine == "deepseek":
-            return call_deepseek(prompt, model, timeout, tag, attempt=attempt)
-        if engine == "ccode":
-            cmd = ["ccode", "-p", "--output-format", "json", "--max-turns", str(max_turns),
-                   "--no-session-persistence", "--mode", "plan"]
-            prompt = CCODE_INSTRUCTIONS + prompt
-        elif engine == "claude":
-            cmd = ["claude", "-p", "--max-turns", str(max_turns), "--no-session-persistence", "--tools", "", "--output-format", "json", "--permission-mode", "plan"]
-            prompt = CCODE_INSTRUCTIONS + prompt
-        else:
-            raise SystemExit(f"unknown engine {engine!r}")
-        if model:
-            cmd += ["--model", model]
-
-        started = time.monotonic()
-        try:
-            proc = subprocess.run(cmd, input=prompt, text=True, capture_output=True,
-                                  timeout=timeout, cwd=str(ROOT))
-        except subprocess.TimeoutExpired as exc:
-            _record_usage(tag, engine, model, (time.monotonic() - started) * 1000,
-                          {}, "error", "timeout", attempt, max_turns)
-            raise ModelCallError(f"{engine} timed out after {timeout}s: {exc}", kind="timeout") from exc
-        except OSError as exc:
-            _record_usage(tag, engine, model, (time.monotonic() - started) * 1000,
-                          {}, "error", "config", attempt, max_turns)
-            raise ModelCallError(f"{engine} is unavailable: {exc}", kind="config") from exc
-
-        raw = proc.stdout.strip()
-        try:
-            outer = json.loads(raw)
-        except ValueError:
-            outer = None
-        usage = _outer_usage(outer)
-        elapsed_ms = (time.monotonic() - started) * 1000
-        if isinstance(outer, dict) and "result" in outer:
-            if outer.get("is_error"):
-                message = str(outer.get("result"))[:1500]
-                kind = _classify_model_error(f"{outer.get('subtype', '')} {message}")
-                _record_usage(tag, engine, model, elapsed_ms, usage, "error", kind, attempt, max_turns)
-                raise ModelCallError(message, kind=kind, usage=usage)
-            _record_usage(tag, engine, model, elapsed_ms, usage, "success",
-                          attempt=attempt, max_turns=max_turns)
-            return str(outer["result"])
-        if proc.returncode != 0:
-            detail = "\n".join(x for x in (raw, proc.stderr.strip()) if x)
-            message = (detail or "engine failed")[-1500:]
-            kind = _classify_model_error(message, proc.returncode if 400 <= proc.returncode < 600 else None)
-            _record_usage(tag, engine, model, elapsed_ms, usage, "error", kind, attempt, max_turns)
-            raise ModelCallError(message, kind=kind, usage=usage)
-        if not raw:
-            _record_usage(tag, engine, model, elapsed_ms, usage, "error", "invalid_output", attempt, max_turns)
-            raise ModelCallError("engine returned no output", kind="invalid_output", usage=usage)
-        _record_usage(tag, engine, model, elapsed_ms, usage, "success",
-                      attempt=attempt, max_turns=max_turns)
-        return raw
+    from execution_control import Paused
+    if engine not in {"sol", "luna"}:
+        raise Paused("no automatic substitution")
+    text_route(engine, model, engine)
+    return _call_endpoint(prompt, model, timeout, tag, attempt, engine)
 
 
 def call_with_retries(prompt, engine, model, timeout, tag="", retries=1,
@@ -363,7 +315,9 @@ def call_with_retries(prompt, engine, model, timeout, tag="", retries=1,
     retry_kinds = set(retry_kinds or _RETRYABLE_CALL_KINDS)
     for attempt in range(retries + 1):
         try:
-            with meter() if meter else nullcontext() as outcome:
+            if meter is None:
+                raise Paused("execution meter required")
+            with _model_call_slot(), meter() as outcome:
                 text = call_engine(prompt, engine, model, timeout, tag,
                                    max_turns=max_turns, attempt=attempt + 1)
                 if outcome is not None:

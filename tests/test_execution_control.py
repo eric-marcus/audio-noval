@@ -60,8 +60,8 @@ class ExecutionControlTests(unittest.TestCase):
             with patch.dict(os.environ, {"AUDIOBOOK_QUOTA_FILE": str(path),
                                          "AUDIOBOOK_REQUIRE_QUOTA_METER": "1"}, clear=True):
                 with self.assertRaisesRegex(Paused, "quota_low"):
-                    self.ledger.reserve("analysis", "arrival", "blocked", model="deepseek/deepseek-chat")
-        event = self.ledger.reserve("analysis", "arrival", "analysis", model="deepseek/deepseek-chat")
+                    self.ledger.reserve("analysis", "arrival", "blocked", model="sol/offline-sol")
+        event = self.ledger.reserve("analysis", "arrival", "analysis", model="sol/offline-sol")
         self.ledger.finish(event)
         row = self.ledger.report()["stages"][0]
         self.assertIsNone(row["known_credits"])
@@ -70,10 +70,10 @@ class ExecutionControlTests(unittest.TestCase):
     @patch.dict(os.environ, {"AUDIOBOOK_MAX_MODEL_CALLS": "2"})
     def test_model_calls_stop_at_scope_cap(self):
         for n in range(2):
-            event = self.ledger.reserve("analysis", "same-chapter", f"task-{n}", model="deepseek/deepseek-chat")
+            event = self.ledger.reserve("analysis", "same-chapter", f"task-{n}", model="sol/offline-sol")
             self.ledger.finish(event)
         with self.assertRaisesRegex(Paused, "scope model call budget"):
-            self.ledger.reserve("script", "same-chapter", "new task", model="deepseek/deepseek-chat")
+            self.ledger.reserve("script", "same-chapter", "new task", model="sol/offline-sol")
 
     def test_unchanged_clip_cannot_be_billed_as_relisten(self):
         self.ledger.finish(self.ledger.reserve("art", "a", "same", duration=100, amount=5, target="x"))
@@ -111,13 +111,14 @@ class ExecutionControlTests(unittest.TestCase):
                     meter.write_text(json.dumps({"remaining_percent": remaining, "included_only": True,
                                                  "observed_at": time.time() - age}))
                 with self.assertRaisesRegex(Paused, "quota_"):
-                    self.ledger.reserve("analysis", "chapter", "test", model="deepseek/chat")
-                self.ledger.reserve("analysis", "chapter", "test", model="deepseek/chat", cached=True)
+                    self.ledger.reserve("analysis", "chapter", "test", model="luna/offline-luna")
+                self.ledger.reserve("analysis", "chapter", "test", model="luna/offline-luna", cached=True)
                 self.assertEqual(self.ledger.report()["stages"][0]["reserved"], 0)
 
     def test_no_automatic_upgrade_or_unpinned_cli(self):
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(model_client.text_route("auto", None), ("deepseek", "deepseek-chat"))
+            with self.assertRaises(Paused):
+                model_client.text_route("auto", None)
             with self.assertRaises(ValueError):
                 model_client.text_route("claude", None)
             os.environ["AUDIOBOOK_CCODE_MODEL"] = "astra"
@@ -162,3 +163,106 @@ print(json.dumps({'metrics':{},'status':'ok'}))
             scheduler_time.sleep.assert_called_once()
         self.assertEqual(read_json(folder / "status.json")["attempt"], 2)
         self.assertEqual(read_json(folder / "result.json")["status"], "ok")
+
+    def test_independent_meter_and_provider_block_before_network(self):
+        from types import SimpleNamespace
+        from preproduction import ask
+        args = SimpleNamespace(command="analyze", engine="auto", model=None, timeout=1)
+        meter = self.fixture.root / "new.json"
+        with patch.dict(os.environ, {"AUDIOBOOK_QUOTA_FILE": str(meter)}), \
+                patch("model_client.urllib.request.build_opener") as network:
+            for age, percent in [(None, 100), (301, 100), (0, 20)]:
+                if age is not None:
+                    meter.write_text(json.dumps(dict(observed_at=time.time()-age, remaining_percent=percent,
+                                                     included_only=True)))
+                with self.assertRaises(Paused):
+                    ask(self.project, args, "test", "arrival analysis 1")
+            meter.write_text(json.dumps(dict(observed_at=time.time(), remaining_percent=80, included_only=True)))
+            with patch.dict(os.environ, {"AUDIOBOOK_PROVIDER_FILE": str(meter)}):
+                with self.assertRaisesRegex(Paused, "provider_luna"):
+                    ask(self.project, args, "test", "arrival analysis 1")
+            network.assert_not_called()
+            event = self.ledger.reserve("analysis", "a", "ready", model="luna/offline-luna")
+            self.ledger.finish(event)
+
+    def test_crash_boundaries_do_not_reissue_or_reset(self):
+        from execution_control import limits
+        self.ledger.approve("approved", limits(calls=3), {"route":"sol"})
+        for n, point in enumerate(("before_send", "after_send", "before_receipt")):
+            def issue():
+                return Ledger(self.project).reserve("script", "a", point, model="sol/offline-sol", batch="approved")
+            event = issue()
+            if n:
+                self.ledger.sending(event)
+            if n == 2:
+                self.ledger.finish(event, status="unknown")
+            with self.assertRaises(Paused):
+                issue()
+            self.assertEqual(self.ledger.usage("approved")["calls"], n+1)
+            self.ledger.reconcile(event, point, status="ok")
+            self.ledger.reconcile(event, point, status="ok")
+            with self.assertRaises(Paused):
+                issue()
+        with self.assertRaises(Paused):
+            self.ledger.approve("approved", limits(calls=4), {"route":"sol"})
+
+    def test_retry_preserves_previous_holds(self):
+        for number in range(3):
+            event = self.ledger.reserve("analysis", "a", "same", model="luna/offline-luna")
+            self.ledger.sending(event)
+            self.ledger.finish(event, status="unknown")
+            self.ledger.reconcile(event, str(number), status="retry")
+        with self.assertRaises(Paused):
+            self.ledger.reserve("analysis", "a", "same", model="luna/offline-luna")
+
+    def test_job_restart_keeps_attempt_and_unknown_state(self):
+        folder = self.fixture.root / "job"
+        folder.mkdir()
+        argv = ["machine-qc"]
+        from execution_control import digest
+        from pipeline_contract import file_sha256, write_json
+        write_json(folder / "status.json", dict(project=file_sha256(self.project.path), task=digest(argv),
+                   state="running", attempt=2))
+        with patch("background.subprocess.Popen") as spawn:
+            for _ in range(2):
+                self.assertEqual(background.supervise(self.project, folder, argv), 3)
+            spawn.assert_not_called()
+        self.assertEqual(read_json(folder / "status.json")["attempt"], 2)
+
+    def test_quota_and_price_rechecked_immediately_before_send(self):
+        meter = self.fixture.root / "supplier-update.json"
+        for key in ("AUDIOBOOK_QUOTA_FILE", "AUDIOBOOK_PROVIDER_FILE"):
+            event = self.ledger.reserve("script", "arrival", key, model="sol/offline-sol")
+            meter.write_text("{}")
+            with patch.dict(os.environ, {key: str(meter)}):
+                with self.assertRaises(Paused):
+                    self.ledger.sending(event)
+            with self.ledger.db() as db:
+                self.assertEqual(db.execute("SELECT status FROM events WHERE id=?", (event,)).fetchone()[0],
+                                 "unsent")
+            with self.assertRaises(Paused):
+                self.ledger.sending(event)
+        self.assertEqual(self.ledger.report()["stages"][0]["reserved"], 0)
+
+    def test_job_rejects_endpoint_drift_without_dispatch(self):
+        from execution_control import digest
+        from pipeline_contract import file_sha256, write_json
+        folder = self.fixture.root / "job"
+        folder.mkdir()
+        argv = ["analyze"]
+        write_json(folder / "status.json", dict(project=file_sha256(self.project.path), task=digest(argv),
+                   state="waiting_for_quota", route=background.route_fingerprint(argv[0]), attempt=1))
+        with patch.dict(os.environ, {"LUNA_BASE_URL": "https://changed.invalid/v1"}), \
+                patch("background.subprocess.Popen") as spawn:
+            self.assertEqual(background.supervise(self.project, folder, argv), 3)
+            spawn.assert_not_called()
+        self.assertEqual(read_json(folder / "status.json")["resume_when"], "restore_approved_route")
+
+    def test_duties_are_exclusive_and_cannot_escalate(self):
+        self.assertEqual(model_client.route_binding("auto", None, "luna")[:2], ["luna", "offline-luna"])
+        self.assertEqual(model_client.route_binding("auto", None, "sol")[:2], ["sol", "offline-sol"])
+        for route, duty in [("sol", "luna"), ("luna", "sol"), ("astra", "sol")]:
+            with self.assertRaises(Paused):
+                model_client.route_binding(route, None, duty)
+        with patch.dict(os.environ, {"LUNA_MODEL": "astra"}), self.assertRaises(Paused):
+            model_client.route_binding("auto", None, "luna")

@@ -135,12 +135,9 @@ def child(command, env=None):
 
 def checkpoint_dir(project, chapter, args, source_sha, prepared):
     """Bind reusable work to the whole generation request, except the disposable worker lease."""
-    from model_client import CCODE_INSTRUCTIONS, text_route
-    engine, model = text_route(args.engine, args.model)
-    settings = {k: os.environ.get(k) for k in (
-        "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL", "DEEPSEEK_MAX_TOKENS", "DEEPSEEK_TEMPERATURE"
-    )} if engine == "deepseek" else {"cli_instructions": CCODE_INSTRUCTIONS}
-    identity = [engine, model, settings, source_sha, sha256(project.path.read_bytes()),
+    from model_client import route_binding
+    engine, model, settings = route_binding(args.engine, args.model)
+    identity = [engine, model, settings, os.getenv("AUDIOBOOK_TEMPERATURE"), os.getenv("AUDIOBOOK_MAX_TOKENS"), source_sha, sha256(project.path.read_bytes()),
                 args.worker_ticket, [packet["prompt_sha256"] for _, packet in prepared]]
     key = sha256(json.dumps(identity, sort_keys=True).encode())
     return project.plan_path(chapter).parent / "generation-checkpoints" / key
@@ -305,9 +302,9 @@ def operate(args, project, chapter, result):
                             record["sha256"] != sha256(json.dumps(body, sort_keys=True).encode())):
                         raise ValueError(f"generation checkpoint changed for chunk {i}")
                     from execution_control import Ledger, digest
-                    from model_client import text_route
-                    route, model = text_route(args.engine, args.model)
-                    Ledger(project).reserve("script", chapter["id"], digest([prompt, route, model]),
+                    from model_client import route_binding
+                    route, model, endpoint = route_binding(args.engine, args.model)
+                    Ledger(project).reserve("script", chapter["id"], digest([prompt, route, model, endpoint]),
                                             cached=True, model=f"{route}/{model}")
                     result["metrics"]["reused_chunks"] += 1
                 else:
@@ -477,15 +474,17 @@ def operate(args, project, chapter, result):
             from execution_control import Ledger, digest
             ledger = Ledger(project)
             count = result["metrics"]["to_synthesize"]
-            task = digest([plan_sha, impact["synthesize_runs"], args.redo, effective_select])
+            task = digest([plan_sha, args.redo, effective_select, getattr(args, "execution_round", None)])
             event = ledger.reserve("render", chapter["id"], task, model=model,
                                    amount=count or len(_runs), budget=count or None,
                                    input_size=sum(len(r["compiled"]) for r in _runs),
                                    purpose=args.redo or "approved plan", cached=not count)
             if result["metrics"]["cached"] and count:
                 ledger.reserve("render", chapter["id"], task, amount=result["metrics"]["cached"], cached=True)
+            if count:
+                ledger.sending(event)
             proc = child(command, env)
-            ledger.finish(event, status="failed" if proc.returncode else "ok")
+            ledger.finish(event, status="unknown" if proc.returncode else "ok")
         result["metrics"]["exit_code"] = proc.returncode
         for line in proc.stdout.splitlines():
             if line.startswith("OUTPUT_DIR="):
@@ -590,6 +589,8 @@ def main(argv=None):
         else:
             cmd.add_argument("--chapter", dest="members", action="append", required=True,
                              help="repeat for each chapter with a reviewed plan")
+            cmd.add_argument("--max-model-calls", type=int, default=20)
+            cmd.add_argument("--max-provider-microusd", type=int, default=0)
             cmd.add_argument("--max-syntheses", type=int, default=0, help="total new run takes including repairs")
             cmd.add_argument("--max-redos", type=int, default=1, help="extra localized renders per chapter")
             cmd.add_argument("--approved-batch-sha256", help="execute/resume this exact preview, otherwise dry run")
@@ -610,7 +611,7 @@ def main(argv=None):
         if name == "review":
             cmd.add_argument("--input", required=True, help="relative review JSON path")
         if name == "generate":
-            cmd.add_argument("--engine", choices=["auto", "deepseek", "ccode", "claude"], default="auto")
+            cmd.add_argument("--engine", choices=["auto", "sol", "luna"], default="auto")
             cmd.add_argument("--model")
             cmd.add_argument("--timeout", type=int, default=900)
             cmd.add_argument("--chunk-chars", type=int, default=4000)
@@ -686,10 +687,12 @@ def main(argv=None):
             cmd.add_argument("--input", required=True)
         if name in ("pilot-build", "batch-run"):
             cmd.add_argument("--dry-run", action="store_true")
-            cmd.add_argument("--engine", choices=["auto", "deepseek", "ccode", "claude"], default="auto")
+            cmd.add_argument("--engine", choices=["auto", "sol", "luna"], default="auto")
             cmd.add_argument("--model")
             cmd.add_argument("--timeout", type=int, default=900)
         if name == "batch-create":
+            cmd.add_argument("--max-model-calls", type=int, default=20)
+            cmd.add_argument("--max-provider-microusd", type=int, default=0)
             cmd.add_argument("--style-approval", required=True)
             cmd.add_argument("--chapters-per-worker", type=int, default=2)
             cmd.add_argument("--parallel", type=int, default=1)
@@ -732,7 +735,7 @@ def main(argv=None):
             choice = cmd.add_mutually_exclusive_group()
             choice.add_argument("--input", help="import an external Analysis v1 instead of calling a model")
             choice.add_argument("--dry-run", action="store_true")
-            cmd.add_argument("--engine", choices=["auto", "deepseek", "ccode", "claude"], default="auto")
+            cmd.add_argument("--engine", choices=["auto", "sol", "luna"], default="auto")
             cmd.add_argument("--model")
             cmd.add_argument("--timeout", type=int, default=900)
         if name == "analyze":
@@ -776,6 +779,7 @@ def main(argv=None):
         result["status"] = "partial"
         result["metrics"]["paused"] = True
         result["metrics"]["quota_pause"] = str(exc).startswith("quota_")
+        result["metrics"]["pause_reason"] = str(exc).split(":")[0]
         result["errors"].append(str(exc))
     except Exception as exc:  # noqa: BLE001 -- CLI boundary always returns a structured error.
         result["status"] = "error"

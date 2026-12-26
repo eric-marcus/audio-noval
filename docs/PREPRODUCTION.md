@@ -44,7 +44,7 @@ python tools/audiobook.py index-sources --project books/my-book/project.json --s
 # 先看编号原文、抽取提示和输出结构，不调用模型
 python tools/audiobook.py analyze --project books/my-book/project.json --chapter volume-001-001 --dry-run
 # 正式抽取；对目录中的每章执行
-python tools/audiobook.py analyze --project books/my-book/project.json --chapter volume-001-001 --engine deepseek
+python tools/audiobook.py analyze --project books/my-book/project.json --chapter volume-001-001 --engine auto
 ```
 
 `analyze` 不需要先选好角色音色。模型读取原文分块，输出 Analysis v1：
@@ -71,7 +71,7 @@ python tools/audiobook.py analyze --project books/my-book/project.json --chapter
 
 ```bash
 python tools/audiobook.py summarize-range --project books/my-book/project.json --range-id opening --from-chapter chapter-0001 --to-chapter chapter-0010 --dry-run
-python tools/audiobook.py summarize-range --project books/my-book/project.json --range-id opening --from-chapter chapter-0001 --to-chapter chapter-0010 --engine deepseek
+python tools/audiobook.py summarize-range --project books/my-book/project.json --range-id opening --from-chapter chapter-0001 --to-chapter chapter-0010 --engine auto
 ```
 
 范围按目录顺序包含两端，`scope=range`，保存于 `preproduction/ranges/<ID>.json`。成功发布后登记 `preproduction.ranges`，不改章节卷信息。范围允许重叠，既不是原文卷也不是 worker 批次。`--input`、分层汇总和来源校验与卷汇总相同；预演不登记配置。未建立范围分析不阻止无卷 Bible；已经登记的范围必须有效，变更后要重编译 Bible。主 agent 的预算内脉络资料可引用范围弧光，worker 仍只接收局部上下文。
@@ -81,7 +81,7 @@ python tools/audiobook.py summarize-range --project books/my-book/project.json -
 ```bash
 # 该卷所有章节分析通过后
 python tools/audiobook.py summarize-volume --project books/my-book/project.json --volume volume-001 --dry-run
-python tools/audiobook.py summarize-volume --project books/my-book/project.json --volume volume-001 --engine deepseek
+python tools/audiobook.py summarize-volume --project books/my-book/project.json --volume volume-001 --engine auto
 ```
 
 卷级分析以有序的章节分析为输入，提取卷的起承转合、情绪峰谷、角色转折、关系变化和伏笔闭环，同时保留原文引用。默认每批 8 个分析，分层汇总直到得到卷级结果，可用 `--batch-size` 调整；预演只生成当前第一层提示，结果里 `later_rounds=true` 表示之后还有汇总层。

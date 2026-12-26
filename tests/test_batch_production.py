@@ -21,10 +21,19 @@ from production_quality import CRITERIA
 
 class BatchProductionTests(unittest.TestCase):
     def setUp(self):
+        from test_pipeline import offline_routes
+        offline_routes(self)
         self.book = fixture.PreproductionTests()
         self.book.setUp()
         self.addCleanup(self.book.doCleanups)
         self.root, self.config = self.book.root, self.book.config
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            self.port = sock.getsockname()[1]
+        route = patch.dict(os.environ, {"SOL_BASE_URL": f"http://127.0.0.1:{self.port}"})
+        route.start()
+        self.addCleanup(route.stop)
         self.cli = self.book.cli
         self.style = {"id": "restrained", "direction": "Restrained dramatic acting; leave room for quiet release."}
         write_json(self.root / "style.json", self.style)
@@ -152,11 +161,11 @@ class BatchProductionTests(unittest.TestCase):
                 with guard:
                     in_flight -= 1
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "offline-fixture-only", "DEEPSEEK_BASE_URL": f"http://127.0.0.1:{server.server_port}"}):
+            with patch.dict(os.environ, {"SOL_API_KEY": "offline-fixture-only", "SOL_BASE_URL": f"http://127.0.0.1:{server.server_port}"}):
                 yield prompts, active
         finally:
             server.shutdown()
@@ -243,7 +252,7 @@ class BatchProductionTests(unittest.TestCase):
         self.audition()
         self.batch("--parallel", "2", "--chapters-per-worker", "1")
         with self.model(require_parallel=True) as (prompts, parallel):
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek", "--timeout", "20")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol", "--timeout", "20")
         self.assertTrue(parallel.is_set(), "requests should overlap across independent workers")
         self.assertEqual(len(prompts), 2)
         self.assertTrue(all(self.style["direction"] in p for p in prompts))
@@ -271,10 +280,10 @@ class BatchProductionTests(unittest.TestCase):
         self.audition()
         self.batch("--parallel", "1")
         with self.model(fail=True):
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek", status=3)
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol", status=3)
         before = read_json(self.batch_folder / "state.json")["jobs"]["worker-001"]
         with self.model():
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek", "--retry")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol", "--retry")
         after = read_json(self.batch_folder / "state.json")["jobs"]["worker-001"]
         self.assertEqual(after["status"], "awaiting_supervisor")
         self.assertNotEqual(before["attempts"][-1]["id"], after["attempts"][-1]["id"])
@@ -285,9 +294,9 @@ class BatchProductionTests(unittest.TestCase):
         self.audition()
         self.batch("--parallel", "1")
         with self.model() as (prompts, _event):
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol")
             self.director_review("worker-001")
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol")
         self.assertEqual(len(prompts), 3)
         state = read_json(self.batch_folder / "state.json")
         self.assertEqual(len(state["jobs"]["worker-002"]["outputs"]), 2)
@@ -299,12 +308,12 @@ class BatchProductionTests(unittest.TestCase):
         self.audition()
         self.batch("--parallel", "1")
         with self.model() as (prompts, _event):
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol")
             original = read_json(self.root / "artifacts/arrival/plan.json")
             self.director_review("worker-001", "needs_changes", [{"chapter_id": "arrival", "start_line": 1,
                                                                     "end_line": 1, "at": "sc01#1", "text": "MORE_RESTRAINED_OPENING"}])
             self.cli("batch-run", "--batch", self.batch_path, "--dry-run", "--retry")
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek", "--retry")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol", "--retry")
         self.assertNotIn("MORE_RESTRAINED_OPENING", prompts[0])
         self.assertIn("MORE_RESTRAINED_OPENING", prompts[1])
         revised = read_json(self.root / "artifacts/arrival/plan.json")
@@ -331,7 +340,7 @@ class BatchProductionTests(unittest.TestCase):
         data["context_budget"] = {"max_support_chars": 0}
         write_json(self.config, data)
         with self.model() as (prompts, _event):
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek", status=1)
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol", status=1)
         self.assertEqual(prompts, [])
 
     def test_render_configuration_change_requires_new_audition(self):
@@ -347,16 +356,16 @@ class BatchProductionTests(unittest.TestCase):
         self.audition()
         self.batch("--parallel", "1")
         with self.model() as (prompts, _event):
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol")
             self.director_review("worker-001")
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol")
             state = read_json(self.batch_folder / "state.json")["jobs"]["worker-002"]
             affected, untouched = state["outputs"]
             before = (self.root / untouched["plan"]["path"]).read_bytes()
             count = len(prompts)
             self.director_review("worker-002", "needs_changes", [{"chapter_id": affected["chapter_id"],
                 "start_line": 1, "end_line": 1, "at": "sc01#1", "text": "Restrained rework only here"}])
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek", "--retry")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol", "--retry")
         self.assertEqual(len(prompts) - count, 1)
         self.assertEqual((self.root / untouched["plan"]["path"]).read_bytes(), before)
         self.assertNotIn("DIRECTOR_ONLY_FUTURE_ARC", prompts[-1])
@@ -376,7 +385,7 @@ class BatchProductionTests(unittest.TestCase):
         self.audition()
         self.batch("--parallel", "1")
         with self.model():
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol")
         result = self.director_review("worker-001", "needs_changes", [{"chapter_id": "arrival", "start_line": 1,
                                                                       "end_line": 1, "text": "Ambiguous partial window"}], status=1)
         self.assertIn("explicit at target", result["errors"][0])
@@ -402,7 +411,7 @@ class BatchProductionTests(unittest.TestCase):
         self.audition()
         self.batch("--parallel", "1")
         with self.model():
-            self.cli("batch-run", "--batch", self.batch_path, "--engine", "deepseek")
+            self.cli("batch-run", "--batch", self.batch_path, "--engine", "sol")
         self.director_review("worker-001")
         path = self.root / "artifacts/arrival/plan.json"
         plan = read_json(path)

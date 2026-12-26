@@ -27,6 +27,8 @@ def memories(packet):
 
 class SceneDirectionTests(unittest.TestCase):
     def setUp(self):
+        from test_pipeline import offline_routes
+        offline_routes(self)
         self.book = fixture.PreproductionTests()
         self.book.setUp()
         self.addCleanup(self.book.doCleanups)

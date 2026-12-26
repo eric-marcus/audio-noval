@@ -82,6 +82,38 @@ class AutoProductionTests(unittest.TestCase):
             self.batch("--asr-command", '"echo bad"', status=1)
             child.assert_not_called()
 
+    def test_atomic_batch_shared_across_workers_and_restart(self):
+        from execution_control import Ledger, Paused, limits
+        from pipeline_contract import Project
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+        import os
+        import time
+        project = Project(self.config)
+        ledger = Ledger(project)
+        contract = {"policy": "fixture"}
+        caps = limits(syntheses=1, seconds=5, calls=1, fee=7)
+        ledger.approve("test", caps, contract)
+        meter = self.root / "supplier.json"
+        write_json(meter, {"observed_at":time.time(), "providers":{"gemini":{
+                   "authorized":True,"remaining_microusd":100,"max_request_microusd":7}}})
+        def attempt(i):
+            try:
+                return Ledger(project).reserve("art", str(i), str(i), batch="test", amount=5, duration=60)
+            except Paused:
+                return None
+        with patch.dict(os.environ, {"AUDIOBOOK_PROVIDER_FILE":str(meter)}), ThreadPoolExecutor(2) as pool:
+            winners = list(filter(None, pool.map(attempt, range(2))))
+            self.assertEqual(len(winners), 1)
+            ledger.finish(winners[0], status="unknown")
+            ledger.reserve("render", "x", "t", batch="test")
+            with self.assertRaises(Paused):
+                ledger.reserve("render", "y", "t", batch="test")
+            Ledger(project).approve("test", caps, contract)
+            self.assertEqual(Ledger(project).usage("test"), caps)
+            ledger.reconcile(winners[0], "receipt", status="ok", microusd=4)
+            self.assertEqual(ledger.usage("test")["microusd"], 4)
+
     def test_preflight_blocks_unfunded_synthesis(self):
         key = self.cli("auto-produce")["metrics"]["batch_sha256"]
         with patch("audiobook.child") as child:
@@ -101,7 +133,10 @@ class AutoProductionTests(unittest.TestCase):
         def assess(project, chapter, directory, asr, seconds, reserve):
             if len(seen) == 0:
                 seen.append(directory)
-                reserve(2)
+                from execution_control import Ledger
+                ledger = Ledger(project)
+                event = ledger.reserve("art", "arrival", "fixture-clip", amount=2, duration=30)
+                ledger.finish(event)
                 raise ValueError("interrupted evaluation")
             self.assertEqual(seconds, 3)
             if len(seen) == 1:

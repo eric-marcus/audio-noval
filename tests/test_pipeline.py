@@ -19,8 +19,28 @@ import fish_audiobook as fish
 from pipeline_contract import Project, read_json, sha256, validate_schema, write_json
 
 
+def offline_routes(case):
+    """Synthetic approvals for mock transports only, never use project or account credentials."""
+    import time
+    tmp = tempfile.TemporaryDirectory()
+    case.addCleanup(tmp.cleanup)
+    meter = Path(tmp.name) / "fixture.json"
+    meter.write_text(json.dumps({"observed_at": time.time(), "remaining_percent": 85, "included_only": True,
+        "providers": {name: {"authorized": True, "max_request_microusd": 0, "remaining_microusd": 0}
+                      for name in ("sol", "luna", "gemini", "astra", "deepseek", "local")}}))
+    env = {"AUDIOBOOK_QUOTA_FILE": str(meter), "AUDIOBOOK_PROVIDER_FILE": str(meter),
+           "SOL_MODEL": "offline-sol", "LUNA_MODEL": "offline-luna",
+           "SOL_API_KEY": "mock", "LUNA_API_KEY": "mock",
+           "SOL_BASE_URL": "http://127.0.0.1:1", "LUNA_BASE_URL": "http://127.0.0.1:1"}
+    scoped = patch.dict(os.environ, env)
+    scoped.start()
+    case.addCleanup(scoped.stop)
+    return env
+
+
 class PipelineTests(unittest.TestCase):
     def setUp(self):
+        offline_routes(self)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve() / "book"
