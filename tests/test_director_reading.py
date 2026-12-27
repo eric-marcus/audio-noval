@@ -647,3 +647,23 @@ class ReadingTests(unittest.TestCase):
         public = {}
         apply_revisits(public, [{"target": target, "intent": "SECRET"}])
         self.assertEqual(public, {})
+
+    def test_pronominal_opening_carries_only_evidenced_previous_scene_people(self):
+        from director_reading import project_memory
+
+        project = Project(self.book.config)
+        chapter = project.chapter("loss")
+        path = self.root / "sources/loss.txt"
+        path.write_text("他压低声音继续说。\n她没有动。\n")
+        doc = self.book.body()
+        doc["closing_state"] = {"text": "话未说完", "participants": ["keeper"],
+                                "evidence": doc["beats"][0]["evidence"]}
+        doc["characters"].append(dict(doc["characters"][0], name="offstage"))
+        history = [(project.chapter("arrival"), doc, {"path": "arrival.json", "sha256": "0"*64})]
+        entries, _ = project_memory(project, chapter, history)
+        people = [row for row in entries if "state" in row]
+        self.assertEqual([entry["name"] for entry in people], ["keeper"])
+        self.assertEqual(people[0]["carryover"], "previous_scene")
+        path.write_text("The traveler arrived.\n")
+        unrelated, _ = project_memory(project, chapter, history)
+        self.assertFalse(any(entry.get("carryover") for entry in unrelated))

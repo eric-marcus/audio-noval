@@ -9,9 +9,13 @@ PUBLIC = ("speaker", "to", "line", "intent", "play", "avoid")
 MEMORY_LIMIT = 1800
 CHAPTER_GUIDE = """
 Read chronologically. Earlier memory is fallible context, never evidence for this chapter.
+A carryover entry only describes the previous scene. Pronouns alone cannot establish a speaker.
 Return closing_state with a concise text describing the situation at the end of THIS chunk,
 including the last change and any immediate consequence. Cite the source near the end of the
-chunk. For a continuing thread, copy its thread_id from OPEN THREAD INDEX only when the evidence supports it.
+chunk. List closing_state.participants only for characters demonstrably present in that scene.
+For each listed person, include a character snapshot with evidence ending within the closing excerpt.
+Describe state transitions in sentences of up to 55 characters and one relationship per entry
+of up to 70 characters. Write short complete thoughts that do not need to be clipped. For a continuing thread, copy its thread_id from OPEN THREAD INDEX only when the evidence supports it.
 For a new or unlisted continuing thread, omit thread_id. Keep an established name where supported.
 Add up to four useful triggers such as a person, place or distinctive object literally in the cited excerpt.
 Never invent IDs or use generic pronouns as triggers. Match people by supported names/aliases. Track what changes and what remains unknown.
@@ -303,10 +307,27 @@ def project_memory(project, chapter, history, *, metrics=None):
         ranked.remove(returning)
         ranked.insert(1, returning)
 
+    carry = set()
+    if history:
+        previous, previous_doc, _ = history[-1]
+        opening = "\n".join([line for line in text.splitlines() if line.strip()][:6])
+        pronominal = bool(re.search(r"(?<!其)[他她]", opening)) or any(
+            matches(pronoun, opening) for pronoun in ("he", "she", "they"))
+        named_opening = any(matches(form, opening) for names in mentions.values() for form in names)
+        if positions[previous["id"]] == current - 1 and pronominal and not named_opening:
+            participants = previous_doc.get("closing_state", {}).get("participants", [])
+            returning_names = [aliases.get(name, name) for name in participants]
+            prior_scene = [name for name in dict.fromkeys(returning_names)
+                           if name in characters and characters[name][0] == previous["id"]][:2]
+            carry = set(prior_scene)
+            ranked = prior_scene + [name for name in ranked if name not in carry]
+
     relevant = []
     for name in ranked:
         key, char, ref = characters[name]
         fields = {"name": name, "state": char["state_after"][:55]}
+        if name in carry:
+            fields["carryover"] = "previous_scene"
         relationships = char["relationships"]
         if relationships:
             others = (form for other, names in mentions.items() if other != name for form in names)
@@ -315,7 +336,7 @@ def project_memory(project, chapter, history, *, metrics=None):
                                  if any(matches(form, fact) for form in names_in_scene)), relationships[0])
             if len(relationship) <= 70:
                 fields["relationships"] = [relationship]
-        alias = next((form for form in mentions[name] if form != name), None)
+        alias = next((form for form in mentions.get(name, {}) if form != name), None)
         dependencies = []
         if alias:
             fields["aliases"] = [alias]
