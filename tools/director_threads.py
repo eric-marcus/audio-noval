@@ -12,25 +12,49 @@ def unique_open_name(name, candidates):
     return keys[0] if len(keys) == 1 else None
 
 
-def assign_thread_ids(project_id, chapter_id, threads, *, unresolved=None):
+def assign_thread_ids(project_id, chapter_id, threads, *, unresolved=None, metrics=None, strict=False):
     active = {key: item[2] for key, item in (unresolved or {}).items()}
     # Anchor a new identity to its first cited line, not model wording.
-    slots, new_by_name, result = {}, {}, []
+    slots, result = {}, []
+    metrics = metrics if metrics is not None else {}
     for thread in threads:
         row = dict(thread)
+        identity = row.get("identity")
+        if identity == "new" and ("thread_id" in row or row["status"] == "resolved"):
+            raise ValueError("new thread cannot reuse or resolve an existing ID")
+        if "thread_id" in row and row["thread_id"] not in active:
+            raise ValueError("thread_id is no longer active")
         if "thread_id" not in row:
-            name = row["name"]
-            previous = unique_open_name(name, active.items()) if row["status"] in ("developing", "resolved") else None
-            if previous:
-                row["thread_id"] = previous
-            elif name in new_by_name:
-                row["thread_id"] = new_by_name[name]
+            matches = [k for k, old in active.items() if old["name"] == row["name"]]
+            continuing = identity == "continue" or (
+                identity is None and row["status"] in ("developing", "resolved"))
+            if identity is None and row["status"] == "uncertain" and matches:
+                # Legacy rows can establish continuity with a shared literal anchor.
+                continuing = len(matches) == 1 and any(
+                    term in ref["quote"] for term in active[matches[0]].get("triggers", [])
+                    for ref in row["evidence"])
+                if not continuing and strict and len(matches) == 1:
+                    # Propose the link only in the independently reviewed path.
+                    continuing = True
+                    metrics["thread_review_required"] = metrics.get("thread_review_required", 0) + 1
+                if not continuing:
+                    raise ValueError("ambiguous uncertain thread: specify new or continue with evidence")
+            if matches and not continuing:
+                metrics["same_name_plants"] = metrics.get("same_name_plants", 0) + 1
+            if continuing and len(matches) == 1:
+                row["thread_id"] = matches[0]
+                metrics["thread_reused"] = metrics.get("thread_reused", 0) + 1
             else:
+                if continuing:
+                    reason = "ambiguous" if matches else "unlinked"
+                    metrics[reason] = metrics.get(reason, 0) + 1
+                    if strict or identity == "continue":
+                        raise ValueError(f"{reason} continuation: review thread identity")
                 line = min(ref["start_line"] for ref in row["evidence"])
                 slot = slots.get(line, 0)
                 slots[line] = slot + 1
                 key = f"chapter\0{project_id}\0{chapter_id}\0{line}\0{slot}"
-                new_by_name[name] = row["thread_id"] = "t-" + sha256(key.encode())[:20]
+                row["thread_id"] = "t-" + sha256(key.encode())[:20]
         key = row["thread_id"]
         if row["status"] == "resolved":
             active.pop(key, None)

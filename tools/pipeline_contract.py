@@ -172,6 +172,12 @@ class Project:
                     raise ValueError("direction must be plain text")
         if used != set(plan["voices"]):
             raise ValueError("plan voices must exactly cover used speakers")
+        from preproduction import analysis_path, load_chapter
+        from director_semantic_review import required, validate_voices
+        if required(self, chapter) or analysis_path(self, "chapter", chapter["id"]).exists():
+            # approved_bible already verified the exact input bytes, including the prefix.
+            doc, _ = load_chapter(self, chapter, check_memory=bible_sha is None)
+            validate_voices(doc, source, plan, self.aliases)
         from dialogue_particles import validate_dialogue
         validate_dialogue(plan, source, self.data.get("dialogue_particles", False))
         for speaker, voice in plan["voices"].items():

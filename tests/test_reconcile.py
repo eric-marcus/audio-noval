@@ -1,0 +1,212 @@
+"""Short offline regressions. No book text, models or credentials required."""
+import unittest
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+import test_preproduction
+import test_director_reading as fixture
+import preproduction as prep
+from director_threads import assign_thread_ids
+
+
+class Continuity(unittest.TestCase):
+    def setUp(self):
+        self.case = fixture.ReadingTests()
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+        self.project, self.chapter, self.doc = self.case.prepare()
+        self.role = self.doc["beats"][0]["scene"]["roles"][0]
+
+    def validate(self):
+        prep.validate_analysis(self.project, self.doc, "chapter", "arrival", [self.chapter], [])
+
+    def test_uncertain_continuation_and_distinct_plants(self):
+        row = self.case.book.body()["threads"][0]
+        old = {"old": (None, "before", row, {})}
+        def assign(*rows):
+            return assign_thread_ids("p", "c", rows, unresolved=old)
+        linked, = assign(dict(row, status="uncertain", identity="continue"))
+        self.assertEqual((linked["thread_id"], linked["status"]), ("old", "uncertain"))
+        candidate, = assign_thread_ids("p", "c", [dict(row, status="uncertain")], unresolved=old, strict=True)
+        self.assertEqual(candidate["thread_id"], "old")
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            assign(dict(row, status="uncertain"))
+        a, b = assign(row, row)
+        self.assertEqual(len({"old", a["thread_id"], b["thread_id"]}), 3)
+        old["other"] = old["old"]
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            assign(dict(row, status="uncertain", identity="continue"))
+
+    def test_future_negative_and_voice(self):
+        self.case.file.write_text(self.case.file.read_text() + "后来才听出尖锐鼻音。\n")
+        self.doc["sources"] = prep.sources(self.project, [self.chapter])
+        for obj, key in [(self.role, "avoid"), (self.doc["characters"][0], "voice_profile")]:
+            good = obj[key]
+            obj[key] = "不要带出尖锐鼻音"
+            with self.assertRaisesRegex(ValueError, "future"):
+                self.validate()
+            obj[key] = good
+            self.validate()
+
+    def test_unknown_recipient_and_inner(self):
+        self.role["listener_status"] = "confirmed"
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            self.validate()
+        self.role["recipient_evidence"] = self.doc["beats"][0]["evidence"]
+        self.validate()
+        self.role.pop("recipient_evidence")
+        self.role["listener_status"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "recipient"):
+            self.validate()
+        self.role.pop("to")
+        self.validate()
+        self.role.update(mode="inner", to="narrator", listener_status="confirmed")
+        with self.assertRaisesRegex(ValueError, "recipient"):
+            self.validate()
+
+    def test_unknown_voice_and_mixed(self):
+        from director_semantic_review import attribution
+        self.role.update(speaker="unknown")
+        self.validate()
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            attribution(self.doc)
+        self.role["speaker"] = "林简"
+        line = self.case.file.read_text().splitlines()[1]
+        spans = [{"line": 2, "start": 0, "end": 7, "mode": "narration", "speaker": "narrator"},
+                 {"line": 2, "start": 7, "end": len(line), "mode": "dialogue", "speaker": "林简"}]
+        self.doc["beats"][0]["spans"] = spans
+        self.validate()
+        from director_semantic_review import validate_voices
+        source = self.case.file.read_text()
+        parts = [{"speaker":"narrator", "text":source.splitlines()[0] + line[:7]},
+                 {"speaker":"林简", "text":line[7:]}]
+        plan = {"scenes":[{"segments":parts}]}
+        validate_voices(self.doc, source, plan, {})
+        parts[-1]["speaker"] = "narrator"
+        with self.assertRaisesRegex(ValueError, "speaker"):
+            validate_voices(self.doc, source, plan, {})
+        spans[1]["start"] += 1
+        with self.assertRaisesRegex(ValueError, "spans"):
+            self.validate()
+
+
+class Ordered(unittest.TestCase):
+    def setUp(self):
+        self.book = test_preproduction.PreproductionTests()
+        self.book.setUp()
+        self.addCleanup(self.book.doCleanups)
+
+    def run_step(self, name, chapter, data=None, status=0):
+        args = ["--chapter", chapter, "--stage", name]
+        if data is not None:
+            fixture.write_json(self.book.root / "request.json", data)
+            args.extend(["--input", "request.json"])
+        else:
+            args.append("--dry-run")
+        result = self.book.cli("analyze", *args, status=status)
+        if status:
+            return str(result["errors"])
+        return result["metrics"].get("packet", result["metrics"])
+
+    def approval(self, ref):
+        packet = fixture.read_json(self.book.root / ref["path"])
+        return {"target": packet["target"], "reviewer": "checker", "decision": "approved",
+                "checks": {k:"synthetic evidence L1" for k in packet["checks"]}}
+
+    def draft(self, chapter):
+        key = self.run_step("source", chapter)["source_key"]
+        ref = self.run_step("source", chapter, {"source_key": key, "author":"writer",
+                                               "body":self.book.body(chapter)})
+        return {"draft":ref, "source_review":self.approval(ref), "recall":True}
+
+    def test_order_rejection_replay_and_invalidation(self):
+        later = self.draft("loss")
+        self.assertTrue(self.run_step("order", "loss", later, 1))
+        for name, req in [("arrival", self.draft("arrival")), ("loss", later)]:
+            order = self.run_step("order", name, req)
+            action = {"order":order, "author":"director", "action":"unchanged"}
+            if name == "loss":
+                self.assertTrue(fixture.read_json(self.book.root/order["path"])["episodes"])
+                action.update(action="patch", changes={"summary":"corrected"})
+            ref = self.run_step("review", name, action)
+            qa = self.approval(ref)
+            accept = {"packet":ref, "review":qa}
+            qa["decision"] = "rejected"
+            self.assertIn("independent", self.run_step("accept", name, accept, 1))
+            qa["decision"] = "approved"
+            self.run_step("accept", name, accept)
+            self.run_step("accept", name, accept)
+        project = fixture.Project(self.book.config)
+        self.assertEqual(prep.load_chapter(project, project.chapter("loss"))[0]["summary"], "corrected")
+        path = prep.analysis_path(project, "chapter", "arrival")
+        doc = fixture.read_json(path)
+        doc["summary"] = "mutated"
+        fixture.write_json(path, doc)
+        self.assertIn("stale", self.run_step("accept", "loss", accept, 1))
+
+    def test_dispatch_cache(self):
+        with fixture.patch.object(prep, "ask", return_value=self.book.body()) as ask:
+            for _ in range(2):
+                self.book.cli("analyze", "--stage", "source", "--chapter", "arrival")
+            self.assertEqual(ask.call_count, 1)
+
+    def test_required_range_and_author(self):
+        config = fixture.read_json(self.book.config)
+        config["preproduction"]["semantic_review_from"] = "loss"
+        fixture.write_json(self.book.config, config)
+        failure = self.book.cli("analyze", "--chapter", "loss", "--dry-run", status=1)
+        self.assertIn("--stage", str(failure))
+        req = self.draft("arrival")
+        req["source_review"]["reviewer"] = "Writer"
+        self.assertIn("independent", self.run_step("order", "arrival", req, 1))
+        req["source_review"]["reviewer"] = "auditor"
+        self.assertTrue(self.run_step("order", "arrival", req))
+        (self.book.root / "sources/arrival.txt").write_text("Changed.\n")
+        self.assertIn("stale", self.run_step("order", "arrival", req, 1))
+
+    def test_far_history_anchors_and_bound(self):
+        from director_episodes import retrieve
+        from context_builder import compact
+        project = fixture.Project(self.book.config)
+        history = []
+        for i in (1, 225, 501):
+            body = self.book.body()
+            body["characters"][0]["relationships"] = [f"relation {i}"]
+            body["threads"] = []
+            history.append(({"id": str(i)}, body, {"sha256": str(i)*20}))
+        rows = retrieve(project, history, "keeper", {})
+        self.assertEqual([r["chapter"] for r in rows], ["1", "501", "225"])
+        self.assertLessEqual(len(compact(rows)), 1800)
+        self.assertEqual(retrieve(project, history, "unrelated", {}), [])
+        self.assertEqual(retrieve(project, history, "keeper", {}, limit=8), [])
+        self.assertEqual(retrieve(project, history, "harbor", {}, anchors=["harbor"])[0]["kind"], "event")
+        with self.assertRaisesRegex(ValueError, "literal"):
+            retrieve(project, history, "keeper", {}, anchors=["future"])
+
+    def test_missing_index_uncertain_end_to_end(self):
+        from unittest.mock import patch
+        project = fixture.Project(self.book.config)
+        first = None
+        with patch("director_reconcile.index_from_open_threads", return_value=([], [])):
+            for name in ("arrival", "loss"):
+                order = self.run_step("order", name, self.draft(name))
+                action = {"order": order, "author": "editor", "action": "unchanged"}
+                if first:
+                    row = self.book.body(name)["threads"][0]
+                    action.update(action="patch", changes={"threads":[dict(row, status="uncertain")]})
+                ref = self.run_step("review", name, action)
+                review = self.approval(ref)
+                if first:
+                    packet = fixture.read_json(self.book.root/ref["path"])
+                    self.assertEqual(packet["links"][0]["previous"], first)
+                    del review["checks"]["threads"]
+                    self.assertIn("independent", self.run_step("accept", name,
+                                  {"packet": ref, "review": review}, 1))
+                    review = self.approval(ref)
+                self.run_step("accept", name, {"packet": ref, "review": review})
+                current = prep.load_chapter(project, project.chapter(name))[0]["threads"][0]
+                if first:
+                    self.assertEqual(current["thread_id"], first["thread_id"])
+                    self.assertEqual(current["status"], "uncertain")
+                first = current

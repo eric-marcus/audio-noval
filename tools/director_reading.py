@@ -28,7 +28,12 @@ to a chapter beat. Use the narrator's viewpoint and distance. Identify who wants
 the obstacle, surface meaning vs private intent, knowledge gap and exact line where leverage shifts.
 Use a separate role entry per change of tactic. Cite each cue and turn with a single-line beat quote.
 Use the exact character names from this chapter or narrator. Only name participants already
-established by those lines. Omit uncertain attributions and report uncertainty.
+established by those lines. Use speaker="unknown" for unresolved speakers and omit to for unknown recipients.
+Set listener_status and mode explicitly. When naming to, cite recipient_evidence through the cue line. Never turn thoughts into dialogue. For mixed lines use
+beat.spans covering the entire line in zero-based Unicode [start,end) slices, one per voice/mode.
+Use identity=continue only with cited continuity, identity=new for distinct threads even if names match.
+Separate status (planted/developing/resolved) from certainty (confirmed/inferred/uncertain).
+Never mention future facts even in negative instructions. Voice traits require evidence by as_of_line.
 Give an optional public intent (the immediate outward tactic, never the secret want).
 play and avoid are public, concrete audible actions valid on that line alone, with no reasons,
 hidden identities, future knowledge, provider tags, or invented dialogue. Other fields are private.
@@ -102,7 +107,10 @@ def validate_notes(notes, chapters, citations):
                     (line, speaker, row.get("to")) == (r["line"], r["speaker"], r.get("to"))
                     for r in beat["scene"]["roles"]):
                 raise ValueError("director cue conflicts with the scene participants")
-            for name in (speaker, row.get("to", "narrator")):
+            participants = [] if speaker == "unknown" else [speaker]
+            if "to" in row:
+                participants.append(row["to"])
+            for name in participants:
                 if name not in present or present[name] > line:
                     raise ValueError("scene role unknown at cue line")
             revisit = row.get("revisit")
@@ -170,6 +178,11 @@ def memory_digest(entries):
 def validate_memory(project, chapter, document, *, prefix=None, prefix_sha=None):
     from preproduction import analysis_path, sources
 
+    if "semantic_review" in document:
+        if prefix is None:
+            prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter), require_all=True)
+        if prefix_sha != document.get("memory_prefix_sha256"):
+            raise ValueError("earlier chapter memory changed; reconcile reviewed chapter again")
     refs = [*document.get("memory_inputs", []), *document.get("thread_inputs", [])]
     saved = document.get("memory_sha256")
     if not refs and saved is None:
@@ -418,7 +431,7 @@ def payoff_targets(rows, scenes, chapters, *, project_id, merges, metrics=None):
         thread = row["item"]
         key = thread_identity(project_id, thread)
         key = merges.get(key, key)
-        if thread["status"] in ("planted", "developing"):
+        if thread["status"] in ("planted", "developing", "uncertain"):
             plants.setdefault(key, row)
             continue
         if thread["status"] != "resolved":

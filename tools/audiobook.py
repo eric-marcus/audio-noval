@@ -879,6 +879,8 @@ def main(argv=None):
         if name == "index-sources":
             cmd.add_argument("--source-dir", required=True)
         if name == "analyze":
+            cmd.add_argument("--stage", choices=("source", "order", "review", "accept"),
+                             help="V5.1 staged analysis. Use source --dry-run to export an independent prompt")
             cmd.add_argument("--chapter", help="required unless reporting impact for the entire book")
         if name == "summarize-volume":
             cmd.add_argument("--volume", required=True)
@@ -950,6 +952,8 @@ def main(argv=None):
                 lock = stack.enter_context((project.output / ".locks" / "project.lock").open("a"))
                 try:
                     mode = fcntl.LOCK_SH if chapter or args.command == "batch-run" else fcntl.LOCK_EX
+                    if getattr(args, "stage", None) == "accept":
+                        mode = fcntl.LOCK_EX
                     # Cancellation uses only the ledger write lock so an active coordinator
                     # cannot prevent the operator from freezing subsequent dispatches.
                     if args.command != "batch-cancel":

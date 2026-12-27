@@ -93,7 +93,8 @@ class ContextBuilder:
                 return None
         chapter_id = chapter["id"]
         if chapter_id not in self.documents:
-            self.documents[chapter_id], self.analysis_refs[chapter_id] = load_chapter(self.project, chapter)
+            self.documents[chapter_id], self.analysis_refs[chapter_id] = load_chapter(
+                self.project, chapter, check_memory=self.bible_sha is None)
         return self.documents[chapter_id]
 
     def source_window(self, chapter, start, end):
@@ -126,7 +127,29 @@ class ContextBuilder:
                     present = span and span[0] <= end and span[1] >= start
                 if present and name in voices:
                     active.add(name)
+        from director_semantic_review import attribution, future_index, guard_text
+        assignments = attribution(doc, start, end) if doc else []
         cues = visible_cues(self.scene_notes, chapter["id"], start, end, aliases, voices)
+        for item in assignments:
+            speaker = aliases.get(item["speaker"], item["speaker"])
+            if speaker not in voices:
+                raise ValueError("unassigned mixed-line voice")
+            item["speaker"] = speaker
+            active.add(speaker)
+        if cues:
+            first = future_index(self.project.source(chapter)[1].splitlines())
+            reviewed = set()
+            if doc and "semantic_review" in doc:
+                for beat in doc["beats"]:
+                    for role in beat.get("scene", {}).get("roles", []):
+                        name = aliases.get(role["speaker"], role["speaker"])
+                        for key in ("play", "avoid", "intent"):
+                            reviewed.add((role["line"], name, key, role.get(key)))
+            for cue in cues:
+                for key in ("play", "avoid", "intent"):
+                    if (cue["line"], cue["speaker"], key, cue.get(key)) in reviewed:
+                        continue
+                    guard_text(first, cue.get(key, ""), cue["line"])
         for cue in cues:
             active.add(cue["speaker"])
             if "to" in cue:
@@ -146,6 +169,9 @@ class ContextBuilder:
         required_rules = {"global": self.project.data.get("rules", []),
                           "scoped": [{"id": r["id"], "text": r["text"]} for r in scoped],
                           "pronunciation": decisions}
+        if assignments:
+            required_rules["attribution"] = ("Respect attribution spans [start,end) on each source line. "
+                "Keep thoughts private. Never infer missing listeners.")
         if self.directives:
             required_rules["production_direction"] = self.directives
         corrections = []
@@ -232,6 +258,7 @@ class ContextBuilder:
 
         candidates, references, excluded = self.support(
             chapter, doc, active, source, start, end, neighbors, s3, {cue["line"] for cue in cues})
+        cues = assignments + cues
         candidates = cues + candidates
         support_limit = min(self.budget["max_support_chars"], max(
             0, self.budget["max_prompt_chars"] - len(baseline) - len("SUPPORT\n\n")))
@@ -331,7 +358,7 @@ class ContextBuilder:
         # fact lists, so a long knowledge history cannot consume their slots.
         for name in sorted(active):
             description = self.project.voices[name].get("description")
-            if description:
+            if description and not (doc and "semantic_review" in doc):
                 candidates.append({"kind": "voice_brief", "speaker": name, "description": description})
         candidates.extend(approved_direction(self.performance_guidance, chapter["id"], start, end))
         if self.event_chain is not None:

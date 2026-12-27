@@ -49,6 +49,7 @@
     "preproduction": {
       "type": "object", "additionalProperties": false, "required": ["required"],
       "properties": {"required": {"type": "boolean"}, "bible": {"type": "string", "minLength": 1},
+                     "semantic_review_from": {"$ref":"#/$defs/id"},
                      "ranges": {"type": "array", "items": {"type": "object", "additionalProperties": false,
                        "required": ["id", "from_chapter", "to_chapter"], "properties": {
                          "id": {"$ref": "#/$defs/id"}, "from_chapter": {"$ref": "#/$defs/id"}, "to_chapter": {"$ref": "#/$defs/id"}}}},

@@ -8,6 +8,7 @@
     "scope": {"enum": ["chapter", "volume", "range"]}, "scope_id": {"type": "string"},
     "sources": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/source"}},
     "inputs": {"type": "array", "items": {"$ref": "#/$defs/input"}},
+    "semantic_review":{"$ref":"#/$defs/input"},
     "memory_snapshot":{"$ref":"#/$defs/input"},
     "memory_inputs": {"type":"array","uniqueItems":true,"maxItems":16,"items":{"$ref":"#/$defs/input"}},
     "thread_inputs":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/input"}},
@@ -27,6 +28,11 @@
         "id": {"type": "string", "minLength": 1}, "event": {"type": "string", "minLength": 1},
         "emotion_class":{"enum":["neutral","joy","sadness","fear","anger","disgust","surprise","trust","anticipation","mixed"]},
         "intensity":{"type":"integer","minimum":1,"maximum":5},
+        "spans":{"type":"array","minItems":1,"items":{
+          "type":"object","additionalProperties":false,"required":["line","start","end","mode","speaker"],
+          "properties":{"line":{"type":"integer","minimum":1},"start":{"type":"integer","minimum":0},
+            "end":{"type":"integer","minimum":1},"speaker":{"type":"string","minLength":1},
+            "mode":{"enum":["dialogue","inner","narration","reported","unknown"]}}}},
         "scene":{"$ref":"#/$defs/scene"},
         "emotion": {"type": "string", "minLength": 1}, "tension": {"type": "integer", "minimum": 1, "maximum": 5},
         "evidence": {"$ref": "#/$defs/evidence"}
@@ -48,6 +54,8 @@
     "threads": {"type": "array", "items": {
       "type": "object", "additionalProperties": false, "required": ["name", "status", "note", "evidence"],
       "properties": {
+        "identity":{"enum":["new","continue"]},
+        "certainty":{"enum":["confirmed","inferred","uncertain"]},
         "thread_id":{"type":"string","pattern":"^t-[a-f0-9]{20}$"},
         "triggers":{"type":"array","maxItems":4,"uniqueItems":true,
           "items":{"type":"string","minLength":2,"maxLength":32,"pattern":"\\S"}},
@@ -87,6 +95,9 @@
           "type":"object","additionalProperties":false,
           "required":["line","speaker","want","obstacle","surface","subtext","knows","play","avoid"],
           "properties":{
+            "recipient_evidence":{"$ref":"#/$defs/evidence"},
+            "listener_status":{"enum":["unknown","confirmed","none","group","self"]},
+            "mode":{"enum":["dialogue","inner","narration","reported","unknown"]},
             "line":{"$ref":"#/$defs/line"},"speaker":{"$ref":"#/$defs/short"},"to":{"$ref":"#/$defs/short"},
             "want":{"$ref":"#/$defs/short"},"obstacle":{"$ref":"#/$defs/short"},
             "surface":{"$ref":"#/$defs/short"},"subtext":{"$ref":"#/$defs/short"},

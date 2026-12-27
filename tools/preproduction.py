@@ -73,6 +73,8 @@ def signature(project):
         data["dialogue_particles"] = True
     if "voice_catalog" in project.data:
         data["voice_catalog"] = project.data["voice_catalog"]
+    if project.data.get("preproduction", {}).get("semantic_review_from"):
+        data["semantic_review_from"] = project.data["preproduction"]["semantic_review_from"]
     if project.data.get("preproduction", {}).get("ranges"):
         data["ranges"] = project.data["preproduction"]["ranges"]
     return sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode())
@@ -83,7 +85,7 @@ def wrap(project, scope, scope_id, chapters, body, inputs=None):
             "scope_id": scope_id, "sources": sources(project, chapters), "inputs": inputs or []}
 
 
-def validate_analysis(project, document, scope, scope_id, chapters, inputs=None, *, check_memory=True):
+def validate_analysis(project, document, scope, scope_id, chapters, inputs=None, *, check_memory=True, screen=True):
     validate_schema(document, "analysis")
     if (document["project_id"], document["scope"], document["scope_id"]) != (project.id, scope, scope_id):
         raise ValueError("analysis identity does not match requested scope")
@@ -133,11 +135,20 @@ def validate_analysis(project, document, scope, scope_id, chapters, inputs=None,
             if ref["quote"] not in "\n".join(lines[lo - 1:hi]):
                 raise ValueError(f"evidence quote not found at cited lines: {ref['chapter_id']}:{lo}-{hi}")
 
+    if scope == "chapter":
+        from director_semantic_review import validate, verify_receipt
+        validate(document, texts[scope_id], screen=screen and "semantic_review" not in document)
+        if "semantic_review" in document:
+            verify_receipt(project, document)
+
 
 def load_chapter(project, chapter, *, check_memory=True):
     path = analysis_path(project, "chapter", chapter["id"])
     doc = read_json(path)
-    validate_analysis(project, doc, "chapter", chapter["id"], [chapter], [], check_memory=check_memory)
+    from director_semantic_review import required
+    if required(project, chapter) and "semantic_review" not in doc:
+        raise ValueError("missing staged semantic review")
+    validate_analysis(project, doc, "chapter", chapter["id"], [chapter], [], check_memory=check_memory, screen=False)
     return doc, file_ref(project, path)
 
 
@@ -308,6 +319,9 @@ def save_prompts(project, result, prompts):
 
 
 def analyze(project, args, result):
+    if getattr(args, "stage", None):
+        from director_reconcile import run_stage
+        return run_stage(project, args, result)
     if args.memory_impact:
         if args.chunk_chars <= 0 or args.force or args.memory_reviewer or args.memory_decision_sha256:
             raise ValueError("memory impact requires a positive chunk size and no write or acceptance options")
@@ -324,6 +338,9 @@ def analyze(project, args, result):
     if args.memory_reviewer or args.memory_decision_sha256:
         raise ValueError("memory review arguments require --accept-stale-memory")
     path = analysis_path(project, "chapter", chapter["id"])
+    from director_semantic_review import required
+    if required(project, chapter) or (path.exists() and "semantic_review" in read_json(path)):
+        raise ValueError("reviewed production requires analyze --stage source/order/review/accept")
     if path.exists() and not args.force and not args.dry_run:
         raise ValueError("chapter analysis exists; use --force to replace it")
     snapshot = sources(project, [chapter])
@@ -394,7 +411,8 @@ def analyze(project, args, result):
         if prior:
             document["memory_inputs"] = prior
         raw_threads = document["threads"]
-        document["threads"] = assign_thread_ids(project.id, chapter["id"], raw_threads, unresolved=unresolved)
+        document["threads"] = assign_thread_ids(project.id, chapter["id"], raw_threads,
+                                                unresolved=unresolved, metrics=result["metrics"])
         document["thread_sha256"] = memory_digest(index)
         thread_dependencies = {ref["path"]: ref for ref in thread_refs}
         for row in document["threads"]:
@@ -415,16 +433,22 @@ def analyze(project, args, result):
         from director_synthesis import store
         document["memory_snapshot"] = store(project, "memory-snapshots", {"memory": memory, "thread_index": index})
     validate_analysis(project, document, "chapter", chapter["id"], [chapter], [])
-    if args.input and any("thread_id" in thread for thread in document["threads"]):
+    if args.input and "semantic_review" in document:
+        raise ValueError("publish reviewed chapters through --stage accept")
+    if args.input and document["threads"]:
         from director_reading import memory_snapshot
         from director_threads import assign_thread_ids, validate_returned_ids
 
         _, _, _, index, _, unresolved = memory_snapshot(project, chapter)
         offered = {row["thread_id"] for row in index}
-        new = [thread for thread in document["threads"] if thread.get("thread_id") not in offered]
-        unnumbered = [{k: v for k, v in thread.items() if k != "thread_id"} for thread in new]
-        assigned = assign_thread_ids(project.id, chapter["id"], unnumbered, unresolved=unresolved)
-        validate_returned_ids(new, {thread["thread_id"] for thread in assigned})
+        rows = document["threads"]
+        unnumbered = [{k: v for k, v in row.items() if k != "thread_id" or v in offered} for row in rows]
+        assigned = assign_thread_ids(project.id, chapter["id"], unnumbered, unresolved=unresolved,
+                                     metrics=result["metrics"])
+        for original, linked in zip(rows, assigned):
+            validate_returned_ids([original], {linked["thread_id"]})
+        if any("identity" in row or row["status"] == "uncertain" for row in rows):
+            document["threads"] = assigned
     publish(project, path, document, args.force)
     result["artifacts"]["analysis"] = relative(project, path)
     result["metrics"].update(beats=len(document["beats"]), characters=len(document["characters"]))
