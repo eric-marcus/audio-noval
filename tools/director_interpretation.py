@@ -18,4 +18,6 @@ def validate_interpretation(project, outline):
     document = read_json(path)
     if document["project_id"] != project.id or document["inputs_sha256"] != outline["inputs_sha256"]:
         raise ValueError("stale director interpretation")
+    if document.get("event_chain") != outline.get("event_chain"):
+        raise ValueError("director interpretation event chain differs from outline")
     validate_body(document["body"], outline)

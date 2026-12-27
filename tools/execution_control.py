@@ -24,8 +24,10 @@ ROUTES = {
     "art": (3, "artistic-reviewer", GEMINI_MODEL),
     "relisten": (3, "artistic-reviewer", GEMINI_MODEL),
     "full": (3, "artistic-reviewer", GEMINI_MODEL),
-    "blind": (3, "casting-reviewer", "gpt-6.3-astra")}
-AUDIO = {"art", "relisten", "full", "blind"}
+    "blind": (3, "casting-reviewer", "gpt-6.3-astra"),
+    "auto-audition": (0, "casting", "s3-pro-free"),
+    "auto-blind": (3, "casting-reviewer", None)}
+AUDIO = {"art", "relisten", "full", "blind", "auto-blind"}
 
 
 class Paused(ValueError):
@@ -144,6 +146,8 @@ class Ledger:
                 PRIMARY KEY(batch,chapter,attempt))""")
             db.execute("""CREATE TABLE IF NOT EXISTS actual_fees(
                 event INTEGER PRIMARY KEY, microusd INTEGER NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS casting_receipts (
+                event INTEGER PRIMARY KEY, sha256 TEXT NOT NULL)""")
 
     def outcome(self, stage, chapter, run_sha, seconds, evidence):
         if stage not in ("technical_candidate", "artistic_accepted") or not math.isfinite(seconds) or seconds <= 0:
@@ -356,10 +360,10 @@ class Ledger:
         tier, role, fixed = ROUTES[stage]
         provider = ("gemini" if stage in {"art", "full", "relisten"} else "astra" if stage == "blind"
                     else (model or "").split("/")[0] if tier >= 2 else None)
-        synth = stage in {"render", "audition", "benchmark"}
+        synth = stage in {"render", "audition", "benchmark", "auto-audition"}
         request = digest([stage, scope, target, request_id or task])
         amounts = dict(syntheses=amount if synth else 0, calls=int(tier >= 2),
-                       gemini_seconds=amount if stage in {"art", "relisten", "full"} else 0, microusd=0)
+                       gemini_seconds=amount if stage in {"art", "relisten", "full", "auto-blind"} else 0, microusd=0)
         if (fixed and model and model != fixed) or (not fixed and (not model or not model.partition("/")[0] or not model.partition("/")[2])):
             raise ValueError("model outside the assigned execution tier")
         unit = "seconds" if stage in AUDIO else "runs" if stage in {"render", "benchmark", "repair", "objective", "asr"} else "calls"
@@ -421,7 +425,7 @@ class Ledger:
                     budget = POLICY["repairs_per_issue"]
                     if db.execute("SELECT COUNT(*)" + base + " AND target=?", (*params, target)).fetchone()[0] >= budget:
                         reason = "repair budget exhausted"
-                if stage == "blind" and db.execute("SELECT 1" + base +
+                if stage in {"blind", "auto-blind"} and db.execute("SELECT 1" + base +
                         " AND task=? AND status IN ('reserved','ok')", (*params, task)).fetchone():
                     reason = "blind review already completed or pending"
                 if tier >= 2 or synth or stage == "worker":
@@ -450,14 +454,21 @@ class Ledger:
             raise Paused(reason)
         return row.lastrowid
 
-    def finish(self, event, output_size=None, *, status="ok", credits=None):
+    def finish(self, event, output_size=None, *, status="ok", credits=None, receipt_sha256=None):
         if status not in {"ok", "failed", "auth", "deferred", "unknown"}:
             raise ValueError("invalid final status")
         if credits is not None and (type(credits) not in (int, float) or not math.isfinite(credits) or credits < 0):
             raise ValueError("invalid provider credit receipt")
+        if receipt_sha256 is not None and (status != "ok" or not isinstance(receipt_sha256, str)
+                or len(receipt_sha256) != 64 or any(c not in "0123456789abcdef" for c in receipt_sha256)):
+            raise ValueError("invalid casting result receipt SHA")
         with self.db() as db:
-            db.execute("UPDATE events SET status=?,output_size=?,credits=? WHERE id=? AND status IN ('reserved','sending')",
-                       (status, output_size, credits, event))
+            changed = db.execute("UPDATE events SET status=?,output_size=?,credits=? WHERE id=? AND status IN ('reserved','sending')",
+                       (status, output_size, credits, event)).rowcount
+            if receipt_sha256 is not None:
+                if not changed or db.execute("SELECT stage FROM events WHERE id=?", (event,)).fetchone()[0] not in {"auto-audition", "auto-blind"}:
+                    raise ValueError("casting result has no active reservation")
+                db.execute("INSERT INTO casting_receipts VALUES (?,?)", (event, receipt_sha256))
 
     def report(self):
         with self.db() as db:

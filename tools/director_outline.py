@@ -196,4 +196,7 @@ def validate_outline(project, ref, inputs):
             previous = end + 1
         if previous != len(positions):
             raise ValueError("director outline movement missing ending")
+    if "event_chain" in outline:
+        from director_events import checked_chain
+        checked_chain(project, outline)
     return outline

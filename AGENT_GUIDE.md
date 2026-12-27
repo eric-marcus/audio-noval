@@ -8,7 +8,7 @@
 |---|---|---|
 | 接入原文 | [原文接入](skills/audiobook-intake/SKILL.md) | 原文可以无损核对，章节索引能解析，朗读范围明确 |
 | 首章试跑 | [技术测试](skills/audiobook-test/SKILL.md) | 最多两章，保留测试标记，报告实际请求、缓存和技术结果 |
-| 正式制作 | [正式制作](skills/audiobook-production/SKILL.md) | 先确认制作 Bible 和试制风格，按批次产出剧本，再按听审要求验收 |
+| 正式制作 | [正式制作](skills/audiobook-production/SKILL.md) | 先审定事件驱动总纲，以实际试镜证据自动或人工锁声，再按批次产出剧本并听审 |
 | 局部返工 | [多轮打磨](docs/REVISIONS.md) | 补丁绑定计划 SHA 和可编辑段落，先预演影响，再重渲受影响的 run |
 | 修改代码 | [通用入口](tools/audiobook.py) 和 [JSON 契约](schemas/) | 针对改动补回归测试，运行完整测试，更新 [变更记录](change.md) |
 
