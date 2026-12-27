@@ -132,7 +132,7 @@ class Project:
     def plan_path(self, chapter):
         return local_path(self.root, f"{self.data['output_dir']}/{chapter['id']}/plan.json")
 
-    def validate_plan(self, plan, chapter):
+    def validate_plan(self, plan, chapter, *, checkpoint_window=None):
         validate_schema(plan, "plan")
         from source_ingest import guard, test_mode
         guard(self, chapter)
@@ -151,6 +151,9 @@ class Project:
         for key, value in expected.items():
             if plan[key] != value:
                 raise ValueError(f"plan {key} does not match project/current source")
+        title_line = chapter.get("source_title_line")
+        if plan.get("source_title_line") != title_line:
+            raise ValueError("plan heading policy differs from chapter")
         scene_ids = [s["id"] for s in plan["scenes"]]
         if len(scene_ids) != len(set(scene_ids)):
             raise ValueError("scene IDs must be unique")
@@ -174,10 +177,15 @@ class Project:
             raise ValueError("plan voices must exactly cover used speakers")
         from preproduction import analysis_path, load_chapter
         from director_semantic_review import required, validate_voices
+        doc = None
         if required(self, chapter) or analysis_path(self, "chapter", chapter["id"]).exists():
             # approved_bible already verified the exact input bytes, including the prefix.
             doc, _ = load_chapter(self, chapter, check_memory=bible_sha is None)
-            validate_voices(doc, source, plan, self.aliases)
+        if doc is not None or title_line is not None:
+            validate_voices(doc if doc is not None else {"beats": []}, source, plan, self.aliases,
+                            source_title_line=title_line, checkpoint_window=checkpoint_window)
+        from source_ingest import spoken_source
+        source = spoken_source(source, title_line)
         from dialogue_particles import validate_dialogue
         validate_dialogue(plan, source, self.data.get("dialogue_particles", False))
         for speaker, voice in plan["voices"].items():
@@ -193,6 +201,8 @@ class Project:
                   "source": {"path": chapter["source"], "sha256": sha256(raw)}}
         from preproduction import approved_bible
         _bible, bible_sha = approved_bible(self)
+        if "source_title_line" in chapter:
+            result["source_title_line"] = chapter["source_title_line"]
         if bible_sha:
             result["bible_sha256"] = bible_sha
         from source_ingest import guard, test_mode

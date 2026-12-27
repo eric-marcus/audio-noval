@@ -116,6 +116,34 @@ class PipelineTests(unittest.TestCase):
         self.assertNotIn("红药", prompt)
         self.assertFalse((self.root / "artifacts/arrival/plan.json").exists())
 
+    def test_heading_policy_chunk_and_final_coverage(self):
+        from chapter_comparison import coverage
+        data = read_json(self.config)
+        data["chapters"][0]["source_title_line"] = 1
+        write_json(self.config, data)
+        path = self.root / "sources/arrival.txt"
+        raw = "第1章 抵达\r\n\r\n".encode("utf-8-sig") + path.read_bytes()
+        path.write_bytes(raw)
+        body = read_json(self.root / "input-plan.json")
+        pieces = [copy.deepcopy(body) for _ in range(2)]
+        pieces[0]["scenes"][0]["segments"] = body["scenes"][0]["segments"][:1]
+        pieces[1]["scenes"][0]["segments"] = body["scenes"][0]["segments"][1:]
+        with patch("preproduction.ask", side_effect=pieces) as ask:
+            result = self.cli("generate", "--resume-chunks", "--chunk-chars", "35")
+            self.assertIn("SOURCE arrival:L3-3", ask.call_args_list[0].args[2])
+        plan = read_json(self.root / result["artifacts"]["plan"])
+        self.assertEqual(plan["source"]["sha256"], sha256(raw))
+        self.assertEqual(plan["source_title_line"], 1)
+        coverage(raw.decode("utf-8-sig"), plan)
+        project = Project(self.config)
+        chapter = project.chapter("arrival")
+        with self.assertRaisesRegex(ValueError, "heading policy"):
+            project.validate_plan(plan, {k:v for k,v in chapter.items() if k != "source_title_line"})
+        plan["scenes"].pop()
+        plan["voices"].pop("keeper")
+        with self.assertRaisesRegex(ValueError, "omits"):
+            project.validate_plan(plan, chapter)
+
     def test_mocked_model_publishes_standard_plan(self):
         body = read_json(self.root / "input-plan.json")
         with patch("model_client.call_with_retries", return_value=json.dumps(body)):

@@ -35,7 +35,8 @@ def body_document(project, chapter, body):
 def review_fields(project, chapter, doc):
     warnings = []
     validate(doc, project.source(chapter)[1].splitlines(), warnings=warnings)
-    extra = ["future_terms"] if warnings else []
+    risks = ("mention_only", "indirect_address")
+    extra = ["future_terms"] if any(w.get("reason") not in risks for w in warnings) else []
     if any(w.get("reason") == "unit_unverified" for w in warnings):
         extra.append("numeric_units")
     # Route paraphrase risks to an independent reader even when lexical matches are empty.
@@ -45,6 +46,8 @@ def review_fields(project, chapter, doc):
         "voice_cutoffs": {c["as_of_line"] for c in doc["characters"] if c.get("as_of_line")},
         "pov": {min(r["start_line"] for r in b["evidence"]) for b in doc["beats"] if "scene" in b},
     }
+    for risk in risks:
+        scopes[risk] = {w["line"] for w in warnings if w.get("reason") == risk}
     for key, numbers in scopes.items():
         if numbers:
             extra.append(key + "@" + ",".join(map(str, sorted(numbers))))

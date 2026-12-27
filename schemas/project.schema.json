@@ -85,6 +85,7 @@
         "properties": {
           "id": {"$ref": "#/$defs/id"},
           "title": {"type": "string", "minLength": 1},
+          "source_title_line": {"type": "integer", "const": 1},
           "volume_id": {"$ref": "#/$defs/id"},
           "volume_title": {"type": "string", "minLength": 1},
           "source": {"type": "string", "minLength": 1},

@@ -65,6 +65,52 @@ class Continuity(unittest.TestCase):
                 self.validate()
             obj[field] = old
 
+    def test_mention_does_not_unlock_actor_or_voice(self):
+        from director_semantic_review import validate
+        from director_reconcile import review_fields
+        lines = ["有人说叶生不见了。", "蒙面人进门。", "来人自称叶生。"]
+        self.case.file.write_text("\n".join(lines))
+        doc = dict(characters=[dict(name="叶生", evidence=[dict(end_line=3)])],
+                   beats=[dict(id="b", evidence=[dict(start_line=2, end_line=2)],
+                               event="众人寻找叶生", emotion="焦急", scene={})])
+        fields = review_fields(self.project, self.chapter, doc)
+        self.assertIn("mention_only@2", fields["checks"])
+        self.assertEqual(fields["warnings"][0]["mention_line"], 1)
+        with self.assertRaisesRegex(ValueError, "future identity"):
+            validate(doc, lines)
+        beat = doc["beats"][0]
+        for scene in [dict(pov="叶生"), dict(roles=[dict(line=2, speaker="叶生")]),
+                      dict(roles=[dict(line=2, speaker="unknown", avoid="不像叶生")])]:
+            beat["scene"] = scene
+            with self.assertRaisesRegex(ValueError, "future identity"):
+                validate(doc, lines, warnings=[])
+        beat["scene"] = {}
+        for event in ("蒙面人就是叶生", "叶生说门开了"):
+            beat["event"] = event
+            with self.assertRaisesRegex(ValueError, "future identity"):
+                validate(doc, lines, warnings=[])
+
+    def test_indirect_listener_requires_review_and_unique_title(self):
+        from director_semantic_review import validate
+        from director_reconcile import review_fields
+        ref = dict(start_line=1, end_line=1, chapter_id="arrival")
+        role = dict(line=1, speaker="unknown", to="林青", listener_status="confirmed",
+                    recipient_evidence=[ref])
+        doc = dict(scope_id="arrival", characters=[dict(name="林青", aliases=[], evidence=[ref])],
+                   beats=[dict(id="b", evidence=[ref], event="交谈", emotion="平静", scene=dict(roles=[role]))])
+        for text in ("“那个，林师姐，你来吗？”", "把信放在林青面前。“看吧。”",
+                     "拿过林青的信，推到她的面前。“看吧。”"):
+            ref["quote"] = text
+            self.case.file.write_text(text)
+            self.assertIn("indirect_address@1", review_fields(self.project, self.chapter, doc)["checks"])
+            with self.assertRaisesRegex(ValueError, "direct address"):
+                validate(doc, [text])
+        doc["characters"].append(dict(name="林远", aliases=[], evidence=[ref]))
+        for text in ("“林师姐，你来吗？”", "林青走了。“看吧。”"):
+            ref["quote"] = text
+            with self.assertRaisesRegex(ValueError, "direct address"):
+                validate(doc, [text], warnings=[])
+
     def test_uncertain_continuation_and_distinct_plants(self):
         row = self.case.book.body()["threads"][0]
         old = {"old": (None, "before", row, {})}
@@ -141,6 +187,29 @@ class Continuity(unittest.TestCase):
             validate_voices(doc, source, plan, {})
         segment["speaker"] = "narrator"
         validate_voices(doc, source, plan, {})
+
+    def test_silent_heading_keeps_unicode_and_line_attribution(self):
+        from director_semantic_review import validate_voices
+        source = "第十二章　雨夜\r\n\r\n灯灭。🌙“等等！”"
+        doc = {"beats": [{"spans": [
+            dict(line=3, start=0, end=4, speaker="narrator", mode="narration"),
+            dict(line=3, start=4, end=9, speaker="甲", mode="dialogue")]}]}
+        parts = [dict(speaker="narrator", text="灯灭。🌙"), dict(speaker="甲", text="等等！")]
+        plan = {"scenes": [{"segments": parts}], "source_title_line": 1}
+        with self.assertRaises(ValueError):  # draft cannot authorize an omission
+            validate_voices(doc, source, plan, {})
+        validate_voices(doc, source, plan, {}, source_title_line=1)
+        parts.insert(0, dict(speaker="narrator", text="第十二章　雨夜"))
+        validate_voices(doc, source, plan, {})
+        with self.assertRaises(ValueError):
+            validate_voices(doc, source, plan, {}, source_title_line=1)
+        parts.pop(0)
+        for bad in ("普通正文\n灯灭。等等！", "第八章"):
+            with self.assertRaisesRegex(ValueError, "heading"):
+                validate_voices(doc, bad, plan, {}, source_title_line=1)
+        parts[-1]["speaker"] = "narrator"
+        with self.assertRaisesRegex(ValueError, "speaker"):
+            validate_voices(doc, source, plan, {}, source_title_line=1)
 
     def test_mixed_quotes_require_spans(self):
         from director_semantic_review import require_spans

@@ -93,6 +93,27 @@ def recipient_supported(role, refs, characters):
     return False
 
 
+def indirect_address(role, refs, characters):
+    """Only nominate a relation for review. Neither cue proves the addressee."""
+    target, line = role["to"], role["line"]
+    visible = {c["name"] for c in characters if c.get("identity_status") != "unknown"
+               and any(r["end_line"] <= line for r in c["evidence"])}
+    if target not in visible or len(target) < 2 or target == role["speaker"]:
+        return None
+    for ref in refs:
+        if ref["start_line"] != line or ref["end_line"] != line:
+            continue
+        text = ref["quote"]
+        if (sum(n.startswith(target[0]) for n in visible) == 1 and
+                re.search(rf'(?:^|[“「『"])(?:那个[，,])?{re.escape(target[0])}(?:师兄|师姐|师弟|师妹|先生|女士|老师)[，,！!？?]', text)):
+            return "verify surname and title against prior evidence"
+        name = re.escape(target)
+        if re.search(rf'(?:放在|推到|递到){name}面前[。！][“「『"]'
+                     rf'|拿过{name}的[^。！？“]{{1,40}}推到[他她]的面前[。！][“「『"]', text):
+            return "verify recipient of gesture and following speech separately"
+    return None
+
+
 _QUANTITY = re.compile(r"(?<![\d零〇一二三四五六七八九十百千万])"
                        r"(\d+(?:\.\d+)?|[零〇一二三四五六七八九十百千万]{2,})\s*"
                        r"(个月|個月|小时|小時|分钟|分鐘|年|月|天|日|岁|歲|秒|里|公里|米|斤|倍|次|人)")
@@ -130,14 +151,29 @@ def consistency(doc, lines, first, warnings):
                 names[name] = min(names.get(name, at), min(r["end_line"] for r in refs))
 
     # An anonymous mention is not evidence for a later explicit name.
+    canonical = {c["name"] for c in doc["characters"]}
+    mentions = {}
     for name in names:
         literal = next((i for i, line in enumerate(lines, 1) if name in line), None)
         if literal:
+            mentions[name] = literal
             names[name] = max(names[name], literal)
 
     def check(text, line, path):
         for name, boundary in names.items():
             if line < boundary and (text == name or (len(name) >= 2 and name in text)):
+                # A name in the source can be discussed before the character appears.
+                # Do not advance the actor/voice boundary or infer an alias from it.
+                field = path.rsplit(".", 1)[-1]
+                descriptive = field in {"state_after", "state_before", "knowledge", "relationships",
+                                        "event", "surface", "knows", "obstacle"}
+                binding = re.search(r"蒙面|面具|身份|化名|真名|正是|就是|实为|原来是|视角|音色|扮作|冒充|揭晓|发话人", text)
+                if (warnings is not None and descriptive and not binding and text != name
+                        and name in canonical and not _SPEECH.match(text.partition(name)[2])
+                        and mentions.get(name, boundary) <= line):
+                    warnings.append({"path": path, "line": line, "term": name, "later": boundary,
+                                     "mention_line": mentions[name], "reason": "mention_only"})
+                    continue
                 raise ValueError(f"{path} future identity L{line} before L{boundary}")
         check_units(text, line, path, lines, warnings)
         before = len(warnings) if warnings is not None else 0
@@ -251,7 +287,11 @@ def validate(doc, lines, *, screen=True, warnings=None):
                         or ref["quote"] not in "\n".join(lines[lo-1:hi])):
                     raise ValueError("invalid recipient evidence or future recipient")
             if screen and listener == "confirmed" and not recipient_supported(role, refs, doc["characters"]):
-                raise ValueError(f"recipient lacks direct address evidence L{role['line']}; use unknown")
+                basis = indirect_address(role, refs, doc["characters"])
+                if warnings is None or not basis:
+                    raise ValueError(f"recipient lacks direct address evidence L{role['line']}; use unknown")
+                warnings.append({"path": beat["id"] + ".to", "line": role["line"], "term": role["to"],
+                                 "reason": "indirect_address", "verify": basis})
     if any(end != len(lines[line-1]) for line, end in ends.items()):
         raise ValueError("mixed line spans must cover the full source line")
 
@@ -288,14 +328,19 @@ def require_spans(text, line):
         raise ValueError(f"mixed quoted line requires explicit spans L{line}")
 
 
-def validate_voices(doc, source, plan, aliases):
-    """Compare spoken characters on annotated mixed lines, ignoring typography."""
-    rows = attribution(doc)
-    spans = [row for row in rows if "start" in row]
-    if not rows:
-        return
-    expected = {}
+def validate_voices(doc, source, plan, aliases, *, source_title_line=None, checkpoint_window=None):
+    """Use the trusted chapter/packet policy, never infer omissions from a draft."""
+    from source_ingest import spoken_source
+    source = spoken_source(source, source_title_line)
     lines = source.splitlines()
+    start, end = checkpoint_window or (1, len(lines))
+    if not 1 <= start <= end <= len(lines):
+        raise ValueError("invalid checkpoint window")
+    rows = attribution(doc, max(start, 2 if source_title_line else 1), end if checkpoint_window else float("inf"))
+    if any(row["line"] > len(lines) for row in rows):
+        raise ValueError("attribution outside source")
+    spans = [row for row in rows if "start" in row]
+    expected = {}
     annotated = {s["line"] for s in spans}
     whole = {}
     for row in rows:
@@ -309,11 +354,12 @@ def validate_voices(doc, source, plan, aliases):
         text = lines[n-1]
         require_spans(text, n)
         spans.append(dict(line=n, speaker=speaker, start=0, end=len(text)))
-    if not spans:
+    if not spans and source_title_line is None:
         return
     offsets = [0]
-    for line in lines:
-        offsets.append(offsets[-1] + sum(c.isalnum() for c in line))
+    for n, line in enumerate(lines, 1):
+        size = sum(c.isalnum() for c in line) if start <= n <= end else 0
+        offsets.append(offsets[-1] + size)
     for span in spans:
         n = span["line"] - 1
         line = lines[n]
@@ -321,7 +367,7 @@ def validate_voices(doc, source, plan, aliases):
         hi = lo + sum(c.isalnum() for c in line[span["start"]:span["end"]])
         for pos in range(lo, hi):
             expected[pos] = aliases.get(span["speaker"], span["speaker"])
-    original = "".join(c for c in source if c.isalnum())
+    original = "".join(c for line in lines[start-1:end] for c in line if c.isalnum())
     pos = 0
     for scene in plan["scenes"]:
         for seg in scene["segments"]:

@@ -121,7 +121,7 @@ def create(project, args, result):
         raise ValueError("build and approve a Bible with a director outline before batch creation")
     chapters = []
     for chapter in members:
-        chunks = source_chunks(project.source(chapter)[1], args.chunk_chars)
+        chunks = source_chunks(project.source(chapter)[1], args.chunk_chars, chapter.get("source_title_line"))
         prompts = []
         for i, chunk in enumerate(chunks, 1):
             prompt, context = builder.prepare(chapter, chunk["start_line"], chunk["end_line"], i, len(chunks))

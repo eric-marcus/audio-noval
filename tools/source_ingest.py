@@ -21,6 +21,29 @@ VOLUME = (r"^[ \t\u3000]*第(?P<number>[0-9０-９零〇一二三四五六七八
           r"(?:[ \t\u3000：:]+(?!(?:[（(]?完[）)]?|结束|結束)\s*$)[^\r\n]{1,80})?[ \t\u3000]*$")
 
 
+def narration_start(lines, source_title_line):
+    """Only an explicitly designated, recognized first heading may be silent."""
+    if source_title_line is None:
+        return 1
+    if (type(source_title_line) is not int or source_title_line != 1 or not lines
+            or not re.fullmatch(CHAPTER, lines[0].strip())):
+        raise ValueError("source_title_line requires a numbered chapter heading at L1")
+    for n, line in enumerate(lines[1:], 2):
+        if line.strip():
+            return n
+    raise ValueError("chapter heading without narrative text")
+
+
+def spoken_source(source, source_title_line):
+    """Mask metadata only in the validation view, retaining all character offsets."""
+    if source_title_line is None:
+        return source
+    lines = source.splitlines()
+    narration_start(lines, source_title_line)
+    width = len(lines[0])
+    return " " * width + source[width:]
+
+
 def numeric(value):
     if value.isdecimal():
         return int(value)

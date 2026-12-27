@@ -10,7 +10,7 @@ from execution_control import Ledger, POLICY, digest
 from pipeline_contract import Project, file_sha256, local_path, read_json, write_json
 from preproduction import file_ref, relative
 from production_quality import CRITERIA, check_range, validate_review
-from source_ingest import test_mode
+from source_ingest import spoken_source, test_mode
 
 SIDES = ('baseline', 'candidate')
 AXES = ('reveal', 'continuity', 'naturalness', 'fatigue')
@@ -22,7 +22,7 @@ def coverage(source, plan):
         return re.sub(r'[\s“”「」『』"]', '', text)
     original = ''.join(seg.get('particle', {}).get('original', seg['text'])
                        for scene in plan['scenes'] for seg in scene['segments'])
-    if clean(original) != clean(source):
+    if clean(original) != clean(spoken_source(source, plan.get("source_title_line"))):
         raise ValueError('full ordered source coverage required before comparison')
 
 

@@ -114,13 +114,15 @@ def normalize_body(project, body):
             "voices": voices, "scenes": body["scenes"]}
 
 
-def check(project, chapter, plan):
-    project.validate_plan(plan, chapter)
+def check(project, chapter, plan, *, checkpoint_window=None):
+    project.validate_plan(plan, chapter, checkpoint_window=checkpoint_window)
     from fish_audiobook import norm_text, repeated_beyond_source, load_config, plan_runs
     config = project.data.get("render", {}).get("config")
     options = load_config(local_path(project.root, config) if config else None)[0]["compile"]
     plan_runs(plan, options)
     _, source = project.source(chapter)
+    from source_ingest import spoken_source
+    source = spoken_source(source, chapter.get("source_title_line"))
     errors = repeated_beyond_source(plan, source)
     # Fidelity checks are deterministic. They do not certify dialogue meaning
     # or missing lines, which remain part of human review.
@@ -295,7 +297,7 @@ def operate(args, project, chapter, result):
                 return
             builder = ContextBuilder(project, directives=authorized["directives"] if authorized else (),
                                      window_directives=authorized["corrections"] if authorized else ())
-            chunks = source_chunks(project.source(chapter)[1], args.chunk_chars)
+            chunks = source_chunks(project.source(chapter)[1], args.chunk_chars, chapter.get("source_title_line"))
             prepared = [builder.prepare(chapter, chunk["start_line"], chunk["end_line"], i, len(chunks))
                         for i, chunk in enumerate(chunks, 1)]
             if authorized:
@@ -350,7 +352,8 @@ def operate(args, project, chapter, result):
                     scene["id"] = f"sc{index:02d}"
                     scene["source_range"] = {key: packet["source"][key] for key in ("start_line", "end_line")}
                 if saved:
-                    check(project, chapter, project.envelope(partial, chapter))
+                    check(project, chapter, project.envelope(partial, chapter),
+                          checkpoint_window=(packet["source"]["start_line"], packet["source"]["end_line"]))
                     if not reuse:
                         write_json(saved, {"prompt_sha256": packet["prompt_sha256"], "body": partial,
                                            "sha256": sha256(json.dumps(partial, sort_keys=True).encode())})
