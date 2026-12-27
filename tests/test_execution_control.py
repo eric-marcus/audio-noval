@@ -115,7 +115,7 @@ class ExecutionControlTests(unittest.TestCase):
                 self.ledger.reserve("analysis", "chapter", "test", model="luna/offline-luna", cached=True)
                 self.assertEqual(self.ledger.report()["stages"][0]["reserved"], 0)
 
-    def test_no_automatic_upgrade_or_unpinned_cli(self):
+    def test_no_automatic_model_selection_or_provider_fallback(self):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(Paused):
                 model_client.text_route("auto", None)
@@ -268,6 +268,19 @@ print(json.dumps({'metrics':{},'status':'ok'}))
             with self.assertRaisesRegex(Paused, "astra text models"):
                 model_client.route_binding("auto", None, "analysis")
 
+    def test_explicit_model_selects_analysis_tier_without_fixed_default(self):
+        with patch.dict(os.environ, {}, clear=True):
+            os.environ["LUNA_BASE_URL"] = "https://example.invalid/v1"
+            binding = model_client.route_binding("auto", "gpt-6-luna", "analysis")
+            self.assertEqual(binding[:2], ["luna", "gpt-6-luna"])
+            with self.assertRaises(Paused):
+                model_client.route_binding("auto", None, "analysis")
+            os.environ["LUNA_MODEL"] = "old-default"
+            self.assertEqual(model_client.route_binding("auto", "gpt-6-luna", "analysis"), binding)
+            self.assertNotEqual(model_client.route_binding("auto", None, "analysis"), binding)
+            with self.assertRaisesRegex(Paused, "astra text models"):
+                model_client.route_binding("auto", "gpt-6.3-astra", "analysis")
+
     def test_custom_task_requirements_and_endpoint_binding(self):
         config = {"tasks": {"script": {"provider": "local", "requires": ["json"]}},
                   "providers": {"local": {"capabilities": ["json"]}}}
@@ -277,9 +290,9 @@ print(json.dumps({'metrics':{},'status':'ok'}))
             self.assertEqual(route[:2], ["local", "local-text"])
             os.environ["LOCAL_BASE_URL"] += "/other"
             self.assertNotEqual(route, model_client.route_binding("auto", None))
-            for provider, model in (("sol", None), ("auto", "upgrade")):
-                with self.assertRaises(Paused):
-                    model_client.route_binding(provider, model)
+            with self.assertRaises(Paused):
+                model_client.route_binding("sol", None)
+            self.assertEqual(model_client.route_binding("auto", "other-text")[:2], ["local", "other-text"])
             config["tasks"]["script"]["requires"].append("unsupported")
             os.environ["AUDIOBOOK_TEXT_ROUTES"] = json.dumps(config)
             with self.assertRaises(Paused):
