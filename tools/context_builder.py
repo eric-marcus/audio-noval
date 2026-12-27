@@ -208,6 +208,13 @@ class ContextBuilder:
             if load_config(local_path(self.project.root, config))[0]["compile"].get("profile") == s3_free.MODEL:
                 from s3_free_benchmark import writer_prompt
                 s3 = True
+                if (self.project.data["language"].replace("_", "-").split("-")[0].lower() == "zh"
+                        and self.project.data.get("render", {}).get("provider", "fish") == "fish"
+                        and self.project.data.get("render", {}).get("model", s3_free.MODEL) == s3_free.MODEL):
+                    header = header.replace(
+                        "Use optional short delivery cues in the output language. "
+                        "Use playable cues for intention, breath and pacing. ",
+                        "Use only verified structured delivery for this speaker when justified; otherwise plain. ")
                 header = header.replace("speaker,text,direction?", "speaker,text,delivery?") + writer_prompt(self.project, active)
         if self.project.data.get("dialogue_particles"):
             from dialogue_particles import PROMPT

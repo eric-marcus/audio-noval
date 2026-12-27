@@ -35,6 +35,38 @@ hidden identities, future knowledge, provider tags, or invented dialogue. Other 
 """
 
 
+def uses_chinese_s3(project):
+    """Limit the listening baseline to its tested language and explicit compiler profile."""
+    import fish_audiobook as fish
+    import s3_free
+
+    render = project.data.get("render", {})
+    config = render.get("config")
+    if (not config or fish.base_language(project.data["language"]) != "zh"
+            or render.get("provider", "fish") != "fish"
+            or render.get("model", s3_free.MODEL) != s3_free.MODEL):
+        return False
+    # A book can be analyzed before its renderer is configured. Do not turn
+    # an invalid/unavailable rendering config into a new analysis prerequisite.
+    # The production writer and renderer still validate the config normally.
+    try:
+        resolved = local_path(project.root, config)
+        return fish.load_config(resolved)[0]["compile"].get("profile") == s3_free.MODEL
+    except (OSError, ValueError, fish.Fatal):
+        return False
+
+
+def listening_director_guidance(project):
+    if not uses_chinese_s3(project):
+        return ""
+    from listening_baseline import director_guidance
+    return "Performance advice is advisory; the cited source remains authoritative. " + director_guidance() + "\n"
+
+
+def chapter_guide(project):
+    return CHAPTER_GUIDE + listening_director_guidance(project)
+
+
 def proposals(chapters):
     notes = {}
     for key, doc in chapters.items():

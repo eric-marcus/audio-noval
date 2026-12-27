@@ -163,7 +163,7 @@ def instruction(project, *, chapter=False):
     keys = (*BODY_KEYS, "closing_state") if chapter else BODY_KEYS
     schema = {"type": "object", "additionalProperties": False, "required": list(BODY_KEYS),
               "properties": {k: schema["properties"][k] for k in keys}, "$defs": schema["$defs"]}
-    from director_reading import CHAPTER_GUIDE
+    from director_reading import chapter_guide
     if not chapter:
         # Volume analysis is a synthesis, not another set of scene drafts.
         schema["properties"]["beats"]["items"]["properties"].pop("scene")
@@ -191,7 +191,7 @@ def instruction(project, *, chapter=False):
         "Where available, include a short narrative excerpt in beat evidence and quote direct dialogue with "
         "the adjacent speaker attribution in character evidence. Never infer ambiguous speakers. "
         "Aliases must be supported by source evidence, not guesses.\n"
-        + (CHAPTER_GUIDE if chapter else "")
+        + (chapter_guide(project) if chapter else "")
     )
 
 
