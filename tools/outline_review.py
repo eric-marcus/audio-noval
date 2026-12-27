@@ -4,16 +4,20 @@ from datetime import datetime, timezone
 from context_builder import compact
 from director_outline import LIMIT, publish_outline
 from director_profiles import validate_profiles
+from director_reading import apply_revisits, cue_text, proposals, scene_book, validate_notes
 from director_synthesis import checked, materials, store, validate_book
 from local_direction import APPROVED_CUES
 from pipeline_contract import atomic_write, file_sha256, local_path, read_json, validate_schema, write_json
 from preproduction import all_inputs, bible_path, directory, relative, validate_bible
 
 
-def template(project, bible, outline, result):
+def template(project, bible, outline, result, chapters):
     draft = file_sha256(bible_path(project))
+    notes = proposals(chapters)
     if "interpretation" in outline:
-        body = checked(project, outline["interpretation"])["body"]
+        proposal = checked(project, outline["interpretation"])
+        body = proposal["body"]
+        apply_revisits(notes, proposal.get("revisits", []))
     else:
         body = {"theme": "", "narration": "", "findings": [], "uncertainties": [],
                 "movements": [{"from": m["from"], "through": m["through"],
@@ -22,9 +26,15 @@ def template(project, bible, outline, result):
               "outline_sha256": bible["outline"]["sha256"], "evidence_sha256": bible["director_evidence"]["sha256"],
               "decision": "pending", "reviewer": "", "note": "", "core_roles": ["narrator"],
               "body": body, "resolutions": {}, "performance_guidance": []}
+    review["scene_notes"] = notes
+    result["metrics"]["scene_cues"] = sum(map(len, review["scene_notes"].values()))
     path = directory(project) / f"outline-review-{draft[:16]}.json"
     if not path.exists():
         write_json(path, review)
+    if notes or any("portrait" in c for doc in chapters.values() for c in doc["characters"]):
+        booklet = path.with_suffix(".md")
+        atomic_write(booklet, scene_book(chapters, notes).encode())
+        result["artifacts"]["scene_book"] = relative(project, booklet)
     result["artifacts"].update(outline_review_template=relative(project, path),
                                director_evidence=bible["director_evidence"]["path"])
 
@@ -59,6 +69,13 @@ def director_brief(project, bible, review, citations, result):
         lines.extend(["## 争议处置", ""])
         for question, decision in review["resolutions"].items():
             lines.extend([question, "", decision, ""])
+    for chapter, notes in review.get("scene_notes", {}).items():
+        lines.extend([f"## {chapter} · 分场说戏", ""])
+        for cue in notes:
+            lines.extend([cue_text(cue), ""])
+            if "revisit" in cue:
+                item = cue["revisit"]
+                lines.extend([f"回看依据 {item['reason']} {references(item)}", ""])
     lines.extend(["## 原文回查", ""])
     for key in used:
         item = citations[key]
@@ -125,7 +142,11 @@ def review_outline(project, args, result):
     if set(review["core_roles"]) - {"narrator", *bible["characters"]}:
         raise ValueError("unknown core role in director review")
     evidence = checked(project, bible["director_evidence"])
-    groups, citations = materials(project, *all_inputs(project))
+    chapters, volumes, inputs = all_inputs(project)
+    groups, citations = materials(project, chapters, volumes, inputs)
+    notes = review.get("scene_notes", {})
+    validate_notes(notes, chapters, citations)
+    result["metrics"]["scene_cues"] = sum(map(len, notes.values()))
     if evidence != {"project_id": project.id, "inputs_sha256": outline["inputs_sha256"],
                     "chapters": list(bible["chapters"]), "groups": groups, "citations": citations}:
         raise ValueError("director evidence does not match verified analyses")

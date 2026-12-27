@@ -8,12 +8,17 @@
     "scope": {"enum": ["chapter", "volume", "range"]}, "scope_id": {"type": "string"},
     "sources": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/source"}},
     "inputs": {"type": "array", "items": {"$ref": "#/$defs/input"}},
+    "memory_inputs": {"type":"array","uniqueItems":true,"maxItems":16,"items":{"$ref":"#/$defs/input"}},
     "summary": {"type": "string", "minLength": 1},
     "beats": {"type": "array", "minItems": 1, "items": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "event", "emotion", "tension", "evidence"],
+      "dependentRequired":{"emotion_class":["intensity"],"intensity":["emotion_class"]},
       "properties": {
         "id": {"type": "string", "minLength": 1}, "event": {"type": "string", "minLength": 1},
+        "emotion_class":{"enum":["neutral","joy","sadness","fear","anger","disgust","surprise","trust","anticipation","mixed"]},
+        "intensity":{"type":"integer","minimum":1,"maximum":5},
+        "scene":{"$ref":"#/$defs/scene"},
         "emotion": {"type": "string", "minLength": 1}, "tension": {"type": "integer", "minimum": 1, "maximum": 5},
         "evidence": {"$ref": "#/$defs/evidence"}
       }
@@ -24,6 +29,7 @@
       "properties": {
         "name": {"type": "string", "minLength": 1}, "aliases": {"$ref": "#/$defs/strings"},
         "as_of_line": {"type": "integer", "minimum": 1},
+        "portrait":{"$ref":"#/$defs/portrait"},
         "traits": {"$ref": "#/$defs/strings"}, "state_before": {"type": "string", "minLength": 1},
         "state_after": {"type": "string", "minLength": 1}, "relationships": {"$ref": "#/$defs/strings"},
         "knowledge": {"$ref": "#/$defs/strings"}, "voice_profile": {"type": "string", "minLength": 1},
@@ -45,6 +51,39 @@
     "uncertainties": {"$ref": "#/$defs/strings"}
   },
   "$defs": {
+    "short":{"type":"string","pattern":"\\S","maxLength":120},
+    "line":{"type":"integer","minimum":1},
+    "portrait":{
+      "type":"object","additionalProperties":false,"minProperties":1,
+      "properties":{
+        "want":{"$ref":"#/$defs/short"},"fear":{"$ref":"#/$defs/short"},
+        "mask":{"$ref":"#/$defs/short"},"breakdown":{"$ref":"#/$defs/short"},
+        "speech":{"$ref":"#/$defs/short"},"trigger":{"$ref":"#/$defs/short"},
+        "address":{"type":"array","maxItems":8,"items":{
+          "type":"object","additionalProperties":false,"required":["to","style"],
+          "properties":{"to":{"$ref":"#/$defs/short"},"style":{"$ref":"#/$defs/short"}}
+        }}
+      }
+    },
+    "scene":{
+      "type":"object","additionalProperties":false,"required":["pov","distance","roles"],
+      "dependentRequired":{"turn_line":["shift"],"shift":["turn_line"]},
+      "properties":{
+        "pov":{"$ref":"#/$defs/short"},"distance":{"$ref":"#/$defs/short"},
+        "turn_line":{"$ref":"#/$defs/line"},"shift":{"$ref":"#/$defs/short"},
+        "roles":{"type":"array","minItems":1,"maxItems":12,"items":{
+          "type":"object","additionalProperties":false,
+          "required":["line","speaker","want","obstacle","surface","subtext","knows","play","avoid"],
+          "properties":{
+            "line":{"$ref":"#/$defs/line"},"speaker":{"$ref":"#/$defs/short"},"to":{"$ref":"#/$defs/short"},
+            "want":{"$ref":"#/$defs/short"},"obstacle":{"$ref":"#/$defs/short"},
+            "surface":{"$ref":"#/$defs/short"},"subtext":{"$ref":"#/$defs/short"},
+            "knows":{"$ref":"#/$defs/short"},"intent":{"$ref":"#/$defs/short"},
+            "play":{"$ref":"#/$defs/short"},"avoid":{"$ref":"#/$defs/short"}
+          }
+        }}
+      }
+    },
     "strings": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "source": {"type": "object", "additionalProperties": false, "required": ["chapter_id", "path", "sha256"],
       "properties": {"chapter_id": {"type": "string"}, "path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
