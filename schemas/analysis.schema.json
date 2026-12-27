@@ -43,6 +43,8 @@
       "required": ["name", "aliases", "traits", "state_before", "state_after", "relationships", "knowledge", "voice_profile", "evidence"],
       "properties": {
         "name": {"type": "string", "minLength": 1}, "aliases": {"$ref": "#/$defs/strings"},
+        "focal_actor":{"type":"boolean"},
+        "identity_status":{"enum":["unknown","confirmed"]},
         "as_of_line": {"type": "integer", "minimum": 1},
         "portrait":{"$ref":"#/$defs/portrait"},
         "traits": {"$ref": "#/$defs/strings"}, "state_before": {"type": "string", "minLength": 1},
@@ -89,6 +91,7 @@
       "type":"object","additionalProperties":false,"required":["pov","distance","roles"],
       "dependentRequired":{"turn_line":["shift"],"shift":["turn_line"]},
       "properties":{
+        "focus_status":{"enum":["unknown","confirmed"]},
         "pov":{"$ref":"#/$defs/short"},"distance":{"$ref":"#/$defs/short"},
         "turn_line":{"$ref":"#/$defs/line"},"shift":{"$ref":"#/$defs/short"},
         "roles":{"type":"array","minItems":1,"maxItems":12,"items":{

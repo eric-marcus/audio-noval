@@ -34,6 +34,12 @@ class Paused(ValueError):
     """No new work was admitted. Existing reservations survive restart."""
 
 
+class CastingPending(Paused):
+    def __init__(self, info):
+        self.info = info
+        super().__init__("casting review " + info["state"])
+
+
 def digest(value):
     return sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode())
 
@@ -146,6 +152,8 @@ class Ledger:
                 PRIMARY KEY(batch,chapter,attempt))""")
             db.execute("""CREATE TABLE IF NOT EXISTS actual_fees(
                 event INTEGER PRIMARY KEY, microusd INTEGER NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS casting_overloads (
+                event INTEGER PRIMARY KEY, received REAL NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS casting_receipts (
                 event INTEGER PRIMARY KEY, sha256 TEXT NOT NULL)""")
 
@@ -353,6 +361,40 @@ class Ledger:
             return bool(db.execute("""SELECT 1 FROM events WHERE scope=? AND target=?
                 AND stage IN ('art','relisten') AND status='ok'""", (chapter, target)).fetchone())
 
+    def casting_queue(self, task, db=None):
+        """Read the last actual dispatch, ignoring dry runs and unsent pauses."""
+        if db is None:
+            with self.db() as conn:
+                return self.casting_queue(task, conn)
+        rows = db.execute("""SELECT id,status,received FROM events
+            LEFT JOIN casting_overloads ON event=id WHERE task=? AND stage='auto-blind'
+            AND status NOT IN ('paused','unsent','cached') ORDER BY id DESC""", (task,)).fetchall()
+        if not rows:
+            return None
+        last = rows[0]
+        info = dict(task=task, event=last["id"], attempts=len(rows))
+        if last["received"] is not None and last["status"] == "failed":
+            if len(rows) >= 3:
+                return dict(info, state="exhausted")
+            return dict(info, state="backoff", retry_at=last["received"] + 30 * 2**(len(rows)-1))
+        if last["status"] in ("unknown", "reserved", "sending", "failed"):
+            return dict(info, state="reconcile")
+        return None
+
+    def check_casting_queue(self, task, db=None):
+        pending = self.casting_queue(task, db)
+        if pending and (pending["state"] != "backoff" or time.time() < pending["retry_at"]):
+            raise CastingPending(pending)
+        return pending
+
+    def casting_overload(self, event):
+        with self.db() as db:
+            changed = db.execute("""UPDATE events SET status='failed', purpose='Gemini HTTP 503'
+                WHERE id=? AND stage='auto-blind' AND status='sending'""", (event,)).rowcount
+            if not changed:
+                raise ValueError("missing casting dispatch")
+            db.execute("INSERT INTO casting_overloads VALUES (?,?)", (event, time.time()))
+
     def reserve(self, stage, scope, task, *, target="", purpose="", amount=1, budget=None,
                 model=None, input_size=None, cached=False, actor=None, duration=None, on_admit=None,
                 batch=None, request_id=None, explicit_retry=False, dispatch_binding=None):
@@ -379,6 +421,9 @@ class Ledger:
         reason = None
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
+            retry = None
+            if stage == "auto-blind" and not cached:
+                retry = self.check_casting_queue(task, db)
             if stage == "worker" and not cached:
                 self.terms(db, scope)
             if stage == "audition":
@@ -437,6 +482,8 @@ class Ledger:
                 if not reason and (provider or synth):
                     try:
                         self._admit(db, batch, request, provider, amounts, explicit_retry)
+                        if retry and amounts["microusd"]:
+                            raise Paused("503 replay requires a zero-cost provider quote")
                     except Paused as exc:
                         reason = str(exc)
                 if reason:

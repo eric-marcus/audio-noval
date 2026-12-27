@@ -33,6 +33,10 @@ Set listener_status and mode explicitly. When naming to, cite recipient_evidence
 beat.spans covering the entire line in zero-based Unicode [start,end) slices, one per voice/mode.
 Use identity=continue only with cited continuity, identity=new for distinct threads even if names match.
 Separate status (planted/developing/resolved) from certainty (confirmed/inferred/uncertain).
+Set identity_status=unknown for unnamed snapshots (use a neutral description, no guessed aliases).
+Mark focal snapshots with focal_actor=true. Set scene.focus_status=unknown and use a neutral POV for an unresolved focal actor,
+even if another named person speaks. Keep event attribution neutral when speaker is unknown.
+Split beats at identity revelations. Evidence must establish each name before use.
 Never mention future facts even in negative instructions. Voice traits require evidence by as_of_line.
 Give an optional public intent (the immediate outward tactic, never the secret want).
 play and avoid are public, concrete audible actions valid on that line alone, with no reasons,

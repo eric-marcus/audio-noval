@@ -64,6 +64,71 @@ class AutonomousCastingTests(unittest.TestCase):
             v['evidence']['sha256']=file_sha256(self.evidence)
         write_json(self.catalog,catalog)
 
+    def test_role_queue_skips_overload_and_unknown_then_resumes_only_503(self):
+        import gemini_audio
+        from execution_control import Ledger
+        self.prepare()
+        self.restrict()
+        args = self.run_args()
+        sha = self.cli('casting-auto', *args)['metrics']['plan_sha256']
+        calls = []
+        def listen(prompt, paths, **kw):
+            calls.append(prompt)
+            if len(calls) in (1, 2):
+                kw['before_send']()
+                raise gemini_audio.GeminiError('fixture', 'overload' if len(calls)==1 else 'unavailable')
+            return self.reviewer_fixture(prompt, paths, **kw)
+        def run():
+            return self.cli('casting-auto', *args, '--approved-sha256', sha, status=3)
+        with patch.object(fish_audiobook,'api_key',return_value='fixture'), \
+             patch.object(fish_audiobook,'synthesize',side_effect=self.synth_fixture) as synth, \
+             patch.object(gemini_audio,'evaluate_casting',side_effect=listen):
+            result = run()
+            self.assertEqual(result['status'], 'partial')
+            self.assertNotIn('casting_approval', result['artifacts'])
+            queue = result['metrics']['review_queue']
+            self.assertEqual({r['state'] for r in queue.values()}, {'backoff','reconcile'})
+            self.assertEqual(result['metrics']['selected'], 1)
+            count = len(calls)
+            self.assertEqual(run()['metrics']['review_queue'], queue)
+            self.assertEqual(count, len(calls))
+            with Ledger(Project(self.config)).db() as db:
+                db.execute('UPDATE casting_overloads SET received=received-31')
+            resumed = run()
+            self.assertEqual([r['state'] for r in resumed['metrics']['review_queue'].values()], ['reconcile'])
+            self.assertEqual(calls.count(calls[0]), 2)
+            self.assertEqual(calls.count(calls[1]), 1)
+            self.assertEqual(synth.call_count, 3)
+            self.assertEqual(resumed['metrics']['usage']['calls'], len(calls))
+
+    def test_overload_exhaustion_is_persistent(self):
+        from execution_control import Ledger, CastingPending, Paused, limits
+        ledger = Ledger(Project(self.config))
+        def reserve():
+            return ledger.reserve('auto-blind', 'casting:test', 'mock-task', batch='q', model='gemini/fixture')
+        ledger.approve('q', limits(0, 30, 10, 100), {})
+        for attempt in range(3):
+            event = reserve()
+            ledger.sending(event)
+            ledger.casting_overload(event)
+            with self.assertRaises(CastingPending) as error:
+                reserve()
+            info = error.exception.info
+            self.assertEqual(info['attempts'], attempt+1)
+            with ledger.db() as db:
+                stamp = db.execute('SELECT received FROM casting_overloads WHERE event=?',(event,)).fetchone()[0]
+                if attempt < 2:
+                    self.assertEqual(info['retry_at']-stamp, 30 * 2**attempt)
+                db.execute('UPDATE casting_overloads SET received=received-120')
+            if attempt == 0:
+                with patch('execution_control.provider_quote', return_value=(1,100,0)):
+                    with self.assertRaisesRegex(Paused, 'zero-cost'):
+                        reserve()
+        self.assertEqual(info['state'], 'exhausted')
+        with self.assertRaises(CastingPending):
+            reserve()
+        self.assertEqual(ledger.usage('q')['calls'], 3)
+
     def test_chinese_trial_oralization_is_anchored_and_scene_specific(self):
         from autonomous_casting import oralize_trial
         source={'quote':'小孩犹豫着说：“我不知道。”','start_line':2,'end_line':2,'chapter_id':'one'}
@@ -283,6 +348,16 @@ class AutonomousCastingTests(unittest.TestCase):
             result=gemini_audio.evaluate_casting('Listen to both clips',[pcm,pcm],model='custom-audio',before_send=lambda:seen.append('reserved'))
         self.assertEqual(result['model_version'],'resolved-fixture')
         self.assertEqual(result['usage']['promptTokenCount'],12)
+        from urllib.error import HTTPError
+        for error, kind in [(HTTPError('mock',503,'overloaded',{},None),'overload'),
+                            (TimeoutError(), 'unavailable')]:
+            with patch.dict(os.environ,{'GEMINI_API_KEY':'fixture-secret'}), \
+                 patch.object(gemini_audio.urllib.request,'build_opener') as opener:
+                opener.return_value.open.side_effect = error
+                with self.assertRaises(gemini_audio.GeminiError) as raised:
+                    gemini_audio.evaluate_casting('test',[pcm],model='custom-audio',before_send=lambda:None)
+                self.assertEqual(raised.exception.kind,kind)
+                self.assertEqual(opener.return_value.open.call_count,1)
 
     def test_teen_role_rejects_adult_sounding_high_scoring_candidate(self):
         import gemini_audio

@@ -51,6 +51,28 @@ class SourceWorkflowTests(unittest.TestCase):
         write_json(self.root / "casting.json", doc)
         return doc
 
+    def test_numbered_notes_extras_and_line_overrides(self):
+        import hashlib
+        raw = self.source(('第91章 早\n甲\n第92章 上架感言\n信\n第93章\n乙\n（第三卷完）\n'
+                           '第94章 远山番外\n丙\n更新通知\n信\n第95章 番外\n丁').encode())
+        options = ('--input','full.txt','--source-overrides','map.json')
+        write_json(self.root/'map.json', {'sha256':'stale','lines':{'10':'author_note'}})
+        self.cli('split-source', *options, '--apply', status=1)
+        mapping = {'sha256':hashlib.sha256(raw).hexdigest(),'lines':{'10':'author_note'}}
+        write_json(self.root/'map.json', dict(mapping, expected_counts={'extra':1}))
+        self.cli('split-source', *options, '--apply', status=1)
+        write_json(self.root/'map.json', dict(mapping, expected_counts={'extra':2, 'author_note':2}))
+        result = self.cli('split-source', *options, '--apply')
+        directory = self.root/'sources/chapters'
+        segments = read_json(directory/'source-map.json')['segments']
+        self.assertEqual([r['kind'] for r in segments],
+                         ['chapter','author_note','chapter','closure','extra','author_note','extra'])
+        self.assertEqual(b''.join((directory/r['path']).read_bytes() for r in segments), raw)
+        self.assertEqual(result['metrics']['number_gaps'], [])
+        self.assertTrue(segments[2]['missing_title'])
+        self.assertEqual(segments[2]['production_index'], 2)
+        self.assertEqual([r['number'] for r in segments if 'chapter_id' in r], ['91','93','94','95'])
+
     def test_split_preview_is_nonmutating_and_apply_reconstructs_exact_bytes(self):
         raw = self.source()
         previous = self.config.read_bytes()
@@ -64,7 +86,7 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertEqual(b"".join(chunks), raw)
         chapters = Project(self.config).data["chapters"]
         self.assertTrue(all("volume_id" not in c for c in chapters))
-        self.assertIn("第一卷（完）", (self.root / chapters[0]["source"]).read_text())
+        self.assertNotIn("第一卷（完）", (self.root / chapters[0]["source"]).read_text())
         self.assertEqual((self.root / "full.txt").read_bytes(), raw)
         self.cli("split-source", "--input", "full.txt", "--apply", status=1)
 

@@ -864,6 +864,7 @@ def main(argv=None):
     split.add_argument("--input", required=True)
     split.add_argument("--destination", default="sources/chapters")
     split.add_argument("--volume-pattern", help="anchored volume heading regex, use (?!) to disable")
+    split.add_argument("--source-overrides", help="JSON with original sha256 and 1-based line classifications")
     split.add_argument("--chapter-pattern", help="anchored heading regex; optional named number group enables sequence checks")
     split.add_argument("--apply", action="store_true")
     split.add_argument("--allow-number-gaps", action="store_true")

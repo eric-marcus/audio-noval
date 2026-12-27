@@ -158,7 +158,7 @@ def evaluate_casting(prompt, clips, *, model, before_send):
         if len(raw)>131072:
             raise ValueError
     except urllib.error.HTTPError as exc:
-        kind={401:'auth',403:'auth',429:'quota',400:'invalid_request'}.get(exc.code,'unavailable')
+        kind={503:'overload',401:'auth',403:'auth',429:'quota',400:'invalid_request'}.get(exc.code,'unavailable')
         raise GeminiError(f'Gemini HTTP {exc.code}',kind) from None
     except (OSError,http.client.HTTPException,ValueError):
         raise GeminiError('Casting audio transport failed','unavailable') from None

@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+新增[跨字段复核](docs/DIRECTOR_RECONCILE.md)、[原文分类与生产映射](skills/audiobook-intake/SKILL.md)及[按角色恢复免费听审](docs/AUTONOMOUS_CASTING.md)。独立审核增加 cross_field，来源允许哈希绑定的边界修正，明确 503 可在原预算内退避续跑，未知连接结果等待对账。已用模拟请求和离线定向回归验证，未跑真实全书或发起外部听审。
+
 新增 [V5.1 长篇逐章审核](docs/DIRECTOR_RECONCILE.md)。伏笔区分延续身份和认知确定性，编剧保留未知归属，混合行可核对发声区间。支持无前情初稿、顺序整合、独立审核、按章重放和可选历史检索。仅做离线定向验证，尚未测量长篇实产收益。
 
 本地开发分支在 PR #12 上接入[场景表演与返工](docs/PERFORMANCE_PRODUCTION.md)。使用前三轮归档做离线验证，尚未开展第四、第五轮听感实验。

@@ -21,6 +21,50 @@ class Continuity(unittest.TestCase):
     def validate(self):
         prep.validate_analysis(self.project, self.doc, "chapter", "arrival", [self.chapter], [])
 
+    def test_focal_actor_is_not_named_interlocutor(self):
+        scene = self.doc["beats"][0]["scene"]
+        self.doc["characters"].append(dict(self.doc["characters"][0], name="当前叙述焦点（身份未明）",
+                                            identity_status="unknown", aliases=[]))
+        with self.assertRaisesRegex(ValueError, "pov"):
+            self.validate()
+        scene.update(pov="第三人称贴近当前叙述焦点（身份未明）", focus_status="unknown")
+        self.validate()
+
+    def test_event_cannot_restore_uncertain_speaker(self):
+        beat = self.doc["beats"][0]
+        self.role["speaker"] = "unknown"
+        beat["event"] = "林简称门已关闭"
+        with self.assertRaisesRegex(ValueError, "event"):
+            self.validate()
+        beat["event"] = "引语称门已关闭，发话边界未明"
+        self.validate()
+
+    def test_outcome_needs_evidence_and_cutoff(self):
+        from director_semantic_review import validate
+        beat = self.doc["beats"][0]
+        self.doc["threads"] = [dict(name="线索", status="developing", note="追击未果",
+                                    evidence=beat["evidence"])]
+        with self.assertRaisesRegex(ValueError, "unsupported outcome"):
+            self.validate()
+        warnings = []
+        validate(self.doc, self.case.file.read_text().splitlines(), warnings=warnings)
+        self.assertEqual(warnings[0]["path"], "threads[0].note")
+        self.doc["threads"][0]["note"] = "开始追赶，结局未知"
+        self.validate()
+
+    def test_short_name_reveal_boundary(self):
+        self.case.file.write_text(self.case.file.read_text() + "后来得知他叫叶生。\n")
+        self.doc["sources"] = prep.sources(self.project, [self.chapter])
+        self.doc["characters"].append(dict(self.doc["characters"][0], name="叶生", aliases=[],
+            as_of_line=3, evidence=[dict(chapter_id="arrival",start_line=3,end_line=3,quote="叶生")]))
+        for obj, field in [(self.role,"avoid"), (self.doc["beats"][0],"event"),
+                           (self.doc["characters"][0],"voice_profile")]:
+            old = obj[field]
+            obj[field] = "叶生"
+            with self.assertRaisesRegex(ValueError, "future identity"):
+                self.validate()
+            obj[field] = old
+
     def test_uncertain_continuation_and_distinct_plants(self):
         row = self.case.book.body()["threads"][0]
         old = {"old": (None, "before", row, {})}

@@ -91,6 +91,47 @@ def guard(project, chapter=None, command=None):
         raise ValueError("test workflow is chapter-scoped; index sources before selecting test mode")
 
 
+NOTE = re.compile(r"(?:上架|完[结結]|[结結]卷|作者|完本|完卷)感言|作者[說说]明|作者的[說说]明|作者[說说]|作者有[话話][说說]|[单單]章|[请請]假[条條]?")
+CLOSURE = re.compile(r"[（(]?第[0-9０-９零〇一二三四五六七八九十百千万兩两]+卷[：:]?[（(]?(?:完|结束|結束)[）)]?")
+
+
+def source_overrides(project, args, raw, lines):
+    if not getattr(args, "source_overrides", None):
+        return {}, {}
+    data = read_json(local_path(project.root, args.source_overrides))
+    rows = data.get("lines")
+    if data.get("sha256") != sha256(raw) or not isinstance(rows, dict):
+        raise ValueError("source overrides require original sha256 and lines")
+    result = {}
+    for key, kind in rows.items():
+        line = int(key)
+        if (str(line) != key or not 1 <= line <= len(lines) or not lines[line-1].strip()
+                or kind not in ("chapter", "extra", "author_note", "closure", "body")):
+            raise ValueError("invalid source override line or kind")
+        result[line] = kind
+    expected = data.get("expected_counts", {})
+    if not isinstance(expected, dict) or any(
+            k not in ("chapter", "extra", "closure", "author_note") or type(v) is not int or v < 0
+            for k, v in expected.items()):
+        raise ValueError("invalid source expected_counts")
+    return result, expected
+
+
+def classify(title, chapter, volume):
+    if CLOSURE.fullmatch(re.sub(r"\s+", "", title)):
+        return "closure"
+    if volume:
+        return "volume"
+    label = (chapter.groupdict().get("title", title) if chapter else title) or ""
+    label = label.strip().lstrip("：:").strip()
+    if NOTE.fullmatch(label):
+        return "author_note"
+    if chapter:
+        return "extra" if "番外" in label else "chapter"
+    if re.fullmatch(r"番外(?:[0-9一二三四五六七八九十]+)?(?:[：: ].*)?", label):
+        return "extra"
+
+
 def split(project, args, result):
     path = local_path(project.root, args.input)
     destination = local_path(project.root, args.destination)
@@ -103,6 +144,7 @@ def split(project, args, result):
     pattern = re.compile(args.chapter_pattern or CHAPTER)
     volume_pattern = re.compile(args.volume_pattern or VOLUME)
     lines = text.splitlines(keepends=True)
+    overrides, expected = source_overrides(project, args, raw, lines)
     chunks, headings, volumes, chapters = [], [], [], []
     offset = 3 if raw.startswith(b"\xef\xbb\xbf") else 0
     for number, line in enumerate(lines, 1):
@@ -111,12 +153,14 @@ def split(project, args, result):
         volume = volume_pattern.fullmatch(title)
         if chapter and volume:
             raise ValueError(f"ambiguous volume and chapter heading at line {number}")
-        if chapter or volume:
+        kind = overrides.get(number, classify(title.strip(), chapter, volume))
+        if kind and kind != "body":
+            groups = (chapter or volume).groupdict() if chapter or volume else {}
             headings.append({"line": number, "offset": offset if number > 1 else 0, "title": title.strip(),
-                             "kind": "volume" if volume else "chapter",
-                             "number": (chapter or volume).groupdict().get("number")})
+                             "kind": kind, "number": groups.get("number"),
+                             "missing_title": "title" in groups and not (groups["title"] or "").strip()})
         offset += len(line.encode("utf-8"))
-    if not any(h["kind"] == "chapter" for h in headings):
+    if not any(h["kind"] in ("chapter", "extra") for h in headings):
         raise ValueError("no chapter headings found; use an explicit anchored --chapter-pattern")
     if headings[0]["offset"]:
         chunks.append({"kind": "front_matter", "start_byte": 0, "end_byte": headings[0]["offset"],
@@ -128,33 +172,53 @@ def split(project, args, result):
                  "start_byte": heading["offset"], "end_byte": following["offset"],
                  "start_line": heading["line"], "end_line": following["line"] - 1}
         if heading["kind"] == "volume":
-            if following["kind"] != "chapter":
+            if following["kind"] in ("volume", "end"):
                 raise ValueError("volume has no chapters; check volume headings")
             identity = f"volume-{len(volumes) + 1:04d}"
             volumes.append({"volume_id": identity, "volume_title": heading["title"], "number": heading["number"],
                             "line": heading["line"], "chapter_numbers": []})
             chunk.update(volume_id=identity, path=f"{identity}/heading.txt")
+        elif heading["kind"] in ("author_note", "closure"):
+            if heading["kind"] == "closure" and any(
+                    line.strip() and not re.fullmatch(r"[（(]?(?:本章完|章完)[）)]?", line.strip())
+                    for line in lines[heading["line"]:following["line"]-1]):
+                raise ValueError(f"unclassified text after closure L{heading['line']}; review --source-overrides")
+            chunk.update(path=f"editorial/span-{len(chunks)+1:04d}.txt")
+            if heading["number"]:
+                (volumes[-1]["chapter_numbers"] if volumes else ungrouped).append(heading["number"])
         else:
             identity = f"chapter-{len(chapters) + 1:04d}"
             meta = {k: volumes[-1][k] for k in ("volume_id", "volume_title")} if volumes else {}
-            numbers = volumes[-1]["chapter_numbers"] if volumes else ungrouped
-            numbers.append(heading["number"])
+            if heading["number"]:
+                (volumes[-1]["chapter_numbers"] if volumes else ungrouped).append(heading["number"])
+            chunk.update(production_index=len(chapters)+1, missing_title=heading["missing_title"])
             prefix = meta["volume_id"] + "/" if volumes else ""
             chunk.update(**meta, chapter_id=identity, path=prefix + identity + ".txt")
             chapters.append({"id": identity, "title": heading["title"], **meta,
                              "source": relative(project, destination / chunk["path"])})
         chunks.append(chunk)
+    if any(not any(c.get("volume_id") == v["volume_id"] for c in chapters)
+           for v in volumes):
+        raise ValueError("volume has no production chapters")
     gaps = sequence(ungrouped, "chapter")
     volume_gaps = sequence([v["number"] for v in volumes], "volume")
     for volume in volumes:
         gaps.extend(sequence(volume["chapter_numbers"], "chapter", volume["volume_id"]))
-    for chunk in chunks:
+    for i, chunk in enumerate(chunks, 1):
+        chunk["span_id"] = f"S{i:04d}"
         chunk["sha256"] = sha256(raw[chunk["start_byte"]:chunk["end_byte"]])
     if b"".join(raw[c["start_byte"]:c["end_byte"]] for c in chunks) != raw:
         raise ValueError("split preview reconstruction differs from original")
-    manifest = {"schema_version": "1.0", "input": {"path": relative(project, path), "sha256": sha256(raw)},
-                "chapter_pattern": pattern.pattern, "volume_pattern": volume_pattern.pattern, "volumes": volumes, "volumes_inferred": False, "segments": chunks,
-                "warnings": {"number_gaps": gaps, "volume_gaps": volume_gaps, "editorial_material": "Front matter is separate; notes and extras inside chapter spans remain verbatim. Review boundaries before scripting."}}
+    exceptions = [{k: c[k] for k in ("span_id", "kind", "start_line", "number", "chapter_id", "missing_title") if k in c}
+                  for c in chunks if c["kind"] in ("extra", "author_note", "closure") or c.get("missing_title")]
+    counts = Counter(c["kind"] for c in chunks)
+    result["metrics"].update(source_exceptions=exceptions, source_spans=len(chunks), source_counts=dict(counts))
+    if any(counts[k] != v for k, v in expected.items()):
+        raise ValueError("source classifications differ from reviewed expected_counts")
+    manifest = {"schema_version": "1.1", "expected_counts": expected, "input": {"path": relative(project, path), "sha256": sha256(raw)},
+                "chapter_pattern": pattern.pattern, "volume_pattern": volume_pattern.pattern, "volumes": volumes,
+                "volumes_inferred": False, "segments": chunks, "overrides": {str(k): v for k,v in overrides.items()},
+                "warnings": {"number_gaps": gaps, "volume_gaps": volume_gaps, "exceptions": exceptions}}
     result["metrics"].update(chapters=len(chapters), volumes=len(volumes), volume_preview=volumes, volume_gaps=volume_gaps, lossless=True, number_gaps=gaps,
                               source_sha256=sha256(raw), first_chapter=chapters[0], last_chapter=chapters[-1])
     if not args.apply:

@@ -19,7 +19,7 @@ import gemini_audio
 import s3_free
 from audio_measurements import extract
 from casting_cards import attributed, production_outline, core_roles, spread, UNSAFE
-from execution_control import Ledger, Paused, digest, limits
+from execution_control import CastingPending, Ledger, Paused, digest, limits
 from pipeline_contract import atomic_write, file_sha256, local_path, read_json, sha256, write_json
 from preproduction import bible_path, file_ref, issues, relative, sources
 
@@ -536,6 +536,7 @@ def judge(project,ledger,batch,model,role,prompt,takes,validator,engine='gemini'
     record=load_cached(project,task)
     if record:
         return cached_ref(project,task),validate_judgment(project,ledger,batch,model,prompt,takes,record,validator)
+    ledger.check_casting_queue(task)
     clips=[casting.checked(project,row['pcm'],'casting review audio') for row in takes]
     # Round to whole milliseconds upward, so the ledger never understates the
     # admitted audio. This is independent of the provider's billing receipt.
@@ -552,9 +553,16 @@ def judge(project,ledger,batch,model,role,prompt,takes,validator,engine='gemini'
             raise ValueError('audio review omitted metered dispatch')
         answer=response['answer']
         result=validator(answer)
+    except Paused:
+        raise
     except gemini_audio.GeminiError as exc:
         if event is not None:
+            if exc.kind == 'overload':
+                ledger.casting_overload(event)
+                raise CastingPending(ledger.casting_queue(task)) from None
             ledger.finish(event,status={'auth':'auth','quota':'deferred'}.get(exc.kind,'unknown'))
+            if exc.kind == 'unavailable':
+                raise CastingPending(ledger.casting_queue(task)) from None
         raise Paused('casting audio judgment unavailable: '+exc.kind) from None
     except ValueError as exc:
         if event is not None:
@@ -667,6 +675,12 @@ def execute_plan(project,plan_ref,plan,*,read_only=False):
                     break
                 if name in selected:
                     break
+        except CastingPending as exc:
+            if read_only:
+                raise ValueError('approved casting evidence incomplete') from exc
+            info['pending_review'] = exc.info
+            unresolved[name] = str(exc)
+            continue
         except Paused as exc:
             if read_only:
                 raise ValueError('approved casting evidence incomplete or inactive') from exc
@@ -741,6 +755,8 @@ def operate(project,args,result):
     result['metrics'].update(complete=decision['complete'],selected=len(decision['selected']),unresolved=decision['unresolved'],
                              usage=Ledger(project).usage(plan_ref['sha256']))
     if not decision['complete']:
+        result['metrics']['review_queue'] = {
+            role: row['pending_review'] for role, row in decision['decisions'].items() if 'pending_review' in row}
         result['status']='partial'; return
     document=approval_document(project,plan,ref,decision)
     result['artifacts']['casting_approval']=casting.publish(project,'autonomous-approvals',document)['path']
