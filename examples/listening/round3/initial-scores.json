@@ -1,0 +1,1540 @@
+{
+  "protocol_sha256": "1056ca2712755fff56be0fff916600d76a752ef23380a3229440f58deacc2be6",
+  "reviewer": "Eric",
+  "review": {
+    "path": "artifacts/benchmark/1056ca2712755fff56be0fff916600d76a752ef23380a3229440f58deacc2be6/review-99d67438503a433ad2f5c57bfabf4a5b8ff3367e2e885357ac7d8e1e27eb1430.json",
+    "sha256": "baa2dda0304b565d3d3a39aa31b71eb06d8cb291caaf3758c84906ceb2d40e98"
+  },
+  "scripts": [
+    {
+      "A": "快上车，马上就要开了。",
+      "B": "快上车，马上就要开了。",
+      "C": "快上车，马上就要开啦。",
+      "D": "快上车，马上就要开啦。"
+    },
+    {
+      "A": "别怕，我就在这里。",
+      "B": "别怕，我就在这里。",
+      "C": "别怕，我就在这里呢。",
+      "D": "别怕，我就在这里呢。"
+    },
+    {
+      "A": "别碰，那里有电。",
+      "B": "别碰，那里有电。",
+      "C": "别碰，那里有电呢。",
+      "D": "别碰，那里有电呢。"
+    },
+    {
+      "A": "我想，还是明天再说吧。",
+      "B": "我想，还是明天再说吧。",
+      "C": "我想，呃，还是明天再说吧。",
+      "D": "我想，呃，还是明天再说吧。"
+    },
+    {
+      "A": "你就再陪我一会儿。",
+      "B": "你就再陪我一会儿。",
+      "C": "你就再陪我一会儿嘛。",
+      "D": "你就再陪我一会儿嘛。"
+    },
+    {
+      "A": "你到底把钥匙放哪儿了？",
+      "B": "你到底把钥匙放哪儿了？",
+      "C": "你到底把钥匙放哪儿啦？",
+      "D": "你到底把钥匙放哪儿啦？"
+    }
+  ],
+  "scores": {
+    "AC": {
+      "votes": {
+        "A": 1,
+        "C": 7,
+        "tie": 4,
+        "uncertain": 0
+      },
+      "issues": {
+        "A": {
+          "natural": {
+            "no": 3,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 2,
+            "uncertain": 0
+          }
+        },
+        "C": {
+          "natural": {
+            "no": 1,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 1,
+            "uncertain": 0
+          }
+        }
+      },
+      "consistent": 3,
+      "candidates": {}
+    },
+    "BD": {
+      "votes": {
+        "B": 3,
+        "D": 4,
+        "tie": 5,
+        "uncertain": 0
+      },
+      "issues": {
+        "B": {
+          "natural": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 1,
+            "uncertain": 0
+          }
+        },
+        "D": {
+          "natural": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 3,
+            "uncertain": 0
+          }
+        }
+      },
+      "consistent": 2,
+      "candidates": {
+        "4": "D"
+      }
+    },
+    "AB": {
+      "votes": {
+        "A": 3,
+        "B": 8,
+        "tie": 1,
+        "uncertain": 0
+      },
+      "issues": {
+        "A": {
+          "natural": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 3,
+            "uncertain": 0
+          }
+        },
+        "B": {
+          "natural": {
+            "no": 1,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 2,
+            "uncertain": 0
+          }
+        }
+      },
+      "consistent": 2,
+      "candidates": {}
+    },
+    "CD": {
+      "votes": {
+        "C": 2,
+        "D": 6,
+        "tie": 4,
+        "uncertain": 0
+      },
+      "issues": {
+        "C": {
+          "natural": {
+            "no": 2,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 1,
+            "uncertain": 0
+          }
+        },
+        "D": {
+          "natural": {
+            "no": 1,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 1,
+            "uncertain": 0
+          }
+        }
+      },
+      "consistent": 1,
+      "candidates": {}
+    }
+  },
+  "details": [
+    {
+      "line": 0,
+      "scene": "催促同伴赶车",
+      "edge": "AC",
+      "takes": [
+        {
+          "pair": "4c0750b02ed8425c6850055260be2395ee0b299be438d154c025a1e6eeb75de9",
+          "vote": "tie",
+          "ratings": {
+            "A": {
+              "note": "正常",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "更活泼 柔和",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "9892fc87a821cd81095950df264fbd279a44d4e96039dba373c171e335ec51c3",
+          "vote": "tie",
+          "ratings": {
+            "C": {
+              "note": "适合温柔角色",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "适合正常偏冷一些的角色",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": true,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 1,
+      "scene": "安慰受惊的朋友",
+      "edge": "AC",
+      "takes": [
+        {
+          "pair": "2f871aac7f620a5b8dc5978d35be6654b73ea21e4c214ff4a1ec98990ad1291d",
+          "vote": "tie",
+          "ratings": {
+            "C": {
+              "note": "适合底色软的角色",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "适合性格行事硬些的人物",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "af8d82b6dd7353be0be212648f86a102bd010c13705db6e734a1cb8c7d55c73c",
+          "vote": "C",
+          "ratings": {
+            "C": {
+              "note": "比较温柔",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "如果是平静的语气，可以试试 别怕，我就在这儿（潜台词是陪着你，哪儿也不去）",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "no"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 2,
+      "scene": "制止同伴触碰危险物",
+      "edge": "AC",
+      "takes": [
+        {
+          "pair": "0b7580fb9e8804d55664277edde9006d45505f0abc422ef9691b0808bd548e1c",
+          "vote": "C",
+          "ratings": {
+            "A": {
+              "note": "比较普通",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "在紧急情况下一般不会用呢，会更简洁且语气着急，需要分场景，是很紧急 还是只是制止，而且也要根据人物间的关系远近来判断",
+              "flag": true,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "no"
+            }
+          }
+        },
+        {
+          "pair": "1b8138a6642566fb2a204618eb45ed3b7c313563fe53617ed24e85769058ece8",
+          "vote": "C",
+          "ratings": {
+            "A": {
+              "note": "有些平淡",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "语调高 突出紧张",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": true,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 3,
+      "scene": "犹豫着告知坏消息",
+      "edge": "AC",
+      "takes": [
+        {
+          "pair": "230aa3db6fc6697a7f55aa7624a896f493aea96b5e40a5c3f1b3f5938a640440",
+          "vote": "A",
+          "ratings": {
+            "A": {
+              "note": "短停顿比较好",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "听起来不是坏消息的感觉",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "7370ae5f4ca5e3cf05764c85f1845dac01a858fdfda4f54189572e5bfcf766ce",
+          "vote": "C",
+          "ratings": {
+            "A": {
+              "note": "没有犹豫",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "停顿和语气都可以",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 4,
+      "scene": "撒娇请求对方留下",
+      "edge": "AC",
+      "takes": [
+        {
+          "pair": "258db6a436caa10fe911b15737ca3eb52695215e59c7cbb402d8d44fe4f7065a",
+          "vote": "C",
+          "ratings": {
+            "A": {
+              "note": "像是告知需求，而不是撒娇",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "no"
+            },
+            "C": {
+              "note": "加了嘛之后有撒娇的意味",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "1c26150683b6a442ebce6209bdd84448efe5048a584e1895d72d24708b17b082",
+          "vote": "C",
+          "ratings": {
+            "C": {
+              "note": "语气软，是典型的撒娇",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "适合性格比较冷独立的角色",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": true,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 5,
+      "scene": "追问关键信息，时间紧迫",
+      "edge": "AC",
+      "takes": [
+        {
+          "pair": "ebebba6b3f7adc7f97906ed03a91a23c150e233520b28e629bbcd6af817d6548",
+          "vote": "tie",
+          "ratings": {
+            "A": {
+              "note": "距离感更强些",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "适合熟人之间",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "0d37ba32371f146467817072186a915ec7384281ec31eb90ca2029568d3a3c0c",
+          "vote": "C",
+          "ratings": {
+            "C": {
+              "note": "后半句有加速或者高音调，来显示急促",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "不急迫",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "no"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 0,
+      "scene": "催促同伴赶车",
+      "edge": "BD",
+      "takes": [
+        {
+          "pair": "2019501fe8feb115ee37939d7c81b3ed3d34cfdb5c11d750e1031c10f5885bdb",
+          "vote": "tie",
+          "ratings": {
+            "D": {
+              "note": "更活泼少女些",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "平淡",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "48f6d84e3891f9d5e777e959e84f47abf1364cdcc69fbee811960affa43e9571",
+          "vote": "tie",
+          "ratings": {
+            "D": {
+              "note": "适合活泼的角色",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "适合冷一些的角色",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": true,
+      "director_review": false,
+      "candidate": null
+    },
+    {
+      "line": 1,
+      "scene": "安慰受惊的朋友",
+      "edge": "BD",
+      "takes": [
+        {
+          "pair": "d17e3cc99d466be81acdfd032f5d83c3180f32494ec7b88e352dd94c65faebd3",
+          "vote": "tie",
+          "ratings": {
+            "D": {
+              "note": "更偏向安慰小朋友或者情侣",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "适合温柔的人安慰普通朋友",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "9a5dffec36a487ddf5e955c776ce0213a945bec52fdb81e6e60f95d95d1e014e",
+          "vote": "D",
+          "ratings": {
+            "B": {
+              "note": "适合坚定，沉着的人物性格",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "胜出的理由是结尾的语气词有更明显的安慰意味",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 2,
+      "scene": "制止同伴触碰危险物",
+      "edge": "BD",
+      "takes": [
+        {
+          "pair": "2d187dc67a3316a64e4d435b9b5d4d54f573a33661cc646098c6c70c6c017849",
+          "vote": "B",
+          "ratings": {
+            "D": {
+              "note": "最后都语气词不合适",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "更自然些",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "16d6a648a87412cf899e81807c3ebd8bc1e556694d531a306d8427625e3b9a64",
+          "vote": "D",
+          "ratings": {
+            "B": {
+              "note": "电这个危险物没有重读，结尾平淡",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "电后边的呢 突出了危险物，但是要根据人物性格来判断用呢还是啊",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 3,
+      "scene": "犹豫着告知坏消息",
+      "edge": "BD",
+      "takes": [
+        {
+          "pair": "5627ee38733c46ec0462bc2bc188f8f4cabf23bdaeddd0f7239be29cb296ba6b",
+          "vote": "B",
+          "ratings": {
+            "B": {
+              "note": "整体声音低落",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "声音比较平静",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "ae7613eb73b288dd429bbf9ad6b258beee802a217517c0ae4497157cabadba55",
+          "vote": "tie",
+          "ratings": {
+            "D": {
+              "note": "这边加个呃 理论上来说应该更自然，但是实际听下来 短暂的停顿也不错",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "短停顿效果挺好",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 4,
+      "scene": "撒娇请求对方留下",
+      "edge": "BD",
+      "takes": [
+        {
+          "pair": "7cffbb676c1e7a6404dfebc36082baca612f9f6b85910615c296f3b133902f37",
+          "vote": "D",
+          "ratings": {
+            "D": {
+              "note": "更能直接感受到撒娇的意味",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "这个也不错，有娇俏的感觉",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "6a59ce6fad354c63186a9825a98e279aac58b64d8fd2a841292dacef2796978d",
+          "vote": "D",
+          "ratings": {
+            "D": {
+              "note": "结尾的嘛比较好",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "结尾的儿化音也不错",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": true,
+      "director_review": false,
+      "candidate": "D"
+    },
+    {
+      "line": 5,
+      "scene": "追问关键信息，时间紧迫",
+      "edge": "BD",
+      "takes": [
+        {
+          "pair": "ff7fed6148f01abce40895939f70b6e2d608dc6fa062d254de784e17b69ddf8e",
+          "vote": "tie",
+          "ratings": {
+            "B": {
+              "note": "都挺好",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "都挺好，区别不大",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "4c33379e32238990f3869ccc3b3d902368e9ad0429e899e11dff9361a1906a64",
+          "vote": "B",
+          "ratings": {
+            "B": {
+              "note": "有紧迫感",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "放松",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 0,
+      "scene": "催促同伴赶车",
+      "edge": "AB",
+      "takes": [
+        {
+          "pair": "f927bb6c2ca96876aef2ce2e3d5f7808dbb305469b39a9948b83d285b7e16824",
+          "vote": "B",
+          "ratings": {
+            "A": {
+              "note": "平淡些",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "节奏稍快些",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "3dd2197365db9b8421ffc90923a1f2f75bf7babe1e4ce3fd0ac7d4c608ddf2a4",
+          "vote": "B",
+          "ratings": {
+            "A": {
+              "note": "平淡",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "急促，语速快",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": true,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 1,
+      "scene": "安慰受惊的朋友",
+      "edge": "AB",
+      "takes": [
+        {
+          "pair": "c59dfb1b922a0afc1ec353b36fa2548436762d76c6c556550a1f2a8812aa4cb0",
+          "vote": "A",
+          "ratings": {
+            "A": {
+              "note": "语气坚定",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "安慰人首先自己得有底气",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "no"
+            }
+          }
+        },
+        {
+          "pair": "36d60d154eab061980348fe6262391192f031c977edb5d9091cd501ca97aa59b",
+          "vote": "B",
+          "ratings": {
+            "B": {
+              "note": "语气软且慢",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "不适合受惊",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 2,
+      "scene": "制止同伴触碰危险物",
+      "edge": "AB",
+      "takes": [
+        {
+          "pair": "4e502e7b2230a5b7f4a9c3f8509b81e3952c7d57f2a24974cdb2139ed099b29a",
+          "vote": "B",
+          "ratings": {
+            "B": {
+              "note": "重读明显",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "整句音调区分不大",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "f62d3cb37f41df86bb79dcf0162aa931dd820ce3ce257eb068b47f15b8c2091f",
+          "vote": "A",
+          "ratings": {
+            "B": {
+              "note": "这种场景下语气应该干脆",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "结尾更利落",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 3,
+      "scene": "犹豫着告知坏消息",
+      "edge": "AB",
+      "takes": [
+        {
+          "pair": "9a25b9e2680189fe90f3a5cfce2d3a9c9925abc0682843863261cae2dd199a7d",
+          "vote": "B",
+          "ratings": {
+            "A": {
+              "note": "只是犹豫，但是听不出来坏消息",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "语气犹豫且慢慢低沉，可以感觉出不是好事",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "9f1b52c445a115daae5889d6be9f17914109c49458a4ac0aa13b44423b117546",
+          "vote": "A",
+          "ratings": {
+            "A": {
+              "note": "短停顿更适合坏消息或者心情不好的情况",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "长停顿不合适，而且后边的还是慢读甚至有好消息的感觉",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 4,
+      "scene": "撒娇请求对方留下",
+      "edge": "AB",
+      "takes": [
+        {
+          "pair": "cfbdb7a5892ca843287f13b7d801619eeabe703dbac4827f3f4b63b69b969aab",
+          "vote": "tie",
+          "ratings": {
+            "A": {
+              "note": "适合伤心或者情绪低落",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "放松，适合好心情",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "44e0b33125e9cd86d9b2593a4511ac353742c7f723b24de57d5edcb584ab3cac",
+          "vote": "B",
+          "ratings": {
+            "B": {
+              "note": "相当惊艳，语气轻且短句很自然且是那种示弱求安慰的感觉",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "也可以的，只是有点硬",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 5,
+      "scene": "追问关键信息，时间紧迫",
+      "edge": "AB",
+      "takes": [
+        {
+          "pair": "e864387e6161da8d5a201709c4ab53013f1f9686edbdeffb8b3c1dc3111b305c",
+          "vote": "B",
+          "ratings": {
+            "B": {
+              "note": "有急迫感",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "A": {
+              "note": "更偏疑惑",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "45febce0ce63cd43376c80151a589635c0e5d64355c54b275c415cada1b66618",
+          "vote": "B",
+          "ratings": {
+            "A": {
+              "note": "相比之下不那么合适，没有很急",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "B": {
+              "note": "节奏快",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": true,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 0,
+      "scene": "催促同伴赶车",
+      "edge": "CD",
+      "takes": [
+        {
+          "pair": "854a8a9e621b4bb541898a7191bb139cbe7827e58be336f7e60929b40e29ddfb",
+          "vote": "tie",
+          "ratings": {
+            "C": {
+              "note": "正常的",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "啦的尾音上扬更活泼些",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "78bf0722b64e4f8560845804c2a556cfd8da1ab1cc2cb5856b59900f0d1060c8",
+          "vote": "D",
+          "ratings": {
+            "C": {
+              "note": "平淡",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "开头有冲劲",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": false,
+      "candidate": null
+    },
+    {
+      "line": 1,
+      "scene": "安慰受惊的朋友",
+      "edge": "CD",
+      "takes": [
+        {
+          "pair": "33f277c5b608f6e61276bb762309bfb43c53a465435ac711c651267bbb7eab0b",
+          "vote": "D",
+          "ratings": {
+            "D": {
+              "note": "安慰的意味浓些",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "比较坚定，没有太多安慰",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "no"
+            }
+          }
+        },
+        {
+          "pair": "4f6ce4bfa493bbc4a8fb8120732e93f8ff82a3861a5d7de557a72211844c4e9a",
+          "vote": "tie",
+          "ratings": {
+            "C": {
+              "note": "正常安慰",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "更温柔些",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 2,
+      "scene": "制止同伴触碰危险物",
+      "edge": "CD",
+      "takes": [
+        {
+          "pair": "54657a014acf5fae89c583c1c450d29c26bdcb31a50c44e7ccef364d1320ba10",
+          "vote": "D",
+          "ratings": {
+            "D": {
+              "note": "重音明显",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "整体比较平",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "c26ae7a142e0c4a521ff0c8e66eef107ea81e6bf0b71921ea546421e073d1a40",
+          "vote": "D",
+          "ratings": {
+            "D": {
+              "note": "起调高些，突出急迫感",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "实际上也可用，重点在危险物 电 上",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": true,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 3,
+      "scene": "犹豫着告知坏消息",
+      "edge": "CD",
+      "takes": [
+        {
+          "pair": "0d9107b6e504a6b47923141e9d073eaa105f3d8f1cc11aee431bccb11d0f75dd",
+          "vote": "C",
+          "ratings": {
+            "C": {
+              "note": "中间的语气词比较自然",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "尾音上扬，像是好消息而不是坏消息",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "no"
+            }
+          }
+        },
+        {
+          "pair": "98906d77f808c72986b612a2e7a32513a2a1c97d45ba182137f01727e4c4a6b0",
+          "vote": "tie",
+          "ratings": {
+            "C": {
+              "note": "听不出坏消息，但是犹豫比较明显",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "犹豫，坏消息都不明显",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "no",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 4,
+      "scene": "撒娇请求对方留下",
+      "edge": "CD",
+      "takes": [
+        {
+          "pair": "91e44ca0a6ac81578d45b5bfa03f39a67768b3111707e76863e399fc05bcd41a",
+          "vote": "D",
+          "ratings": {
+            "D": {
+              "note": "撒娇的很好",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "语气有点过，甚至有些埋怨的感觉",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "no"
+            }
+          }
+        },
+        {
+          "pair": "9546c14e0cadc834be556555a00488da58fd0228079b7463f5fa3d9556203dd0",
+          "vote": "tie",
+          "ratings": {
+            "D": {
+              "note": "语气弱些，适合性格不强势的人物",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "C": {
+              "note": "适合娇气比较自我的角色",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    },
+    {
+      "line": 5,
+      "scene": "追问关键信息，时间紧迫",
+      "edge": "CD",
+      "takes": [
+        {
+          "pair": "a59083c3e351b6059fb829651a391ea5920617b3a34660420c9a900dfe31bb49",
+          "vote": "C",
+          "ratings": {
+            "C": {
+              "note": "差别不大，只是这个开头音量高，显得更急迫",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "也可以用",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        },
+        {
+          "pair": "291ed594fabf4a6c7c2cbd8622eb2263230b9bbe0ed828787dc431a19024ea63",
+          "vote": "D",
+          "ratings": {
+            "C": {
+              "note": "相比之下不那么合适",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            },
+            "D": {
+              "note": "起调比较高，有紧迫感",
+              "flag": false,
+              "accurate": "yes",
+              "fit": "yes",
+              "meaning": "yes",
+              "natural": "yes"
+            }
+          }
+        }
+      ],
+      "consistent": false,
+      "director_review": true,
+      "candidate": null
+    }
+  ]
+}

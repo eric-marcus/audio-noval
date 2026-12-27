@@ -40,10 +40,22 @@ def protocol(project, speaker):
     base = fish.base_language(language)
     if not voice or base not in SCRIPTS:
         raise ValueError("benchmark needs a selected voice and a supported script language (zh/en)")
-    return {"model": s3_free.MODEL, "voice": voice, "language": language,
+    versions = project.data.get('benchmark_versions')
+    revisions = {}
+    if versions and voice in versions['voices']:
+        revisions = {'model_version': versions['model'], 'voice_version': versions['voices'][voice]}
+    return {**revisions, "model": s3_free.MODEL, "voice": voice, "language": language,
             "request": s3_free.settings({})[0], "endpoint_sha256": digest(fish.API_TTS),
             "compiler": file_sha256(Path(s3_free.__file__)), "version": 1,
             "scripts": SCRIPTS[base], "controls": list(CONTROLS)}
+
+
+def cache_key(profile, text, take):
+    key = fish.run_key(profile["model"], text, profile["voice"], profile["request"],
+                       profile["language"], s3_free.MODEL)
+    if 'voice_version' in profile:
+        key = digest([key, profile['model_version'], profile['voice_version']])
+    return digest([profile["endpoint_sha256"], key, take])
 
 
 def matrix(profile, controls, repeats):
@@ -52,10 +64,8 @@ def matrix(profile, controls, repeats):
             for name in ("plain", *controls):
                 text = (profile["variants"][name][n] if name != "plain" and "variants" in profile
                         else compile_case(line, focus, name))
-                key = fish.run_key(profile["model"], text, profile["voice"], profile["request"],
-                                   profile["language"], s3_free.MODEL)
                 yield {"line": n, "take": take, "control": name, "compiled": text,
-                       "key": digest([profile["endpoint_sha256"], key, take])}
+                       "key": cache_key(profile, text, take)}
 
 
 def pcm_hash(project, clip):
@@ -63,23 +73,24 @@ def pcm_hash(project, clip):
         return sha256(wav.readframes(wav.getnframes()))
 
 
-def cached(project, row):
+def cached(project, row, *, verify_duration=True):
     base = project.output / "benchmark" / "cache" / row["key"]
     path, receipt = base.with_suffix(".wav"), base.with_suffix(".json")
     if not receipt.exists() and not path.exists():
         return None
     doc = read_json(receipt)
     if (doc["audio"] != file_ref(project, path) or doc["key"] != row["key"]
-            or doc["duration"] != s3_free.check_audio(path.read_bytes())):
+            or (verify_duration and doc["duration"] != s3_free.check_audio(path.read_bytes()))):
         raise ValueError("benchmark audio or receipt changed")
     return doc
 
 
-def render(project, profile, row, ledger, batch):
+def render(project, profile, row, ledger, batch, metrics):
     credential = fish.api_key()
     event = ledger.reserve("benchmark", profile["voice"], row["key"], batch=batch,
-                           target=row["control"], input_size=len(row["compiled"]))
+                           target=row["control"] or "plain", input_size=len(row["compiled"]))
     ledger.sending(event)
+    metrics["requests"] += 1
     try:
         audio, _ = fish.synthesize(row["compiled"], profile["voice"], profile["language"],
                                    profile["model"], profile["request"], max_attempts=1)
@@ -95,8 +106,9 @@ def render(project, profile, row, ledger, batch):
     return clip
 
 
-def operate(project, args, result):
-    profile = protocol(project, args.speaker)
+def paired_rows(profile, args):
+    if args.listen_only:
+        raise ValueError("--listen-only requires --dialogue-factorial")
     controls = args.controls.split(",") if args.controls else list(CONTROLS)
     if set(controls) - set(CONTROLS) or len(set(controls)) != len(controls):
         raise ValueError("unknown or repeated benchmark control")
@@ -110,22 +122,35 @@ def operate(project, args, result):
         raise ValueError("withhold only tested controls during a delivery review")
     if not 2 <= args.repeats <= 5 or args.max_requests < 0:
         raise ValueError("use 2..5 repeats and a nonnegative synthesis budget")
-    rows = list(matrix(profile, controls, args.repeats))
+    return list(matrix(profile, controls, args.repeats)), withheld
+
+
+def operate(project, args, result):
+    profile = protocol(project, args.speaker)
+    if project.data.get('benchmark_versions') and 'voice_version' not in profile:
+        raise ValueError('verify this voice version before benchmarking')
+    if args.dialogue_factorial:
+        import benchmark_factorial
+        profile, rows = benchmark_factorial.protocol(project, args, profile)
+        result["metrics"].update(max_requests=args.max_requests, controls=profile["controls"], repeats=2)
+    else:
+        rows, withheld = paired_rows(profile, args)
     contract = {"profile": profile, "project": project.id, "rows": rows, "max_requests": args.max_requests}
     batch = digest(contract)
     folder = project.output / "benchmark" / batch
-    write_json(folder / "protocol.json", contract)
+    protocol_path = folder / "protocol.json"
+    if protocol_path.exists() and digest(read_json(protocol_path)) != batch:
+        raise ValueError("stored benchmark protocol changed")
+    write_json(protocol_path, contract)
     clips = {row["key"]: cached(project, row) for row in rows}
     missing = sum(not clip for clip in clips.values())
     result["artifacts"]["protocol"] = relative(project, folder / "protocol.json")
     result["metrics"].update(approval_sha256=batch, model=profile["model"], trials=len(rows),
                              cache_hits=len(rows) - missing, missing=missing, requests=0)
-    if args.measure or args.review:
+    if args.measure or args.review is not None or args.listen_only:
         if missing:
             raise ValueError("measurement or review requires the complete cached matrix")
         ledger = Ledger(project)
-        for row in rows:
-            ledger.reserve("benchmark", profile["voice"], row["key"], target=row["control"], cached=True)
     elif not args.approved_sha256:
         result["status"] = "dry_run"
         return
@@ -134,13 +159,16 @@ def operate(project, args, result):
             raise ValueError("approve this exact protocol and provide enough requests for missing takes")
         ledger = Ledger(project)
         ledger.approve(batch, limits(syntheses=args.max_requests, calls=0), contract)
-        for row in rows:
-            if clips[row["key"]]:
-                ledger.reserve("benchmark", profile["voice"], row["key"], target=row["control"], cached=True)
-                continue
-            result["metrics"]["requests"] += 1
-            clips[row["key"]] = render(project, profile, row, ledger, batch)
+        if args.dialogue_factorial and ledger.usage(batch)["syntheses"] + missing > args.max_requests:
+            raise Paused("insufficient remaining synthesis budget: check previous reservations before retrying")
+    for row in rows:
+        if clips[row["key"]]:
+            ledger.reserve("benchmark", profile["voice"], row["key"], target=row["control"] or "plain", cached=True)
+        else:
+            clips[row["key"]] = render(project, profile, row, ledger, batch, result["metrics"])
             result["metrics"]["missing"] -= 1
+    if args.dialogue_factorial:
+        return benchmark_factorial.evaluate(project, args, folder, batch, rows, clips, result)
     evaluate(project, args, folder, batch, profile, rows, clips, result, withheld)
     if args.measure:
         from benchmark_measurements import measure_trials
@@ -148,6 +176,19 @@ def operate(project, args, result):
 
 
 def evaluate(project, args, folder, batch, profile, rows, clips, result, withheld):
+    sheet, key = pair_sheet(profile, batch, rows, clips)
+    if not (folder / "blind.json").exists():
+        write_json(folder / "blind.json", sheet)
+    result["artifacts"]["blind"] = relative(project, folder / "blind.json")
+    from benchmark_listening import write_page
+    result["artifacts"]["listening_page"] = relative(project, write_page(project, folder, sheet))
+    if args.review:
+        score(project, args, folder, profile, rows, clips, sheet, key, result, withheld)
+    else:
+        result["metrics"]["evidence"] = "pending_blind_review"
+
+
+def pair_sheet(profile, batch, rows, clips):
     pairs, key = [], {}
     for row in rows:
         clip = clips[row["key"]]
@@ -164,19 +205,10 @@ def evaluate(project, args, folder, batch, profile, rows, clips, result, withhel
         if "variants" in profile:
             pairs[-1]["alternative"] = row["compiled"]
     sheet = {"protocol_sha256": batch, "reviewer": "", "pairs": sorted(pairs, key=lambda r: r["pair"])}
-    if not (folder / "blind.json").exists():
-        write_json(folder / "blind.json", sheet)
-    result["artifacts"]["blind"] = relative(project, folder / "blind.json")
-    from benchmark_listening import write_page
-    result["artifacts"]["listening_page"] = relative(project, write_page(project, folder, sheet))
-    if args.review:
-        score(project, args, folder, profile, rows, clips, sheet, key, result, withheld)
-    else:
-        result["metrics"]["evidence"] = "pending_blind_review"
+    return sheet, key
 
 
-def score(project, args, folder, profile, rows, clips, sheet, key, result, withheld):
-    review = read_json(local_path(project.root, args.review))
+def count_votes(review, sheet, key, profile):
     if (not isinstance(review, dict) or review.get("protocol_sha256") != sheet["protocol_sha256"]
             or not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip()
             or not isinstance(review.get("pairs"), list) or len(review["pairs"]) != len(sheet["pairs"])):
@@ -201,19 +233,29 @@ def score(project, args, folder, profile, rows, clips, sheet, key, result, withh
             detail = record.setdefault("by_text", {}).setdefault(row["alternative"], {"pairs": 0, "wins": 0})
             detail["pairs"] += 1
             detail["wins"] += int(choice == answer and row["natural_and_verbatim"])
+    return scores
+
+
+def score(project, args, folder, profile, rows, clips, sheet, key, result, withheld):
+    review = read_json(local_path(project.root, args.review))
+    scores = count_votes(review, sheet, key, profile)
     path = folder / ("review-" + digest(review) + ".json")
     # Replaying the same review without flags must not undo an editorial hold.
-    pointer = project.output / "benchmark" / (digest(profile) + ".json")
-    if "variants" not in profile and pointer.exists() and not args.withhold:
-        previous = load_capabilities(project, pointer, profile)
-        if previous["review"]["path"] == relative(project, path):
-            withheld = {name for name, entry in previous["scores"].items() if entry.get("withheld")}
+    if 'variants' not in profile:
+        from control_library import Library, checked
+        library = Library(project, profile)
+        for ref in library.data['local']:
+            previous = checked(project, ref)
+            if previous['review']['path'] == relative(project, path):
+                withheld.update(name for name, entry in previous['scores'].items() if entry.get('withheld'))
     for name, record in scores.items():
         takes = [pcm_hash(project, clips[r["key"]]) for r in rows if r["control"] in ("plain", name)]
         record["independent"] = len(set(takes)) == len(takes)
         if "variants" not in profile:
             record["withheld"] = name in withheld
             record["effective"] = record["independent"] and record["wins"] == record["pairs"] and name not in withheld
+    if path.exists() and read_json(path) != review:
+        raise ValueError("archived review changed")
     write_json(path, review)
     result["metrics"]["votes"] = {field: sum(row[field] for row in scores.values())
                                   for field in ("preferred", "plain", "tie", "uncertain")}
@@ -226,7 +268,9 @@ def score(project, args, folder, profile, rows, clips, sheet, key, result, withh
         return
     table = folder / ("capabilities-" + digest(doc) + ".json")
     write_json(table, doc)
-    write_json(pointer, file_ref(project, table))
+    library.add('local', file_ref(project, table))
+    library.save()
+    result['artifacts']['library'] = relative(project, library.path)
     result["artifacts"]["capabilities"] = relative(project, table)
     result["metrics"]["effective"] = [n for n, v in scores.items() if v["effective"]]
     result["metrics"]["withheld"] = sorted(withheld)
@@ -235,27 +279,14 @@ def score(project, args, folder, profile, rows, clips, sheet, key, result, withh
     review_summary(project, folder, doc, result)
 
 
-def load_capabilities(project, pointer, profile):
-    ref = read_json(pointer)
-    table = local_path(project.root, ref["path"])
-    doc = read_json(table)
-    evidence = local_path(project.root, doc["review"]["path"])
-    if (file_ref(project, table) != ref or file_ref(project, evidence) != doc["review"]
-            or digest(doc["profile"]) != digest(profile) or table.stem != "capabilities-" + digest(doc)):
-        raise ValueError("benchmark capability or review changed")
-    return doc
-
-
 def verified(project, speaker):
-    if not project.voices.get(speaker, {}).get("id") or fish.base_language(project.data["language"]) not in SCRIPTS:
+    settings = project.data.get("render", {})
+    if (settings.get("provider", "fish") != "fish" or settings.get("model", s3_free.MODEL) != s3_free.MODEL
+            or not project.voices.get(speaker, {}).get("id") or fish.base_language(project.data["language"]) not in SCRIPTS):
         return []
     profile = protocol(project, speaker)
-    pointer = project.output / "benchmark" / (digest(profile) + ".json")
-    if not pointer.exists():
-        return []
-    doc = load_capabilities(project, pointer, profile)
-    return [name for name in (*s3_free.ACTIONS, *s3_free.TAGS)
-            if doc["scores"].get(name, {}).get("effective")]
+    from control_library import Library
+    return Library(project, profile).allowed()
 
 
 def writer_prompt(project, active):
@@ -277,9 +308,13 @@ def check_generated(project, segments):
     config = project.data.get("render", {}).get("config")
     if not config or read_json(local_path(project.root, config)).get("compile", {}).get("profile") != s3_free.MODEL:
         return
+    allowed = {}
     for segment in segments:
         cue = segment.get("delivery") or {}
+        speaker = segment["speaker"]
+        if cue and speaker not in allowed:
+            allowed[speaker] = verified(project, speaker)
         if segment.get("direction") or cue and (
                 set(cue) not in ({"action"}, {"focus", "effect"}) or
-                cue.get("action", cue.get("effect")) not in verified(project, segment["speaker"])):
+                cue.get("action", cue.get("effect")) not in allowed[speaker]):
             raise ValueError("unverified generated S3 delivery for " + segment["speaker"])

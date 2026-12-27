@@ -1,0 +1,552 @@
+{
+  "profile": {
+    "model": "s3-pro-free",
+    "voice": "faccba1a8ac54016bcfc02761285e67f",
+    "language": "zh",
+    "request": {
+      "format": "wav",
+      "sample_rate": 44100,
+      "latency": "balanced",
+      "normalize": true
+    },
+    "endpoint_sha256": "ef61773ed23e734212978ad20993166406c482503142353e2316d3f6c535c06d",
+    "compiler": "51f0b2c237b5f60a10974a37b5f6958f154b96b54743c47b4b4e39c42f16889f",
+    "version": 1,
+    "scripts": [
+      {
+        "scene": "催促同伴赶车",
+        "original": "快上车，马上就要开了。",
+        "edited": "快上车，马上就要开啦。",
+        "control": "fast",
+        "focus": "马上就要开"
+      },
+      {
+        "scene": "安慰受惊的朋友",
+        "original": "别怕，我就在这里。",
+        "edited": "别怕，我就在这里呢。",
+        "control": "soft",
+        "focus": "我就在这里"
+      },
+      {
+        "scene": "制止同伴触碰危险物",
+        "original": "别碰，那里有电。",
+        "edited": "别碰，那里有电呢。",
+        "control": "warn",
+        "focus": null
+      },
+      {
+        "scene": "犹豫着告知坏消息",
+        "original": "我想，还是明天再说吧。",
+        "edited": "我想，呃，还是明天再说吧。",
+        "control": "soft",
+        "focus": "还是明天再说"
+      },
+      {
+        "scene": "撒娇请求对方留下",
+        "original": "你就再陪我一会儿。",
+        "edited": "你就再陪我一会儿嘛。",
+        "control": "soft",
+        "focus": "再陪我一会儿"
+      },
+      {
+        "scene": "追问关键信息，时间紧迫",
+        "original": "你到底把钥匙放哪儿了？",
+        "edited": "你到底把钥匙放哪儿啦？",
+        "control": "urgent",
+        "focus": null
+      }
+    ],
+    "controls": [
+      "fast",
+      "soft",
+      "urgent",
+      "warn"
+    ],
+    "mode": "dialogue-factorial",
+    "repeats": 2
+  },
+  "project": "s3-control-lab",
+  "rows": [
+    {
+      "line": 0,
+      "take": 1,
+      "arm": "A",
+      "scene": "催促同伴赶车",
+      "text": "快上车，马上就要开了。",
+      "control": null,
+      "compiled": "快上车，马上就要开了。",
+      "key": "72585eeb51a25f4a70da39af4ac82b85db8a1ba6dc1e8cb4b432967956e2c074"
+    },
+    {
+      "line": 0,
+      "take": 1,
+      "arm": "B",
+      "scene": "催促同伴赶车",
+      "text": "快上车，马上就要开了。",
+      "control": "fast",
+      "compiled": "快上车，<fast>马上就要开</fast>了。",
+      "key": "4b723bc5c2d6c06ce8c1a0336503d06db9a71290089c436a6eb9f0db21004f7f"
+    },
+    {
+      "line": 0,
+      "take": 1,
+      "arm": "C",
+      "scene": "催促同伴赶车",
+      "text": "快上车，马上就要开啦。",
+      "control": null,
+      "compiled": "快上车，马上就要开啦。",
+      "key": "6fc68c14b48fe4bc8b000ce09b8c2514243d9bdc4a7c86d71c79d6a211aaa1ce"
+    },
+    {
+      "line": 0,
+      "take": 1,
+      "arm": "D",
+      "scene": "催促同伴赶车",
+      "text": "快上车，马上就要开啦。",
+      "control": "fast",
+      "compiled": "快上车，<fast>马上就要开</fast>啦。",
+      "key": "0b4555a70b91dcca2ad9d402a772735d81baa63850445c4dc85e4058537aa72d"
+    },
+    {
+      "line": 0,
+      "take": 2,
+      "arm": "A",
+      "scene": "催促同伴赶车",
+      "text": "快上车，马上就要开了。",
+      "control": null,
+      "compiled": "快上车，马上就要开了。",
+      "key": "6a4d43399f25bd0163d06d1788736f52273b853c2bc187b154b0c5a06f2ee420"
+    },
+    {
+      "line": 0,
+      "take": 2,
+      "arm": "B",
+      "scene": "催促同伴赶车",
+      "text": "快上车，马上就要开了。",
+      "control": "fast",
+      "compiled": "快上车，<fast>马上就要开</fast>了。",
+      "key": "95d691bf2d2880b77165eb65dffaae270d4f783c7d66af688beaf85ed045283e"
+    },
+    {
+      "line": 0,
+      "take": 2,
+      "arm": "C",
+      "scene": "催促同伴赶车",
+      "text": "快上车，马上就要开啦。",
+      "control": null,
+      "compiled": "快上车，马上就要开啦。",
+      "key": "02188f529fe6eb51f984a6758663c4272314310cc99e89489ced41fec7c070dc"
+    },
+    {
+      "line": 0,
+      "take": 2,
+      "arm": "D",
+      "scene": "催促同伴赶车",
+      "text": "快上车，马上就要开啦。",
+      "control": "fast",
+      "compiled": "快上车，<fast>马上就要开</fast>啦。",
+      "key": "ca7776e8cee087a331d96bc233e9aa88cba53376574da53291a301c522ae0a5f"
+    },
+    {
+      "line": 1,
+      "take": 1,
+      "arm": "A",
+      "scene": "安慰受惊的朋友",
+      "text": "别怕，我就在这里。",
+      "control": null,
+      "compiled": "别怕，我就在这里。",
+      "key": "5b869fc0ad47e0415c0e1402d8cf84640f487c4f6c592711709a1f1cfc96f5d0"
+    },
+    {
+      "line": 1,
+      "take": 1,
+      "arm": "B",
+      "scene": "安慰受惊的朋友",
+      "text": "别怕，我就在这里。",
+      "control": "soft",
+      "compiled": "别怕，<soft>我就在这里</soft>。",
+      "key": "2193ccb32850cb533e52756d453e905053fe51da16237d4d873d20b6098e1783"
+    },
+    {
+      "line": 1,
+      "take": 1,
+      "arm": "C",
+      "scene": "安慰受惊的朋友",
+      "text": "别怕，我就在这里呢。",
+      "control": null,
+      "compiled": "别怕，我就在这里呢。",
+      "key": "536a70559e703945cd9d6b1c9f92a268c0b176e529e70a9ace3e90fe5c0170ee"
+    },
+    {
+      "line": 1,
+      "take": 1,
+      "arm": "D",
+      "scene": "安慰受惊的朋友",
+      "text": "别怕，我就在这里呢。",
+      "control": "soft",
+      "compiled": "别怕，<soft>我就在这里</soft>呢。",
+      "key": "a65d4f8a5f6885a356ec18f6dde156544a8d219ff83c68a3967dc6e433da5030"
+    },
+    {
+      "line": 1,
+      "take": 2,
+      "arm": "A",
+      "scene": "安慰受惊的朋友",
+      "text": "别怕，我就在这里。",
+      "control": null,
+      "compiled": "别怕，我就在这里。",
+      "key": "8a7bce41ccea1694100ea550547ac1f1efbe5a6bca2f8b93a7ad6a45ef044e4c"
+    },
+    {
+      "line": 1,
+      "take": 2,
+      "arm": "B",
+      "scene": "安慰受惊的朋友",
+      "text": "别怕，我就在这里。",
+      "control": "soft",
+      "compiled": "别怕，<soft>我就在这里</soft>。",
+      "key": "24fc83cc96a1518dd02008aa65d72063e4490b244f6e189c4e3f0836b4eab58e"
+    },
+    {
+      "line": 1,
+      "take": 2,
+      "arm": "C",
+      "scene": "安慰受惊的朋友",
+      "text": "别怕，我就在这里呢。",
+      "control": null,
+      "compiled": "别怕，我就在这里呢。",
+      "key": "58ff614a31b97ac14fcaf2bfc0f7c51e6ed4c6dad503c465f8ec0142d1c5db18"
+    },
+    {
+      "line": 1,
+      "take": 2,
+      "arm": "D",
+      "scene": "安慰受惊的朋友",
+      "text": "别怕，我就在这里呢。",
+      "control": "soft",
+      "compiled": "别怕，<soft>我就在这里</soft>呢。",
+      "key": "8b882d2b4186d801cd5a41afdb2e18eb0be70b2cc233a09dcbe054a3c54f25e5"
+    },
+    {
+      "line": 2,
+      "take": 1,
+      "arm": "A",
+      "scene": "制止同伴触碰危险物",
+      "text": "别碰，那里有电。",
+      "control": null,
+      "compiled": "别碰，那里有电。",
+      "key": "ba210b2768b62c21e94494d91b3808927418053bab18f53c80e60833d60138a9"
+    },
+    {
+      "line": 2,
+      "take": 1,
+      "arm": "B",
+      "scene": "制止同伴触碰危险物",
+      "text": "别碰，那里有电。",
+      "control": "warn",
+      "compiled": "[firm warning] 别碰，那里有电。",
+      "key": "f3c9bac8c96e983b49fb49a72ebc4843ee603b5a5679fec74b0288376634e7f5"
+    },
+    {
+      "line": 2,
+      "take": 1,
+      "arm": "C",
+      "scene": "制止同伴触碰危险物",
+      "text": "别碰，那里有电呢。",
+      "control": null,
+      "compiled": "别碰，那里有电呢。",
+      "key": "a9473cf6f6bc9413cb2b4543e5015db69de44acb82a57e4c69060ab9ec87e130"
+    },
+    {
+      "line": 2,
+      "take": 1,
+      "arm": "D",
+      "scene": "制止同伴触碰危险物",
+      "text": "别碰，那里有电呢。",
+      "control": "warn",
+      "compiled": "[firm warning] 别碰，那里有电呢。",
+      "key": "afe333118ddb793d566e0cee6068286bf836f1776ffcff7ada67f081f2f24625"
+    },
+    {
+      "line": 2,
+      "take": 2,
+      "arm": "A",
+      "scene": "制止同伴触碰危险物",
+      "text": "别碰，那里有电。",
+      "control": null,
+      "compiled": "别碰，那里有电。",
+      "key": "fc966f36a488d66cc5a3f5cd06954cd499d2525c3831251e05bf3388aae72bb2"
+    },
+    {
+      "line": 2,
+      "take": 2,
+      "arm": "B",
+      "scene": "制止同伴触碰危险物",
+      "text": "别碰，那里有电。",
+      "control": "warn",
+      "compiled": "[firm warning] 别碰，那里有电。",
+      "key": "f9f2db9ecb455dfbf421bee1ecfe797baf43c966b893038cfd006a198438fca1"
+    },
+    {
+      "line": 2,
+      "take": 2,
+      "arm": "C",
+      "scene": "制止同伴触碰危险物",
+      "text": "别碰，那里有电呢。",
+      "control": null,
+      "compiled": "别碰，那里有电呢。",
+      "key": "5ca1a9b56fefdce8456926d1990500cd0171164a866cfdbf67dab2c50c613597"
+    },
+    {
+      "line": 2,
+      "take": 2,
+      "arm": "D",
+      "scene": "制止同伴触碰危险物",
+      "text": "别碰，那里有电呢。",
+      "control": "warn",
+      "compiled": "[firm warning] 别碰，那里有电呢。",
+      "key": "b297e45bd95e1e9515e61c4ba7c88d44ce99d5b45d4c7c3ef95c4bc55513655b"
+    },
+    {
+      "line": 3,
+      "take": 1,
+      "arm": "A",
+      "scene": "犹豫着告知坏消息",
+      "text": "我想，还是明天再说吧。",
+      "control": null,
+      "compiled": "我想，还是明天再说吧。",
+      "key": "de866606949188e5083be66d61a13ffaf53f58c9c6bc5f8b13d9ee2760ea7b51"
+    },
+    {
+      "line": 3,
+      "take": 1,
+      "arm": "B",
+      "scene": "犹豫着告知坏消息",
+      "text": "我想，还是明天再说吧。",
+      "control": "soft",
+      "compiled": "我想，<soft>还是明天再说</soft>吧。",
+      "key": "24a466876b46951591c4c3f0d7c3e61ec9398aa0f23e7341917768aec819240a"
+    },
+    {
+      "line": 3,
+      "take": 1,
+      "arm": "C",
+      "scene": "犹豫着告知坏消息",
+      "text": "我想，呃，还是明天再说吧。",
+      "control": null,
+      "compiled": "我想，呃，还是明天再说吧。",
+      "key": "6b6b123bd57645c0900ea3d3b003f57abe8572210c5e4411680d90ea59581859"
+    },
+    {
+      "line": 3,
+      "take": 1,
+      "arm": "D",
+      "scene": "犹豫着告知坏消息",
+      "text": "我想，呃，还是明天再说吧。",
+      "control": "soft",
+      "compiled": "我想，呃，<soft>还是明天再说</soft>吧。",
+      "key": "7a6d180864f66138333f6894890e6353f03c7ecc070ff4089b154b04df5a411b"
+    },
+    {
+      "line": 3,
+      "take": 2,
+      "arm": "A",
+      "scene": "犹豫着告知坏消息",
+      "text": "我想，还是明天再说吧。",
+      "control": null,
+      "compiled": "我想，还是明天再说吧。",
+      "key": "1189743414230fcb27b8538f7e846adfdf6b349b804399d7650b2ac55cbd63ca"
+    },
+    {
+      "line": 3,
+      "take": 2,
+      "arm": "B",
+      "scene": "犹豫着告知坏消息",
+      "text": "我想，还是明天再说吧。",
+      "control": "soft",
+      "compiled": "我想，<soft>还是明天再说</soft>吧。",
+      "key": "ac65ed0e678988a08057a3ff8f02ecdafd62af298deeeaf5573bddbb756ad0a4"
+    },
+    {
+      "line": 3,
+      "take": 2,
+      "arm": "C",
+      "scene": "犹豫着告知坏消息",
+      "text": "我想，呃，还是明天再说吧。",
+      "control": null,
+      "compiled": "我想，呃，还是明天再说吧。",
+      "key": "c45e74024789b9f7a39276d4641eddb40db4e5faa23dce31602c7452e969bd54"
+    },
+    {
+      "line": 3,
+      "take": 2,
+      "arm": "D",
+      "scene": "犹豫着告知坏消息",
+      "text": "我想，呃，还是明天再说吧。",
+      "control": "soft",
+      "compiled": "我想，呃，<soft>还是明天再说</soft>吧。",
+      "key": "06a063945955f7ea024a819621adef3301af94cabd472493e2f5a225acf78b53"
+    },
+    {
+      "line": 4,
+      "take": 1,
+      "arm": "A",
+      "scene": "撒娇请求对方留下",
+      "text": "你就再陪我一会儿。",
+      "control": null,
+      "compiled": "你就再陪我一会儿。",
+      "key": "a44a72267aa78b5f4744c4ba1554025d9960e7abe147105de6995789506ed750"
+    },
+    {
+      "line": 4,
+      "take": 1,
+      "arm": "B",
+      "scene": "撒娇请求对方留下",
+      "text": "你就再陪我一会儿。",
+      "control": "soft",
+      "compiled": "你就<soft>再陪我一会儿</soft>。",
+      "key": "abb80ab36d7d890d51ec9294565866952caa266b68b0d711dc94f03c2619e2db"
+    },
+    {
+      "line": 4,
+      "take": 1,
+      "arm": "C",
+      "scene": "撒娇请求对方留下",
+      "text": "你就再陪我一会儿嘛。",
+      "control": null,
+      "compiled": "你就再陪我一会儿嘛。",
+      "key": "7c5019e2952b55651dccb78d53bcf3b2417362de5cf5acd0ed5b4b0b1d6a66c7"
+    },
+    {
+      "line": 4,
+      "take": 1,
+      "arm": "D",
+      "scene": "撒娇请求对方留下",
+      "text": "你就再陪我一会儿嘛。",
+      "control": "soft",
+      "compiled": "你就<soft>再陪我一会儿</soft>嘛。",
+      "key": "a6d8344ea2264e4c9a0eedd5cfeee8f1a50e0beec93216460ced7e1c20c532b1"
+    },
+    {
+      "line": 4,
+      "take": 2,
+      "arm": "A",
+      "scene": "撒娇请求对方留下",
+      "text": "你就再陪我一会儿。",
+      "control": null,
+      "compiled": "你就再陪我一会儿。",
+      "key": "411b952caa1c5809d6ed1e8e21110321a84c1792a28a544e01ef3a1335906876"
+    },
+    {
+      "line": 4,
+      "take": 2,
+      "arm": "B",
+      "scene": "撒娇请求对方留下",
+      "text": "你就再陪我一会儿。",
+      "control": "soft",
+      "compiled": "你就<soft>再陪我一会儿</soft>。",
+      "key": "7290eab1ce44051df6d452db5f966bc2dff86dcaa2a4aa662e96215e0738df76"
+    },
+    {
+      "line": 4,
+      "take": 2,
+      "arm": "C",
+      "scene": "撒娇请求对方留下",
+      "text": "你就再陪我一会儿嘛。",
+      "control": null,
+      "compiled": "你就再陪我一会儿嘛。",
+      "key": "d5413a10197c7608cdd689867961bb1e047c2b80b7c32d95b7e56a61abb4d687"
+    },
+    {
+      "line": 4,
+      "take": 2,
+      "arm": "D",
+      "scene": "撒娇请求对方留下",
+      "text": "你就再陪我一会儿嘛。",
+      "control": "soft",
+      "compiled": "你就<soft>再陪我一会儿</soft>嘛。",
+      "key": "f900c3b054a4f8197e9782ee5cc56871938ea5dfd2792d73614beed00322affb"
+    },
+    {
+      "line": 5,
+      "take": 1,
+      "arm": "A",
+      "scene": "追问关键信息，时间紧迫",
+      "text": "你到底把钥匙放哪儿了？",
+      "control": null,
+      "compiled": "你到底把钥匙放哪儿了？",
+      "key": "982b0a77e1ac88a23a36bba0b08ddf32bba48f012bd06e555dab9a5c6ef558fd"
+    },
+    {
+      "line": 5,
+      "take": 1,
+      "arm": "B",
+      "scene": "追问关键信息，时间紧迫",
+      "text": "你到底把钥匙放哪儿了？",
+      "control": "urgent",
+      "compiled": "[urgent, quick delivery] 你到底把钥匙放哪儿了？",
+      "key": "d9d9d2a226ab52fc0e11d5b82c838c9799eb690277bf5dc5587b3898359f53e8"
+    },
+    {
+      "line": 5,
+      "take": 1,
+      "arm": "C",
+      "scene": "追问关键信息，时间紧迫",
+      "text": "你到底把钥匙放哪儿啦？",
+      "control": null,
+      "compiled": "你到底把钥匙放哪儿啦？",
+      "key": "e82fed3531771740f18615428b37e8fb26a3691f0d9daf6ce6aaf9ae75b3848f"
+    },
+    {
+      "line": 5,
+      "take": 1,
+      "arm": "D",
+      "scene": "追问关键信息，时间紧迫",
+      "text": "你到底把钥匙放哪儿啦？",
+      "control": "urgent",
+      "compiled": "[urgent, quick delivery] 你到底把钥匙放哪儿啦？",
+      "key": "5fe727baedfc58ccee9fb10a96bb2b81bf89d8febe190ea5398bf0a31b6e1c39"
+    },
+    {
+      "line": 5,
+      "take": 2,
+      "arm": "A",
+      "scene": "追问关键信息，时间紧迫",
+      "text": "你到底把钥匙放哪儿了？",
+      "control": null,
+      "compiled": "你到底把钥匙放哪儿了？",
+      "key": "0ea31bc90237b00843443edf224f3a07660c9d12c9cc067b39e54e35feb60985"
+    },
+    {
+      "line": 5,
+      "take": 2,
+      "arm": "B",
+      "scene": "追问关键信息，时间紧迫",
+      "text": "你到底把钥匙放哪儿了？",
+      "control": "urgent",
+      "compiled": "[urgent, quick delivery] 你到底把钥匙放哪儿了？",
+      "key": "b18cadf46ee78ca78e2b9a4581f1f2ebaaf56dbef2ec304d13668c1ecc6d9296"
+    },
+    {
+      "line": 5,
+      "take": 2,
+      "arm": "C",
+      "scene": "追问关键信息，时间紧迫",
+      "text": "你到底把钥匙放哪儿啦？",
+      "control": null,
+      "compiled": "你到底把钥匙放哪儿啦？",
+      "key": "4ee3fe414dead6b85972b987ff026d692a29336e086b27a1f1a68b080db6085f"
+    },
+    {
+      "line": 5,
+      "take": 2,
+      "arm": "D",
+      "scene": "追问关键信息，时间紧迫",
+      "text": "你到底把钥匙放哪儿啦？",
+      "control": "urgent",
+      "compiled": "[urgent, quick delivery] 你到底把钥匙放哪儿啦？",
+      "key": "af5ff6e331506a831fe5f991a2a549ae57cdab9c487c8f197b54aa720467cc74"
+    }
+  ],
+  "max_requests": 48
+}

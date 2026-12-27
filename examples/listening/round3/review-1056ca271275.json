@@ -1,0 +1,1255 @@
+{
+  "extra": false,
+  "pairs": [
+    {
+      "left": "9887232647e9f90c443e3ee1e555df6eea6bc254db0d234961673b71cd473cd1",
+      "pair": "0b7580fb9e8804d55664277edde9006d45505f0abc422ef9691b0808bd548e1c",
+      "right": "c19007b1045f28638f1c08ed0e63e161211a46637103713d7fe2405011bf41a5",
+      "session": 1,
+      "take": 1,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "比较普通",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "在紧急情况下一般不会用呢，会更简洁且语气着急，需要分场景，是很紧急 还是只是制止，而且也要根据人物间的关系远近来判断",
+          "flag": true,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "no"
+        }
+      }
+    },
+    {
+      "left": "3d0980c9da21476367bd36cdfa79ffb11c66aa60e79a3f6c9f0915d69ac5479c",
+      "pair": "0d37ba32371f146467817072186a915ec7384281ec31eb90ca2029568d3a3c0c",
+      "right": "a3d2c79fb39a6cd3d7e7b0395cfdcafd921ae98ebc150fbae25a2351d40fef32",
+      "session": 1,
+      "take": 2,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "后半句有加速或者高音调，来显示急促",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "不急迫",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "no"
+        }
+      }
+    },
+    {
+      "left": "c9e52a70fbed41139ec30bbf0d973d2a5fcb09afb6a734f14cc0c851262b7ae0",
+      "pair": "0d9107b6e504a6b47923141e9d073eaa105f3d8f1cc11aee431bccb11d0f75dd",
+      "right": "0a0294e91780dd79135c9aecb8365238313dc2112552b7084b7cc6e6d692cf0f",
+      "session": 1,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "中间的语气词比较自然",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "尾音上扬，像是好消息而不是坏消息",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "no"
+        }
+      }
+    },
+    {
+      "left": "9cdf00ae1cff023645249d2aa25397a936b09d05cd565f08e644bf90416e5770",
+      "pair": "2019501fe8feb115ee37939d7c81b3ed3d34cfdb5c11d750e1031c10f5885bdb",
+      "right": "40e8f7af8f5daf692729714177752a4c20c2fe157f2135cfd4cc3c1c589850de",
+      "session": 1,
+      "take": 1,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "更活泼少女些",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "平淡",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "20f1ce2f7cdc73ecb7bb7302cd53e72fe4a12103e9c2c65912ba50b161c0c844",
+      "pair": "258db6a436caa10fe911b15737ca3eb52695215e59c7cbb402d8d44fe4f7065a",
+      "right": "bc5345c242ea1ce9cf2ae3ed025ab0d872ec990d299408134dd95ba9a6796f1a",
+      "session": 1,
+      "take": 1,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "像是告知需求，而不是撒娇",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "no"
+        },
+        "right": {
+          "note": "加了嘛之后有撒娇的意味",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "a49d5bf425adac64984d6c77deb8335b8ed3a2fa0612ac03436567bb26309312",
+      "pair": "2d187dc67a3316a64e4d435b9b5d4d54f573a33661cc646098c6c70c6c017849",
+      "right": "a0b11ff54a162c925cf27f93a043fb77c6ba04af52a3e919f35a6f841194aca9",
+      "session": 1,
+      "take": 1,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "最后都语气词不合适",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "更自然些",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "f96a4f2b6d543b2830dd599e96204b2d91beffabc629b80b6958847885b9ee41",
+      "pair": "33f277c5b608f6e61276bb762309bfb43c53a465435ac711c651267bbb7eab0b",
+      "right": "4fc89079ec1fa29c603d08e78b5c8c8b98cb0a5d286e07cafa893f308ada370a",
+      "session": 1,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "安慰的意味浓些",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "比较坚定，没有太多安慰",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "no"
+        }
+      }
+    },
+    {
+      "left": "3ab8bc288c43847b60a5bcfa4dd6104bba9579671fae436a8180757d9acb86d4",
+      "pair": "3dd2197365db9b8421ffc90923a1f2f75bf7babe1e4ce3fd0ac7d4c608ddf2a4",
+      "right": "ff1f64063f2d515758a6ee93da97e5f51bad945f53659d1680daff698761c833",
+      "session": 1,
+      "take": 2,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "平淡",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "急促，语速快",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "d997545a600e9f164cf363444ec126a5921a86762c4f35a141de686dd7d583b7",
+      "pair": "44e0b33125e9cd86d9b2593a4511ac353742c7f723b24de57d5edcb584ab3cac",
+      "right": "0b9f1ab8e1b98631b6a1f273f550d35ff197a32dec5830ea8aef0cb396e514d9",
+      "session": 1,
+      "take": 2,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "相当惊艳，语气轻且短句很自然且是那种示弱求安慰的感觉",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "也可以的，只是有点硬",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "2c365c76797997e94b94796c090a9501da9ab4f513fd6e692cda94036113dcb3",
+      "pair": "4c0750b02ed8425c6850055260be2395ee0b299be438d154c025a1e6eeb75de9",
+      "right": "e5121d010213f3febbe5d56fb2975047b4800bc3600bd23074c31234eb5fb925",
+      "session": 1,
+      "take": 1,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "正常",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "更活泼 柔和",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "38bcc15118d2a5f6988b043b8b471070e4edcf6c91681cc342ab38bf9865ae08",
+      "pair": "4c33379e32238990f3869ccc3b3d902368e9ad0429e899e11dff9361a1906a64",
+      "right": "77ad7d1fd558d07fba8b48d2a2dede98589f1c973347068517033deee47f47ac",
+      "session": 1,
+      "take": 2,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "有紧迫感",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "放松",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "b76d98ba168d164ddac36c1b5b3ccb8a2500da938fb66f8390226321680ab9a6",
+      "pair": "7370ae5f4ca5e3cf05764c85f1845dac01a858fdfda4f54189572e5bfcf766ce",
+      "right": "c5108875c7f60605228af1837c638d75833b192533561a02e0711e6dd21bd1fd",
+      "session": 1,
+      "take": 2,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "没有犹豫",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "停顿和语气都可以",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "60cd5e1e3f53408a458c16c9a93eb82400f8924ae8cbb2eb2423601a0523d7b0",
+      "pair": "78bf0722b64e4f8560845804c2a556cfd8da1ab1cc2cb5856b59900f0d1060c8",
+      "right": "2f50003329374dc6d7554b2ec49d03a4b78c7b6e4f08a1672d30c1cc20611f7a",
+      "session": 1,
+      "take": 2,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "平淡",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "开头有冲劲",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "428e31db6fd5059e4353fa07179daba419980513337003c5e54a20ad0ebbe28e",
+      "pair": "7cffbb676c1e7a6404dfebc36082baca612f9f6b85910615c296f3b133902f37",
+      "right": "fc424cf8accaca76fec14c29a8ac9b63d904b2b056b1376499142e2c0b6b1d42",
+      "session": 1,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "更能直接感受到撒娇的意味",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "这个也不错，有娇俏的感觉",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "25d35d2b3eb18011b60ca3ac762b3bcbaab6cb8352cfca32bf47c8efa6cc2d0b",
+      "pair": "9546c14e0cadc834be556555a00488da58fd0228079b7463f5fa3d9556203dd0",
+      "right": "2598485f87820bbfc072c76c17908ce4ceed28941d69a6b821791a104f84679f",
+      "session": 1,
+      "take": 2,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "语气弱些，适合性格不强势的人物",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "适合娇气比较自我的角色",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "178b039087c9df16768008d1b5b0a5448c726b2419f892461c294a4ed87a9405",
+      "pair": "9a25b9e2680189fe90f3a5cfce2d3a9c9925abc0682843863261cae2dd199a7d",
+      "right": "88730e4667446eae0b47aa33865a8e91544a9212012c3e53f156f587e4e68ba9",
+      "session": 1,
+      "take": 1,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "只是犹豫，但是听不出来坏消息",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "语气犹豫且慢慢低沉，可以感觉出不是好事",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "62aa5e907a1166b037fd791a84aedbbeb8cd9901fc019cdea333aa5cc5957e0a",
+      "pair": "9a5dffec36a487ddf5e955c776ce0213a945bec52fdb81e6e60f95d95d1e014e",
+      "right": "20715d1fdb9865d9b914fdd4ca02ffcc3517b7d38457a688426d8be47ab429be",
+      "session": 1,
+      "take": 2,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "适合坚定，沉着的人物性格",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "胜出的理由是结尾的语气词有更明显的安慰意味",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "e3b650189575e0b6b8f2a1ad5f0fc5c1d619acc1d8e1b5f4d75110793e231f13",
+      "pair": "a59083c3e351b6059fb829651a391ea5920617b3a34660420c9a900dfe31bb49",
+      "right": "98768c49dbebb6035b10e85e89cada5bf13ece3789423261377a38250c870d0b",
+      "session": 1,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "差别不大，只是这个开头音量高，显得更急迫",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "也可以用",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "c9d382d789b2d024fa8cdd31af8c3f3244c21fc4c7345259b28271af18f81812",
+      "pair": "ae7613eb73b288dd429bbf9ad6b258beee802a217517c0ae4497157cabadba55",
+      "right": "838e36de94f40714fd0b7e60934e1fe18265ea047bb0822c6ad71cec2f2e69e6",
+      "session": 1,
+      "take": 2,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "这边加个呃 理论上来说应该更自然，但是实际听下来 短暂的停顿也不错",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "短停顿效果挺好",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "361ac3eab9b97fd81af4d1d7582dcfec2b16cf54bfb02207702a2641a3207594",
+      "pair": "af8d82b6dd7353be0be212648f86a102bd010c13705db6e734a1cb8c7d55c73c",
+      "right": "e327f64c4fa4296dfe610aff239fa5365fe18259ac1c224cfe31fc63cf47193d",
+      "session": 1,
+      "take": 2,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "比较温柔",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "如果是平静的语气，可以试试 别怕，我就在这儿（潜台词是陪着你，哪儿也不去）",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "no"
+        }
+      }
+    },
+    {
+      "left": "15f3392bb768a97d888ae99ff857452177f2d157d30cb2e36fa1d98bb24ab2f6",
+      "pair": "c26ae7a142e0c4a521ff0c8e66eef107ea81e6bf0b71921ea546421e073d1a40",
+      "right": "ab9a02df0090e0564ea00c05cf9ed5f789c905256ea3ad31fbe26082c8d2c0b1",
+      "session": 1,
+      "take": 2,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "起调高些，突出急迫感",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "实际上也可用，重点在危险物 电 上",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "a49539d10846baae6687bbfbb15c06f496ae139f33e8e19865f4328706c95f9d",
+      "pair": "c59dfb1b922a0afc1ec353b36fa2548436762d76c6c556550a1f2a8812aa4cb0",
+      "right": "ab60cf28dac25fac8230cf7597bcf101865abfce00b35bd5b1a72aed4de2ba20",
+      "session": 1,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "语气坚定",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "安慰人首先自己得有底气",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "no"
+        }
+      }
+    },
+    {
+      "left": "d33b639a43816168ba247125a61d759f2fc91ffb2f9de772fd5e1ce58d2895f4",
+      "pair": "e864387e6161da8d5a201709c4ab53013f1f9686edbdeffb8b3c1dc3111b305c",
+      "right": "87115566290b987ec8915bbd8e4ccad3c81293d5b34589d57a81d06f02068ef8",
+      "session": 1,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "有急迫感",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "更偏疑惑",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "3bfe4e6078a074dceff4bc177025c10ba02bc7de8e92aae98136ebed846c73cf",
+      "pair": "f62d3cb37f41df86bb79dcf0162aa931dd820ce3ce257eb068b47f15b8c2091f",
+      "right": "ce8b7425213f9846c22eab94a1b5ca97ed7d29e0d4b46a14971b47cc2316ebed",
+      "session": 1,
+      "take": 2,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "这种场景下语气应该干脆",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "结尾更利落",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "3bfe4e6078a074dceff4bc177025c10ba02bc7de8e92aae98136ebed846c73cf",
+      "pair": "16d6a648a87412cf899e81807c3ebd8bc1e556694d531a306d8427625e3b9a64",
+      "right": "15f3392bb768a97d888ae99ff857452177f2d157d30cb2e36fa1d98bb24ab2f6",
+      "session": 2,
+      "take": 2,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "电这个危险物没有重读，结尾平淡",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "电后边的呢 突出了危险物，但是要根据人物性格来判断用呢还是啊",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "ce8b7425213f9846c22eab94a1b5ca97ed7d29e0d4b46a14971b47cc2316ebed",
+      "pair": "1b8138a6642566fb2a204618eb45ed3b7c313563fe53617ed24e85769058ece8",
+      "right": "ab9a02df0090e0564ea00c05cf9ed5f789c905256ea3ad31fbe26082c8d2c0b1",
+      "session": 2,
+      "take": 2,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "有些平淡",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "语调高 突出紧张",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "2598485f87820bbfc072c76c17908ce4ceed28941d69a6b821791a104f84679f",
+      "pair": "1c26150683b6a442ebce6209bdd84448efe5048a584e1895d72d24708b17b082",
+      "right": "0b9f1ab8e1b98631b6a1f273f550d35ff197a32dec5830ea8aef0cb396e514d9",
+      "session": 2,
+      "take": 2,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "语气软，是典型的撒娇",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "适合性格比较冷独立的角色",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "178b039087c9df16768008d1b5b0a5448c726b2419f892461c294a4ed87a9405",
+      "pair": "230aa3db6fc6697a7f55aa7624a896f493aea96b5e40a5c3f1b3f5938a640440",
+      "right": "c9e52a70fbed41139ec30bbf0d973d2a5fcb09afb6a734f14cc0c851262b7ae0",
+      "session": 2,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "短停顿比较好",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "听起来不是坏消息的感觉",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "3d0980c9da21476367bd36cdfa79ffb11c66aa60e79a3f6c9f0915d69ac5479c",
+      "pair": "291ed594fabf4a6c7c2cbd8622eb2263230b9bbe0ed828787dc431a19024ea63",
+      "right": "77ad7d1fd558d07fba8b48d2a2dede98589f1c973347068517033deee47f47ac",
+      "session": 2,
+      "take": 2,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "相比之下不那么合适",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "起调比较高，有紧迫感",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "4fc89079ec1fa29c603d08e78b5c8c8b98cb0a5d286e07cafa893f308ada370a",
+      "pair": "2f871aac7f620a5b8dc5978d35be6654b73ea21e4c214ff4a1ec98990ad1291d",
+      "right": "a49539d10846baae6687bbfbb15c06f496ae139f33e8e19865f4328706c95f9d",
+      "session": 2,
+      "take": 1,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "适合底色软的角色",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "适合性格行事硬些的人物",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "62aa5e907a1166b037fd791a84aedbbeb8cd9901fc019cdea333aa5cc5957e0a",
+      "pair": "36d60d154eab061980348fe6262391192f031c977edb5d9091cd501ca97aa59b",
+      "right": "e327f64c4fa4296dfe610aff239fa5365fe18259ac1c224cfe31fc63cf47193d",
+      "session": 2,
+      "take": 2,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "语气软且慢",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "不适合受惊",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "a3d2c79fb39a6cd3d7e7b0395cfdcafd921ae98ebc150fbae25a2351d40fef32",
+      "pair": "45febce0ce63cd43376c80151a589635c0e5d64355c54b275c415cada1b66618",
+      "right": "38bcc15118d2a5f6988b043b8b471070e4edcf6c91681cc342ab38bf9865ae08",
+      "session": 2,
+      "take": 2,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "相比之下不那么合适，没有很急",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "节奏快",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "2f50003329374dc6d7554b2ec49d03a4b78c7b6e4f08a1672d30c1cc20611f7a",
+      "pair": "48f6d84e3891f9d5e777e959e84f47abf1364cdcc69fbee811960affa43e9571",
+      "right": "ff1f64063f2d515758a6ee93da97e5f51bad945f53659d1680daff698761c833",
+      "session": 2,
+      "take": 2,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "适合活泼的角色",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "适合冷一些的角色",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "a0b11ff54a162c925cf27f93a043fb77c6ba04af52a3e919f35a6f841194aca9",
+      "pair": "4e502e7b2230a5b7f4a9c3f8509b81e3952c7d57f2a24974cdb2139ed099b29a",
+      "right": "9887232647e9f90c443e3ee1e555df6eea6bc254db0d234961673b71cd473cd1",
+      "session": 2,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "重读明显",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "整句音调区分不大",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "361ac3eab9b97fd81af4d1d7582dcfec2b16cf54bfb02207702a2641a3207594",
+      "pair": "4f6ce4bfa493bbc4a8fb8120732e93f8ff82a3861a5d7de557a72211844c4e9a",
+      "right": "20715d1fdb9865d9b914fdd4ca02ffcc3517b7d38457a688426d8be47ab429be",
+      "session": 2,
+      "take": 2,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "正常安慰",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "更温柔些",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "a49d5bf425adac64984d6c77deb8335b8ed3a2fa0612ac03436567bb26309312",
+      "pair": "54657a014acf5fae89c583c1c450d29c26bdcb31a50c44e7ccef364d1320ba10",
+      "right": "c19007b1045f28638f1c08ed0e63e161211a46637103713d7fe2405011bf41a5",
+      "session": 2,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "重音明显",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "整体比较平",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "88730e4667446eae0b47aa33865a8e91544a9212012c3e53f156f587e4e68ba9",
+      "pair": "5627ee38733c46ec0462bc2bc188f8f4cabf23bdaeddd0f7239be29cb296ba6b",
+      "right": "0a0294e91780dd79135c9aecb8365238313dc2112552b7084b7cc6e6d692cf0f",
+      "session": 2,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "整体声音低落",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "声音比较平静",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "25d35d2b3eb18011b60ca3ac762b3bcbaab6cb8352cfca32bf47c8efa6cc2d0b",
+      "pair": "6a59ce6fad354c63186a9825a98e279aac58b64d8fd2a841292dacef2796978d",
+      "right": "d997545a600e9f164cf363444ec126a5921a86762c4f35a141de686dd7d583b7",
+      "session": 2,
+      "take": 2,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "结尾的嘛比较好",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "结尾的儿化音也不错",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "e5121d010213f3febbe5d56fb2975047b4800bc3600bd23074c31234eb5fb925",
+      "pair": "854a8a9e621b4bb541898a7191bb139cbe7827e58be336f7e60929b40e29ddfb",
+      "right": "9cdf00ae1cff023645249d2aa25397a936b09d05cd565f08e644bf90416e5770",
+      "session": 2,
+      "take": 1,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "正常的",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "啦的尾音上扬更活泼些",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "428e31db6fd5059e4353fa07179daba419980513337003c5e54a20ad0ebbe28e",
+      "pair": "91e44ca0a6ac81578d45b5bfa03f39a67768b3111707e76863e399fc05bcd41a",
+      "right": "bc5345c242ea1ce9cf2ae3ed025ab0d872ec990d299408134dd95ba9a6796f1a",
+      "session": 2,
+      "take": 1,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "撒娇的很好",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "语气有点过，甚至有些埋怨的感觉",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "no"
+        }
+      }
+    },
+    {
+      "left": "c5108875c7f60605228af1837c638d75833b192533561a02e0711e6dd21bd1fd",
+      "pair": "98906d77f808c72986b612a2e7a32513a2a1c97d45ba182137f01727e4c4a6b0",
+      "right": "c9d382d789b2d024fa8cdd31af8c3f3244c21fc4c7345259b28271af18f81812",
+      "session": 2,
+      "take": 2,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "听不出坏消息，但是犹豫比较明显",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "犹豫，坏消息都不明显",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "60cd5e1e3f53408a458c16c9a93eb82400f8924ae8cbb2eb2423601a0523d7b0",
+      "pair": "9892fc87a821cd81095950df264fbd279a44d4e96039dba373c171e335ec51c3",
+      "right": "3ab8bc288c43847b60a5bcfa4dd6104bba9579671fae436a8180757d9acb86d4",
+      "session": 2,
+      "take": 2,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "适合温柔角色",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "适合正常偏冷一些的角色",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "b76d98ba168d164ddac36c1b5b3ccb8a2500da938fb66f8390226321680ab9a6",
+      "pair": "9f1b52c445a115daae5889d6be9f17914109c49458a4ac0aa13b44423b117546",
+      "right": "838e36de94f40714fd0b7e60934e1fe18265ea047bb0822c6ad71cec2f2e69e6",
+      "session": 2,
+      "take": 2,
+      "preferred": "left",
+      "ratings": {
+        "left": {
+          "note": "短停顿更适合坏消息或者心情不好的情况",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "长停顿不合适，而且后边的还是慢读甚至有好消息的感觉",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "20f1ce2f7cdc73ecb7bb7302cd53e72fe4a12103e9c2c65912ba50b161c0c844",
+      "pair": "cfbdb7a5892ca843287f13b7d801619eeabe703dbac4827f3f4b63b69b969aab",
+      "right": "fc424cf8accaca76fec14c29a8ac9b63d904b2b056b1376499142e2c0b6b1d42",
+      "session": 2,
+      "take": 1,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "适合伤心或者情绪低落",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "放松，适合好心情",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "f96a4f2b6d543b2830dd599e96204b2d91beffabc629b80b6958847885b9ee41",
+      "pair": "d17e3cc99d466be81acdfd032f5d83c3180f32494ec7b88e352dd94c65faebd3",
+      "right": "ab60cf28dac25fac8230cf7597bcf101865abfce00b35bd5b1a72aed4de2ba20",
+      "session": 2,
+      "take": 1,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "更偏向安慰小朋友或者情侣",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "适合温柔的人安慰普通朋友",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "87115566290b987ec8915bbd8e4ccad3c81293d5b34589d57a81d06f02068ef8",
+      "pair": "ebebba6b3f7adc7f97906ed03a91a23c150e233520b28e629bbcd6af817d6548",
+      "right": "e3b650189575e0b6b8f2a1ad5f0fc5c1d619acc1d8e1b5f4d75110793e231f13",
+      "session": 2,
+      "take": 1,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "距离感更强些",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "适合熟人之间",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "2c365c76797997e94b94796c090a9501da9ab4f513fd6e692cda94036113dcb3",
+      "pair": "f927bb6c2ca96876aef2ce2e3d5f7808dbb305469b39a9948b83d285b7e16824",
+      "right": "40e8f7af8f5daf692729714177752a4c20c2fe157f2135cfd4cc3c1c589850de",
+      "session": 2,
+      "take": 1,
+      "preferred": "right",
+      "ratings": {
+        "left": {
+          "note": "平淡些",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "节奏稍快些",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    },
+    {
+      "left": "d33b639a43816168ba247125a61d759f2fc91ffb2f9de772fd5e1ce58d2895f4",
+      "pair": "ff7fed6148f01abce40895939f70b6e2d608dc6fa062d254de784e17b69ddf8e",
+      "right": "98768c49dbebb6035b10e85e89cada5bf13ece3789423261377a38250c870d0b",
+      "session": 2,
+      "take": 1,
+      "preferred": "tie",
+      "ratings": {
+        "left": {
+          "note": "都挺好",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        "right": {
+          "note": "都挺好，区别不大",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      }
+    }
+  ],
+  "protocol_sha256": "1056ca2712755fff56be0fff916600d76a752ef23380a3229440f58deacc2be6",
+  "reviewer": "Eric"
+}
