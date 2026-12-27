@@ -1,0 +1,617 @@
+{
+  "source_sha256": "21f5550cea9be58da70f8a902b9f0fcc198ebee797cf4a38a22438a852748439",
+  "source": "artifacts/benchmark/1056ca2712755fff56be0fff916600d76a752ef23380a3229440f58deacc2be6/targeted-relisten/private/round3-targeted-relisten-21f5550cea9be58da70f8a902b9f0fcc198ebee797cf4a38a22438a852748439.json",
+  "protocol_sha256": "1056ca2712755fff56be0fff916600d76a752ef23380a3229440f58deacc2be6",
+  "ballot_sha256": "baa2dda0304b565d3d3a39aa31b71eb06d8cb291caaf3758c84906ceb2d40e98",
+  "mapping_sha256": "0a959531ecae94c36d85c771c4f464536a6ffe2ca38b9f1a129b944a70025377",
+  "reviewer": "Eric",
+  "pairs": [
+    {
+      "sample": "S01",
+      "line": 0,
+      "edge": "AB",
+      "take": 2,
+      "scene": "催促同伴赶车",
+      "original_pair": "3dd2197365db9b8421ffc90923a1f2f75bf7babe1e4ce3fd0ac7d4c608ddf2a4",
+      "ratings": {
+        "A": {
+          "audio_sha256": "3ab8bc288c43847b60a5bcfa4dd6104bba9579671fae436a8180757d9acb86d4",
+          "fit": "no",
+          "natural": "yes",
+          "note": "语速慢，不急"
+        },
+        "B": {
+          "audio_sha256": "ff1f64063f2d515758a6ee93da97e5f51bad945f53659d1680daff698761c833",
+          "fit": "yes",
+          "natural": "yes",
+          "note": "语速快，急迫"
+        }
+      }
+    },
+    {
+      "sample": "S02",
+      "line": 1,
+      "edge": "AB",
+      "take": 1,
+      "scene": "安慰受惊的朋友",
+      "original_pair": "c59dfb1b922a0afc1ec353b36fa2548436762d76c6c556550a1f2a8812aa4cb0",
+      "ratings": {
+        "A": {
+          "audio_sha256": "a49539d10846baae6687bbfbb15c06f496ae139f33e8e19865f4328706c95f9d",
+          "fit": "yes",
+          "natural": "yes",
+          "note": "语调前后没有明显变化"
+        },
+        "B": {
+          "audio_sha256": "ab60cf28dac25fac8230cf7597bcf101865abfce00b35bd5b1a72aed4de2ba20",
+          "fit": "yes",
+          "natural": "yes",
+          "note": "变得柔和但是还好"
+        }
+      }
+    },
+    {
+      "sample": "S03",
+      "line": 2,
+      "edge": "CD",
+      "take": 1,
+      "scene": "制止同伴触碰危险物",
+      "original_pair": "54657a014acf5fae89c583c1c450d29c26bdcb31a50c44e7ccef364d1320ba10",
+      "ratings": {
+        "D": {
+          "audio_sha256": "a49d5bf425adac64984d6c77deb8335b8ed3a2fa0612ac03436567bb26309312",
+          "fit": "yes",
+          "natural": "yes",
+          "note": "比较干脆"
+        },
+        "C": {
+          "audio_sha256": "c19007b1045f28638f1c08ed0e63e161211a46637103713d7fe2405011bf41a5",
+          "fit": "no",
+          "natural": "yes",
+          "note": "有点削弱危险感"
+        }
+      }
+    },
+    {
+      "sample": "S04",
+      "line": 3,
+      "edge": "BD",
+      "take": 2,
+      "scene": "犹豫着告知坏消息",
+      "original_pair": "ae7613eb73b288dd429bbf9ad6b258beee802a217517c0ae4497157cabadba55",
+      "ratings": {
+        "B": {
+          "audio_sha256": "838e36de94f40714fd0b7e60934e1fe18265ea047bb0822c6ad71cec2f2e69e6",
+          "fit": "no",
+          "natural": "yes",
+          "note": "尾音误听成轻松"
+        },
+        "D": {
+          "audio_sha256": "c9d382d789b2d024fa8cdd31af8c3f3244c21fc4c7345259b28271af18f81812",
+          "fit": "yes",
+          "natural": "yes",
+          "note": "通过"
+        }
+      }
+    },
+    {
+      "sample": "S05",
+      "line": 4,
+      "edge": "AC",
+      "take": 1,
+      "scene": "撒娇请求对方留下",
+      "original_pair": "258db6a436caa10fe911b15737ca3eb52695215e59c7cbb402d8d44fe4f7065a",
+      "ratings": {
+        "A": {
+          "audio_sha256": "20f1ce2f7cdc73ecb7bb7302cd53e72fe4a12103e9c2c65912ba50b161c0c844",
+          "fit": "no",
+          "natural": "yes",
+          "note": "有点不开心的感觉"
+        },
+        "C": {
+          "audio_sha256": "bc5345c242ea1ce9cf2ae3ed025ab0d872ec990d299408134dd95ba9a6796f1a",
+          "fit": "yes",
+          "natural": "yes",
+          "note": "自然亲昵"
+        }
+      }
+    },
+    {
+      "sample": "S06",
+      "line": 5,
+      "edge": "AB",
+      "take": 2,
+      "scene": "追问关键信息，时间紧迫",
+      "original_pair": "45febce0ce63cd43376c80151a589635c0e5d64355c54b275c415cada1b66618",
+      "ratings": {
+        "A": {
+          "audio_sha256": "a3d2c79fb39a6cd3d7e7b0395cfdcafd921ae98ebc150fbae25a2351d40fef32",
+          "fit": "no",
+          "natural": "yes",
+          "note": "语速慢，不急"
+        },
+        "B": {
+          "audio_sha256": "38bcc15118d2a5f6988b043b8b471070e4edcf6c91681cc342ab38bf9865ae08",
+          "fit": "yes",
+          "natural": "yes",
+          "note": "急迫且清晰"
+        }
+      }
+    }
+  ],
+  "score_policy": "Preserve original preferences, fidelity, and accuracy. Use new absolute fit and naturalness for reviewed recordings only.",
+  "counts": {
+    "fit": {
+      "no": 5,
+      "yes": 7
+    },
+    "natural": {
+      "yes": 12
+    }
+  },
+  "resolved_disagreements": 9,
+  "remaining_conflicts": [
+    {
+      "audio_sha256": "0a0294e91780dd79135c9aecb8365238313dc2112552b7084b7cc6e6d692cf0f",
+      "reasons": [
+        "natural",
+        "fit"
+      ],
+      "observations": [
+        {
+          "pair": "0d9107b6e504a6b47923141e9d073eaa105f3d8f1cc11aee431bccb11d0f75dd",
+          "side": "right",
+          "note": "尾音上扬，像是好消息而不是坏消息",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "no"
+        },
+        {
+          "pair": "5627ee38733c46ec0462bc2bc188f8f4cabf23bdaeddd0f7239be29cb296ba6b",
+          "side": "right",
+          "note": "声音比较平静",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      ]
+    },
+    {
+      "audio_sha256": "3bfe4e6078a074dceff4bc177025c10ba02bc7de8e92aae98136ebed846c73cf",
+      "reasons": [
+        "fit"
+      ],
+      "observations": [
+        {
+          "pair": "f62d3cb37f41df86bb79dcf0162aa931dd820ce3ce257eb068b47f15b8c2091f",
+          "side": "left",
+          "note": "这种场景下语气应该干脆",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        {
+          "pair": "16d6a648a87412cf899e81807c3ebd8bc1e556694d531a306d8427625e3b9a64",
+          "side": "left",
+          "note": "电这个危险物没有重读，结尾平淡",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      ]
+    },
+    {
+      "audio_sha256": "4fc89079ec1fa29c603d08e78b5c8c8b98cb0a5d286e07cafa893f308ada370a",
+      "reasons": [
+        "natural"
+      ],
+      "observations": [
+        {
+          "pair": "33f277c5b608f6e61276bb762309bfb43c53a465435ac711c651267bbb7eab0b",
+          "side": "right",
+          "note": "比较坚定，没有太多安慰",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "no"
+        },
+        {
+          "pair": "2f871aac7f620a5b8dc5978d35be6654b73ea21e4c214ff4a1ec98990ad1291d",
+          "side": "left",
+          "note": "适合底色软的角色",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      ]
+    },
+    {
+      "audio_sha256": "77ad7d1fd558d07fba8b48d2a2dede98589f1c973347068517033deee47f47ac",
+      "reasons": [
+        "fit"
+      ],
+      "observations": [
+        {
+          "pair": "4c33379e32238990f3869ccc3b3d902368e9ad0429e899e11dff9361a1906a64",
+          "side": "right",
+          "note": "放松",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        {
+          "pair": "291ed594fabf4a6c7c2cbd8622eb2263230b9bbe0ed828787dc431a19024ea63",
+          "side": "right",
+          "note": "起调比较高，有紧迫感",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      ]
+    },
+    {
+      "audio_sha256": "b76d98ba168d164ddac36c1b5b3ccb8a2500da938fb66f8390226321680ab9a6",
+      "reasons": [
+        "fit"
+      ],
+      "observations": [
+        {
+          "pair": "7370ae5f4ca5e3cf05764c85f1845dac01a858fdfda4f54189572e5bfcf766ce",
+          "side": "left",
+          "note": "没有犹豫",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        {
+          "pair": "9f1b52c445a115daae5889d6be9f17914109c49458a4ac0aa13b44423b117546",
+          "side": "left",
+          "note": "短停顿更适合坏消息或者心情不好的情况",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      ]
+    },
+    {
+      "audio_sha256": "c5108875c7f60605228af1837c638d75833b192533561a02e0711e6dd21bd1fd",
+      "reasons": [
+        "fit"
+      ],
+      "observations": [
+        {
+          "pair": "7370ae5f4ca5e3cf05764c85f1845dac01a858fdfda4f54189572e5bfcf766ce",
+          "side": "right",
+          "note": "停顿和语气都可以",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        {
+          "pair": "98906d77f808c72986b612a2e7a32513a2a1c97d45ba182137f01727e4c4a6b0",
+          "side": "left",
+          "note": "听不出坏消息，但是犹豫比较明显",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      ]
+    },
+    {
+      "audio_sha256": "ce8b7425213f9846c22eab94a1b5ca97ed7d29e0d4b46a14971b47cc2316ebed",
+      "reasons": [
+        "fit"
+      ],
+      "observations": [
+        {
+          "pair": "f62d3cb37f41df86bb79dcf0162aa931dd820ce3ce257eb068b47f15b8c2091f",
+          "side": "right",
+          "note": "结尾更利落",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "yes"
+        },
+        {
+          "pair": "1b8138a6642566fb2a204618eb45ed3b7c313563fe53617ed24e85769058ece8",
+          "side": "left",
+          "note": "有些平淡",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      ]
+    },
+    {
+      "audio_sha256": "e327f64c4fa4296dfe610aff239fa5365fe18259ac1c224cfe31fc63cf47193d",
+      "reasons": [
+        "natural",
+        "fit"
+      ],
+      "observations": [
+        {
+          "pair": "af8d82b6dd7353be0be212648f86a102bd010c13705db6e734a1cb8c7d55c73c",
+          "side": "right",
+          "note": "如果是平静的语气，可以试试 别怕，我就在这儿（潜台词是陪着你，哪儿也不去）",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "yes",
+          "meaning": "yes",
+          "natural": "no"
+        },
+        {
+          "pair": "36d60d154eab061980348fe6262391192f031c977edb5d9091cd501ca97aa59b",
+          "side": "right",
+          "note": "不适合受惊",
+          "flag": false,
+          "accurate": "yes",
+          "fit": "no",
+          "meaning": "yes",
+          "natural": "yes"
+        }
+      ]
+    }
+  ],
+  "remaining_line_comparisons": 12,
+  "scores": {
+    "AC": {
+      "votes": {
+        "A": 1,
+        "C": 7,
+        "tie": 4,
+        "uncertain": 0
+      },
+      "issues": {
+        "A": {
+          "natural": {
+            "no": 1,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 5,
+            "uncertain": 0
+          }
+        },
+        "C": {
+          "natural": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 1,
+            "uncertain": 0
+          }
+        }
+      },
+      "consistent": 3,
+      "candidates": {
+        "4": "C"
+      }
+    },
+    "BD": {
+      "votes": {
+        "B": 3,
+        "D": 4,
+        "tie": 5,
+        "uncertain": 0
+      },
+      "issues": {
+        "B": {
+          "natural": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 2,
+            "uncertain": 0
+          }
+        },
+        "D": {
+          "natural": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 2,
+            "uncertain": 0
+          }
+        }
+      },
+      "consistent": 2,
+      "candidates": {
+        "4": "D"
+      }
+    },
+    "AB": {
+      "votes": {
+        "A": 3,
+        "B": 8,
+        "tie": 1,
+        "uncertain": 0
+      },
+      "issues": {
+        "A": {
+          "natural": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 4,
+            "uncertain": 0
+          }
+        },
+        "B": {
+          "natural": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 1,
+            "uncertain": 0
+          }
+        }
+      },
+      "consistent": 2,
+      "candidates": {
+        "0": "B",
+        "5": "B"
+      }
+    },
+    "CD": {
+      "votes": {
+        "C": 2,
+        "D": 6,
+        "tie": 4,
+        "uncertain": 0
+      },
+      "issues": {
+        "C": {
+          "natural": {
+            "no": 1,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 2,
+            "uncertain": 0
+          }
+        },
+        "D": {
+          "natural": {
+            "no": 1,
+            "uncertain": 0
+          },
+          "meaning": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "accurate": {
+            "no": 0,
+            "uncertain": 0
+          },
+          "fit": {
+            "no": 0,
+            "uncertain": 0
+          }
+        }
+      },
+      "consistent": 1,
+      "candidates": {
+        "2": "D"
+      }
+    }
+  },
+  "candidates": [
+    {
+      "line": 4,
+      "scene": "撒娇请求对方留下",
+      "edge": "AC",
+      "version": "C"
+    },
+    {
+      "line": 4,
+      "scene": "撒娇请求对方留下",
+      "edge": "BD",
+      "version": "D"
+    },
+    {
+      "line": 0,
+      "scene": "催促同伴赶车",
+      "edge": "AB",
+      "version": "B"
+    },
+    {
+      "line": 5,
+      "scene": "追问关键信息，时间紧迫",
+      "edge": "AB",
+      "version": "B"
+    },
+    {
+      "line": 2,
+      "scene": "制止同伴触碰危险物",
+      "edge": "CD",
+      "version": "D"
+    }
+  ]
+}

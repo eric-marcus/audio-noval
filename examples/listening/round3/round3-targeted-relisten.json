@@ -1,0 +1,98 @@
+{
+  "protocol_sha256": "1056ca2712755fff56be0fff916600d76a752ef23380a3229440f58deacc2be6",
+  "ballot_sha256": "baa2dda0304b565d3d3a39aa31b71eb06d8cb291caaf3758c84906ceb2d40e98",
+  "mapping_sha256": "0a959531ecae94c36d85c771c4f464536a6ffe2ca38b9f1a129b944a70025377",
+  "reviewer": "Eric",
+  "pairs": [
+    {
+      "sample": "S01",
+      "ratings": {
+        "x": {
+          "fit": "no",
+          "natural": "yes",
+          "note": "语速慢，不急"
+        },
+        "y": {
+          "fit": "yes",
+          "natural": "yes",
+          "note": "语速快，急迫"
+        }
+      }
+    },
+    {
+      "sample": "S02",
+      "ratings": {
+        "x": {
+          "fit": "yes",
+          "natural": "yes",
+          "note": "语调前后没有明显变化"
+        },
+        "y": {
+          "fit": "yes",
+          "natural": "yes",
+          "note": "变得柔和但是还好"
+        }
+      }
+    },
+    {
+      "sample": "S03",
+      "ratings": {
+        "x": {
+          "fit": "yes",
+          "natural": "yes",
+          "note": "比较干脆"
+        },
+        "y": {
+          "fit": "no",
+          "natural": "yes",
+          "note": "有点削弱危险感"
+        }
+      }
+    },
+    {
+      "sample": "S04",
+      "ratings": {
+        "x": {
+          "fit": "no",
+          "natural": "yes",
+          "note": "尾音误听成轻松"
+        },
+        "y": {
+          "fit": "yes",
+          "natural": "yes",
+          "note": "通过"
+        }
+      }
+    },
+    {
+      "sample": "S05",
+      "ratings": {
+        "x": {
+          "fit": "no",
+          "natural": "yes",
+          "note": "有点不开心的感觉"
+        },
+        "y": {
+          "fit": "yes",
+          "natural": "yes",
+          "note": "自然亲昵"
+        }
+      }
+    },
+    {
+      "sample": "S06",
+      "ratings": {
+        "x": {
+          "fit": "no",
+          "natural": "yes",
+          "note": "语速慢，不急"
+        },
+        "y": {
+          "fit": "yes",
+          "natural": "yes",
+          "note": "急迫且清晰"
+        }
+      }
+    }
+  ]
+}
