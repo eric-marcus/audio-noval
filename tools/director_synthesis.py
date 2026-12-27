@@ -159,6 +159,7 @@ def payoff_prompt(project, batch):
         "where the prior scene direction should stay. For a revision return intent, play and avoid "
         "(each up to 120 characters, independently playable on the original line, without future facts), "
         "reason (private, up to 300 characters) and evidence (the paired payoff ID). "
+        "A director_only target has no confirmed speaker. Keep its advice private and do not infer attribution. "
         "Do not infer details outside the cited pair.\n"
         + compact({"task": "payoff_revisit", "targets": batch})
     )

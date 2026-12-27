@@ -316,15 +316,14 @@ def text_route(engine, model, duty="script"):
     provider, _ = assignment(duty)
     if engine not in {"auto", provider}:
         raise Paused("requested engine does not match assigned duty")
-    pinned = os.getenv(provider.upper() + "_MODEL", "").strip()
-    if not pinned or model is not None and pinned != model:
-        raise Paused(f"route_unavailable: configure {provider.upper()}_MODEL")
-    # Text duties remain explicitly limited to the configured Sol/Luna-style
-    # providers. A provider mapping may be renamed, but an Astra model must
-    # never enter the text pipeline through configuration.
-    if "astra" in pinned.lower():
+    selected = model.strip() if model is not None else os.getenv(provider.upper() + "_MODEL", "").strip()
+    if not selected:
+        raise Paused(f"route_unavailable: pass --model or configure {provider.upper()}_MODEL")
+    # The model can be selected per run. The selected ID is then bound to
+    # budget contracts and checkpoints, along with the tier and endpoint.
+    if "astra" in selected.lower():
         raise Paused("route_unavailable: astra text models are not permitted")
-    return provider, pinned
+    return provider, selected
 
 
 def route_binding(engine, model, duty="script"):

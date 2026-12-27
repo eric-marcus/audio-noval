@@ -3,16 +3,22 @@
 import re
 
 from pipeline_contract import file_sha256, local_path, read_json, sha256
-from director_threads import open_threads, thread_identity, thread_index
+from director_threads import index_from_open_threads, open_threads, thread_identity, thread_index, unique_open_name
 
 PUBLIC = ("speaker", "to", "line", "intent", "play", "avoid")
 MEMORY_LIMIT = 1800
 CHAPTER_GUIDE = """
 Read chronologically. Earlier memory is fallible context, never evidence for this chapter.
+A carryover entry only describes the previous scene. Pronouns alone cannot establish a speaker.
 Return closing_state with a concise text describing the situation at the end of THIS chunk,
 including the last change and any immediate consequence. Cite the source near the end of the
-chunk. For a continuing thread, copy its thread_id from OPEN THREAD INDEX only when the evidence supports it.
-Omit thread_id for a new thread. Never invent IDs. Match people by supported names/aliases. Track what changes and what remains unknown.
+chunk. List closing_state.participants only for characters demonstrably present in that scene.
+For each listed person, include a character snapshot with evidence ending within the closing excerpt.
+Describe state transitions in sentences of up to 55 characters and one relationship per entry
+of up to 70 characters. Write short complete thoughts that do not need to be clipped. For a continuing thread, copy its thread_id from OPEN THREAD INDEX only when the evidence supports it.
+For a new or unlisted continuing thread, omit thread_id. Keep an established name where supported.
+Add up to four useful triggers such as a person, place or distinctive object literally in the cited excerpt.
+Never invent IDs or use generic pronouns as triggers. Match people by supported names/aliases. Track what changes and what remains unknown.
 Record a portrait on character snapshots when supported: persistent wants and fears,
 social mask, breakdown, speech habits, how speech changes by addressee, trigger for change.
 Cite the source for each snapshot. Do not invent traits to fill gaps.
@@ -154,7 +160,7 @@ def validate_memory(project, chapter, document, *, prefix=None, prefix_sha=None)
         return
     if saved is not None:
         if prefix is None:
-            current, _, _, index, _ = memory_snapshot(project, chapter)
+            current, _, _, index, _, _ = memory_snapshot(project, chapter)
         else:
             current, _ = project_memory(project, chapter, prefix.values())
             index, _ = thread_index(project.id, prefix.values(), project.source(chapter)[1])
@@ -187,8 +193,9 @@ def checked_history(project, members, *, require_all=False):
 def memory_snapshot(project, chapter, *, metrics=None):
     prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter))
     entries, used = project_memory(project, chapter, prefix.values(), metrics=metrics)
-    index, thread_refs = thread_index(project.id, prefix.values(), project.source(chapter)[1])
-    return entries, used, prefix_sha, index, thread_refs
+    unresolved = open_threads(project.id, prefix.values())
+    index, thread_refs = index_from_open_threads(unresolved, project.source(chapter)[1])
+    return entries, used, prefix_sha, index, thread_refs, unresolved
 
 
 def rolling_memory(project, chapter):
@@ -300,10 +307,27 @@ def project_memory(project, chapter, history, *, metrics=None):
         ranked.remove(returning)
         ranked.insert(1, returning)
 
+    carry = set()
+    if history:
+        previous, previous_doc, _ = history[-1]
+        opening = "\n".join([line for line in text.splitlines() if line.strip()][:6])
+        pronominal = bool(re.search(r"(?<!其)[他她]", opening)) or any(
+            matches(pronoun, opening) for pronoun in ("he", "she", "they"))
+        named_opening = any(matches(form, opening) for names in mentions.values() for form in names)
+        if positions[previous["id"]] == current - 1 and pronominal and not named_opening:
+            participants = previous_doc.get("closing_state", {}).get("participants", [])
+            returning_names = [aliases.get(name, name) for name in participants]
+            prior_scene = [name for name in dict.fromkeys(returning_names)
+                           if name in characters and characters[name][0] == previous["id"]][:2]
+            carry = set(prior_scene)
+            ranked = prior_scene + [name for name in ranked if name not in carry]
+
     relevant = []
     for name in ranked:
         key, char, ref = characters[name]
         fields = {"name": name, "state": char["state_after"][:55]}
+        if name in carry:
+            fields["carryover"] = "previous_scene"
         relationships = char["relationships"]
         if relationships:
             others = (form for other, names in mentions.items() if other != name for form in names)
@@ -312,7 +336,7 @@ def project_memory(project, chapter, history, *, metrics=None):
                                  if any(matches(form, fact) for form in names_in_scene)), relationships[0])
             if len(relationship) <= 70:
                 fields["relationships"] = [relationship]
-        alias = next((form for form in mentions[name] if form != name), None)
+        alias = next((form for form in mentions.get(name, {}) if form != name), None)
         dependencies = []
         if alias:
             fields["aliases"] = [alias]
@@ -347,47 +371,70 @@ def scene_target(row, role):
             "line": line, "play": role.get("play", ""), "avoid": role.get("avoid", "")}
 
 
-def payoff_targets(rows, scenes, chapters, *, project_id, merges):
-    """Find planted exchanges that a named, later payoff actually revisits."""
+def payoff_targets(rows, scenes, chapters, *, project_id, merges, metrics=None):
+    """Pair later payoffs with source-anchored openings, keeping unsigned cues private."""
     positions = {c["id"]: i for i, c in enumerate(chapters)}
     plants, targets = {}, {}
+    unlinked = shared = 0
+
     def disclosure(row):
-        status = row["item"]["status"]
+        resolved = row["item"]["status"] == "resolved"
         lines = [ref["start_line"] for ref in row["item"]["evidence"]]
-        return positions[row["scope"][1]], (max(lines) if status == "resolved" else min(lines)), status == "resolved"
+        return positions[row["scope"][1]], max(lines) if resolved else min(lines), resolved
 
     for row in sorted((r for r in rows if r["kind"] == "threads"), key=disclosure):
         thread = row["item"]
         key = thread_identity(project_id, thread)
         key = merges.get(key, key)
-        if thread["status"] == "planted":
+        if thread["status"] in ("planted", "developing"):
             plants.setdefault(key, row)
-        elif thread["status"] == "resolved" and key in plants:
-            plant = plants.pop(key)
-            chapter = plant["scope"][1]
-            # Only take a cue on a line the planting cites. Avoid selecting an
-            # unrelated scene solely because it occurs nearby.
-            options = [(item, role) for item in scenes.get(chapter, [])
-                       for role in item["item"]["scene"]["roles"]
-                       if any(r["start_line"] <= role["line"] <= r["end_line"]
-                              for r in plant["item"]["evidence"])]
-            for item, role in options:
-                if row["scope"][1] == chapter and not any(
-                    r["start_line"] > role["line"] for r in thread["evidence"]
-                ):
-                    continue
-                later = next(r for r in thread["evidence"]
-                             if r["chapter_id"] != chapter or r["start_line"] > role["line"])
-                cue = scene_target(item, role)
-                cue["payoff"] = {"id": row["id"], "thread": thread["name"][:55],
-                                 "chapter": later["chapter_id"], "line": later["start_line"],
-                                 "quote": later["quote"][:90]}
-                cue["payoff"]["end_line"] = later["end_line"]
-                cue["payoff"]["thread_id"] = key
-                previous = targets.get(cue["id"])
-                if previous is None or payoff_distance(cue, positions) > payoff_distance(previous, positions):
-                    targets[cue["id"]] = cue
+            continue
+        if thread["status"] != "resolved":
+            continue
+        if key not in plants:
+            # Repair older, already-numbered orphan resolutions when there is
+            # exactly one open line with the same name.
+            key = unique_open_name(thread["name"], ((k, item["item"]) for k, item in plants.items()))
+        if key not in plants:
+            unlinked += 1
+            continue
+        plant = plants[key]
+        chapter = plant["scope"][1]
+        opening_refs = plant["item"]["evidence"]
+        fallback = min(opening_refs, key=lambda ref: (ref["start_line"], ref["end_line"]))
+        cue = None
+        for item in scenes.get(chapter, []):
+            for role in item["item"]["scene"]["roles"]:
+                if any(ref["start_line"] <= role["line"] <= ref["end_line"] for ref in opening_refs):
+                    cue = scene_target(item, role)
+                    break
+            if cue is not None:
                 break
+        def later_than(candidate):
+            return next((ref for ref in thread["evidence"]
+                         if (positions[ref["chapter_id"]], ref["start_line"])
+                         > (positions[chapter], candidate["line"])), None)
+
+        later = later_than(cue) if cue else None
+        if later is None:
+            cue = {"id": plant["id"], "chapter": chapter, "line": fallback["start_line"],
+                   "end_line": fallback["end_line"], "quote": fallback["quote"][:90], "director_only": True}
+            later = later_than(cue)
+        if later is None:
+            unlinked += 1
+            continue
+        plants.pop(key)
+        cue["payoff"] = {"id": row["id"], "thread": thread["name"][:55], "chapter": later["chapter_id"],
+                         "line": later["start_line"], "end_line": later["end_line"],
+                         "quote": later["quote"][:90], "thread_id": key}
+        previous = targets.get(cue["id"])
+        if previous is not None:
+            shared += 1
+        if previous is None or payoff_distance(cue, positions) > payoff_distance(previous, positions):
+            targets[cue["id"]] = cue
+    if metrics is not None:
+        metrics.update(payoff_unlinked=unlinked, payoff_shared_anchor=shared,
+                       payoff_director_only=sum(cue.get("director_only", False) for cue in targets.values()))
     return targets
 
 
@@ -451,7 +498,7 @@ def add_revisit_targets(groups, movement, chapters, *, project_id="", merges=Non
     for row in rows:
         if row["kind"] == "beats" and "scene" in row["item"]:
             scenes[row["scope"][1]].append(row)
-    candidates = payoff_targets(rows, scenes, chapters, project_id=project_id, merges=merges or {})
+    candidates = payoff_targets(rows, scenes, chapters, project_id=project_id, merges=merges or {}, metrics=metrics)
     targets = select_payoffs(candidates, chapters, payoff_limit)
     if metrics is not None:
         metrics.update(payoff_total=len(candidates), payoff_selected=len(targets),
@@ -495,6 +542,8 @@ def validate_revisits(chapters, targets, revisions, evidence):
 def apply_revisits(notes, revisions):
     for row in revisions:
         target = row["target"]
+        if target.get("director_only"):
+            continue
         cue = next((item for item in notes.get(target["chapter"], [])
                     if all(item[k] == target[k] for k in ("line", "speaker", "beat_id"))), None)
         if cue is None:
@@ -508,7 +557,7 @@ def cue_text(cue):
     return " · ".join(filter(None, [f"L{cue['line']}", actor, cue.get("intent"), cue["play"], cue["avoid"]]))
 
 
-def scene_book(chapters, notes):
+def scene_book(chapters, notes, private_revisits=()):
     """A private reading copy. Only the separate review JSON can authorize a cue."""
     lines = ["# 分场导演手册 · 初稿", "", "含后文和未审推断。请在总纲审核 JSON 中逐条核改公开指令。", ""]
     labels = {"want":"目标", "fear":"恐惧", "mask":"伪装", "breakdown":"失控表现", "trigger":"改变契机",
@@ -550,4 +599,14 @@ def scene_book(chapters, notes):
                     lines.extend([f"顺读 · {cue_text(role)}", "",
                                   f"回看 · {revisit['reason']} · {' '.join(revisit['evidence'])}", ""])
                 lines.extend([f"拟传编剧 · {cue_text(cue)}", ""])
+    if private_revisits:
+        lines.extend(["## 缺少已定位场景卡的伏笔回看", "",
+                      "以下建议只供导演查阅。仍需核实具体发话者和原文行后另行编写场景指令。", ""])
+        for row in private_revisits:
+            target = row["target"]
+            payoff = target["payoff"]
+            lines.extend([f"### {target['chapter']} L{target['line']}–{target['end_line']}", "",
+                          f"> {target['quote']}", "",
+                          f"回收证据 {payoff['chapter']} L{payoff['line']}–{payoff['end_line']} · `{payoff['id']}`", "",
+                          row["reason"], "", row["play"], "", row["avoid"], ""])
     return "\n".join(lines)

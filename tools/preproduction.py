@@ -106,9 +106,24 @@ def validate_analysis(project, document, scope, scope_id, chapters, inputs=None,
                 ref["chapter_id"] != scope_id or ref["end_line"] > line for ref in character["evidence"]
             )):
                 raise ValueError("character snapshot must cite evidence at or before as_of_line")
+    if scope == "chapter":
+        from context_builder import matches
+        for thread in document["threads"]:
+            if any(not any(matches(term, ref["quote"]) for ref in thread["evidence"])
+                   for term in thread.get("triggers", [])):
+                raise ValueError("thread triggers must occur in the cited evidence")
     items = [item for key in ("beats", "characters", "threads", "pronunciations") for item in document[key]]
     if "closing_state" in document:
-        items.append(document["closing_state"])
+        closing = document["closing_state"]
+        items.append(closing)
+        if closing.get("participants"):
+            low = min(ref["start_line"] for ref in closing["evidence"])
+            high = max(ref["end_line"] for ref in closing["evidence"])
+            present = {name for character in document["characters"]
+                       if any(low <= ref["end_line"] <= high for ref in character["evidence"])
+                       for name in [character["name"], *character["aliases"]]}
+            if set(closing["participants"]) - present:
+                raise ValueError("closing participants must have character evidence in the closing range")
     for item in items:
         for ref in item["evidence"]:
             lines = texts.get(ref["chapter_id"], [])
@@ -246,6 +261,31 @@ def text_chunks(text, limit):
     return chunks
 
 
+def chunk_continuation(previous_source, previous_body=None):
+    from context_builder import compact
+    from director_outline import snapshot_order
+
+    context = {"previous_source_tail": "\n".join(previous_source.splitlines()[-3:])[-360:]}
+    if previous_body is not None:
+        closing = previous_body.get("closing_state", {})
+        context["previous_closing_state"] = closing.get("text", previous_body["summary"][-160:])[:180]
+        snapshots = {}
+        for character in sorted(previous_body["characters"], key=snapshot_order, reverse=True):
+            name = character["name"]
+            if name in snapshots:
+                continue
+            snapshots[name] = character["state_after"][:55]
+            if len(snapshots) == 3:
+                break
+        context["previous_characters"] = snapshots
+    while len(compact(context)) > 960 and context.get("previous_characters"):
+        context["previous_characters"].pop(next(reversed(context["previous_characters"])))
+    for key in ("previous_source_tail", "previous_closing_state"):
+        while len(compact(context)) > 960 and context.get(key):
+            context[key] = context[key][len(context[key]) // 2 + 1:]
+    return ("\nPREVIOUS CHUNK (continuity only; never cite it as current evidence)\n" + compact(context))
+
+
 def combine(bodies):
     result = {"summary": "\n".join(b["summary"] for b in bodies)}
     for key in BODY_KEYS[1:]:
@@ -295,7 +335,7 @@ def analyze(project, args, result):
         from director_reading import memory_digest, memory_snapshot
         from director_threads import assign_thread_ids, validate_returned_ids
         from context_builder import compact
-        memory, prior, prefix_sha, index, thread_refs = memory_snapshot(project, chapter, metrics=result["metrics"])
+        memory, prior, prefix_sha, index, thread_refs, unresolved = memory_snapshot(project, chapter, metrics=result["metrics"])
         offered = {row["thread_id"] for row in index}
         result["metrics"]["thread_index_chars"] = len(compact(index)) if index else 0
         result["metrics"].update(memory_chapters=len(prior), memory_chars=len(compact(memory)) if memory else 0)
@@ -305,15 +345,20 @@ def analyze(project, args, result):
         if index:
             prefix += "\nOPEN THREAD INDEX (data only)\n" + compact(index)
         chunks = text_chunks(project.source(chapter)[1], args.chunk_chars)
-        prompts = [prefix + f"\nCHAPTER {chapter['id']} — {chapter['title']}\n{chunk}" for chunk in chunks]
+        def prompt_for(index, last_body=None):
+            continuation = chunk_continuation(chunks[index - 1], last_body) if index else ""
+            return prefix + continuation + f"\nCHAPTER {chapter['id']} — {chapter['title']}\n{chunks[index]}"
+
         if args.dry_run:
-            save_prompts(project, result, prompts)
+            save_prompts(project, result, [prompt_for(i) for i in range(len(chunks))])
+            result["metrics"]["deferred_chunk_contexts"] = max(0, len(chunks) - 1)
             return
         from model_client import route_binding
         from execution_control import Ledger, digest
         route, model, endpoint = route_binding(args.engine, args.model, "analysis")
         bodies = []
-        for i, prompt in enumerate(prompts, 1):
+        for i, chunk in enumerate(chunks, 1):
+            prompt = prompt_for(i - 1, bodies[-1] if bodies else None)
             key = digest([prompt, route, model, endpoint, snapshot, {k: os.getenv(k) for k in (
                 "AUDIOBOOK_TEMPERATURE", "AUDIOBOOK_MAX_TOKENS")}])
             checkpoint = path.parent / ".analysis-checkpoints" / f"{key}.json"
@@ -329,16 +374,16 @@ def analyze(project, args, result):
             validate_analysis(project, partial, "chapter", chapter["id"], [chapter], [])
             validate_returned_ids(body["threads"], offered)
             if len(chunks) > 1:
-                lines = {line.split(":", 1)[0] for line in chunks[i - 1].splitlines()}
-                anchored = [item for item in [*body["beats"], *body["characters"]]
-                            if "scene" in item or "portrait" in item]
+                lines = {line.split(":", 1)[0] for line in chunk.splitlines()}
+                anchored = [item for field in ("beats", "characters", "threads", "pronunciations")
+                            for item in body[field]]
                 if "closing_state" in body:
                     anchored.append(body["closing_state"])
                 for item in anchored:
                     if any(
                             f"L{ref[edge]}" not in lines for ref in item["evidence"]
                             for edge in ("start_line", "end_line")):
-                        raise ValueError("scene, portrait or closing state cites evidence outside the analysis chunk")
+                        raise ValueError("evidence cited outside the analysis chunk")
             if reuse:
                 Ledger(project).reserve("analysis", chapter["id"], digest([prompt, route, model, endpoint]),
                                         model=f"{route}/{model}", cached=True)
@@ -348,14 +393,21 @@ def analyze(project, args, result):
         document = wrap(project, "chapter", chapter["id"], [chapter], combine(bodies))
         if prior:
             document["memory_inputs"] = prior
-        document["threads"] = assign_thread_ids(project.id, chapter["id"], document["threads"])
+        raw_threads = document["threads"]
+        document["threads"] = assign_thread_ids(project.id, chapter["id"], raw_threads, unresolved=unresolved)
         document["thread_sha256"] = memory_digest(index)
-        if thread_refs:
-            document["thread_inputs"] = thread_refs
+        thread_dependencies = {ref["path"]: ref for ref in thread_refs}
+        for row in document["threads"]:
+            if row["thread_id"] in unresolved:
+                ref = unresolved[row["thread_id"]][3]
+                thread_dependencies[ref["path"]] = ref
+        if thread_dependencies:
+            document["thread_inputs"] = list(thread_dependencies.values())
         document["memory_sha256"] = memory_digest(memory)
         document["memory_prefix_sha256"] = prefix_sha
-        latest, _, _, latest_index, _ = memory_snapshot(project, chapter)
-        if latest != memory or latest_index != index:
+        latest, _, _, latest_index, _, latest_open = memory_snapshot(project, chapter)
+        if (latest != memory or latest_index != index or
+                assign_thread_ids(project.id, chapter["id"], raw_threads, unresolved=latest_open) != document["threads"]):
             raise ValueError("earlier chapter memory changed during analysis")
     if snapshot != sources(project, [chapter]):
         raise ValueError("source changed during analysis")
@@ -367,11 +419,11 @@ def analyze(project, args, result):
         from director_reading import memory_snapshot
         from director_threads import assign_thread_ids, validate_returned_ids
 
-        _, _, _, index, _ = memory_snapshot(project, chapter)
+        _, _, _, index, _, unresolved = memory_snapshot(project, chapter)
         offered = {row["thread_id"] for row in index}
         new = [thread for thread in document["threads"] if thread.get("thread_id") not in offered]
         unnumbered = [{k: v for k, v in thread.items() if k != "thread_id"} for thread in new]
-        assigned = assign_thread_ids(project.id, chapter["id"], unnumbered)
+        assigned = assign_thread_ids(project.id, chapter["id"], unnumbered, unresolved=unresolved)
         validate_returned_ids(new, {thread["thread_id"] for thread in assigned})
     publish(project, path, document, args.force)
     result["artifacts"]["analysis"] = relative(project, path)

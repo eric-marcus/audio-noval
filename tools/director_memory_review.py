@@ -155,7 +155,7 @@ def accept(project, chapter, args, result):
         raise ValueError("accepting stale memory requires a reviewer and decision SHA from --memory-impact")
     # Check the current manuscript and every earlier dependency before authorizing.
     doc, _ = load_chapter(project, chapter, check_memory=False)
-    memory, _, _, index, _ = memory_snapshot(project, chapter)
+    memory, _, _, index, _, _ = memory_snapshot(project, chapter)
     fields = differences(project, doc, memory, index)
     if not fields:
         raise ValueError("no verifiable stale projected memory to accept")
