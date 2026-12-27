@@ -118,44 +118,48 @@ python tools/audiobook.py build-bible --project books/my-book/project.json
 
 ### 总导演 V3
 
-`build-bible` 默认离线生成 V2 结构草稿、全量证据和待填审稿表。导演可以直接完成语义综合。选择模型起草时，先运行下面的预演，检查调用量和授权后再执行第二条命令。已存在草稿时，明确需要归档重建才使用 `--force`。
+新书与需改进叙事脉络的旧书推荐 **`build-bible --director-model --event-chain`**。先识别有明确起因、目标/行动、关键发现、结果与后续因果的完整事件，再处理人物弧光和表演。情绪/张力变化与章节边界不再是事件切分依据。事件可跨章，一章也可有多个事件。无该参数的旧 `build-bible` 与旧模型路径仍可使用和读取，但仅提供传统表演阶段，不是语义事件链。
+
+选择事件驱动模型起草时，先运行下面的预演，检查调用量和授权后再执行第二条命令。已存在草稿时，明确需要归档重建才使用 `--force`。
 
 ```bash
-python tools/audiobook.py build-bible --project books/my-book/project.json --director-model --dry-run
-python tools/audiobook.py build-bible --project books/my-book/project.json --director-model
+python tools/audiobook.py build-bible --project books/my-book/project.json --director-model --event-chain --dry-run
+python tools/audiobook.py build-bible --project books/my-book/project.json --director-model --event-chain
 ```
 
 长书可显式选择复用已登记的真实卷分析。先检查每卷是否充分记录了跨章关系、铺垫与反转，再在预演和执行时都加上 `--reuse-volume-analyses`。预演命令如下。
 
 ```bash
-python tools/audiobook.py build-bible --project books/my-book/project.json --director-model --reuse-volume-analyses --dry-run
+python tools/audiobook.py build-bible --project books/my-book/project.json --director-model --event-chain --reuse-volume-analyses --dry-run
 ```
 
 复用要求真实卷连续且卷报告的有序输入哈希与全部卷内章节一致。模型通过该卷报告了解卷内剧情，另保留阶段转折锚点。无卷章节仍逐章纳入，登记范围保留。交给导演的证据包始终包含全部章卷材料。卷报告可能遗漏细节，复用前应特别核对延迟揭示。无真实卷的项目使用默认路径。
 
 默认模型路径中，每章的情节、角色关系、知情状态、伏笔和疑问均进入材料。真实卷另含已验证的卷分析，无卷章按顺序分组，登记范围只作补充。长卷先分批归纳再卷内合并，随后跨卷综合。每次提示最多 12000 字符，中间答复最多 1800 字符，单条材料过长会报错。现有连续阶段负责定位转折，完整人物和伏笔档案从 `artifacts.director_profiles` 回查。
 
-预演只保存首层提示和本地资料，不替换 Bible。`metrics.min_calls_before_cache` 与 `max_calls_before_cache` 是冷启动调用上下界。`director_leaf_checkpoints` 统计首层已有检查点，执行时再验内容。`director_remaining_calls` 是当前导演范围的调用余额，`director_leaf_shortfall` 仅计算首层缺口。后续层数依赖实际回答。无分析路由时查看 `director_route_blocker`。模型走现有 analysis 路由和账本，来源、提示、子节点或路线变更会使关联缓存失效。沿用默认额度时，若首层缺口明确或无缓存时最低所需调用超过剩余额度，执行会在首次模型请求前暂停。后续额度不足保留已落盘的节点。长书超出授权时可由导演依照同一材料人工综合。
+事件链新增 `artifacts.director_events`（全部事件及其片段、逐 beat 证据 ID、首尾章行锚点和模型节点 SHA），以原文顺序逐包语义归类。后包只携带上一包已核验尾部，显式声明是否续接同一事件；续接片段保留独立证据，不覆盖前包。每个章级 beat 必须有且仅有一次归属，次序不能颠倒，禁止不存在的引用。真实卷复用只缩短普通综合请求，事件链仍逐章使用全部 beat。总纲优先显示事件精华（不足 10000 字符），超长时记录省略事件数，完整链独立保存。原 V3 的关键信息依据与表演阶段仍为辅助资料。局部编剧上下文只提供当下 `SOURCE` 完全可见的 beat 摘要、事件 ID 与行范围；不输入事件结局、尚未发生的因果或未来角色身份。模型归类仍须导演复核意义，哈希和全 beat 覆盖不是艺术或语义正确性的证明。
+
+预演只保存首层提示和本地资料，不替换 Bible。`metrics.min_calls_before_cache` 与 `max_calls_before_cache` 是冷启动调用上下界。`director_leaf_checkpoints` 统计首层已有检查点，执行时再验内容。`director_remaining_calls` 是当前导演范围的调用余额，`director_leaf_shortfall` 仅计算首层缺口。`director_event_packets` 为独立事件包数，含在估计上下界；后包的实际提示和命中情况由其已验证前包结果决定。预演中的后包边界仅为占位，不应直接发送。后续层数依赖实际回答。无分析路由时查看 `director_route_blocker`。模型走现有 analysis 路由和账本，来源、提示、子节点或路线变更会使关联缓存失效。沿用默认额度时，若首层缺口明确或无缓存时最低所需调用超过剩余额度，执行会在首次模型请求前暂停。后续额度不足保留已落盘的节点。长书超出授权时可由导演依照同一材料人工综合。
 
 #### 长篇分阶段授权
 
 需要按阶段放行时，指定本次全书综合的累计调用上限、费用上限和审批人。下面以首批 20 次、供应商额外费用 0 微美元为例。预演得到的 `metrics.director_batch_sha256` 同时是账本批次 ID。检查 `artifacts.director_contract`、首层提示、估计上下界和路线。第二条命令仅在人工核定后执行。
 
 ```bash
-job=(python tools/audiobook.py build-bible --project "$project" --director-model
+job=(python tools/audiobook.py build-bible --project "$project" --director-model --event-chain
      --director-calls 20 --max-provider-microusd 0 --approver "$reviewer")
 "${job[@]}" --dry-run
 "${job[@]}" --approved-director-sha256 "$reviewed_director_sha"
 ```
 
-首层、归并层、全书终稿和每次重试共享这笔额度。合同绑定输入树、分组与提示、分析模型及端点摘要、复用选项、上限和审批人。仅此显式审批可超过默认的 20 次。历史导演请求仍占用额度。可信额度、供应商报价、环境上限与单任务重试限制仍会生效。
+事件包、首层、归并层、全书终稿和每次重试共享这笔额度。合同绑定输入树、分组与提示、分析模型及端点摘要、复用选项、上限和审批人。仅此显式审批可超过默认的 20 次。历史导演请求仍占用额度。可信额度、供应商报价、环境上限与单任务重试限制仍会生效。
 
 预算耗尽会暂停并保留已校验节点。按[预算变更](EXECUTION_CONTROL.md#预算变更)追加后，沿用原参数和原 SHA 续跑。变更输入或路由时先重新预演，再核准迁移。已发送但缺少有效结果时先检查 `cost-report`，待核请求先核销。对已结算但答复未通过结构验证的单个节点，可经人工确认带上 `--retry-director-node` 与错误回执中 `metrics.director_current_node` 的值。该参数不释放上次费用，也不允许覆盖有效缓存。
 
 #### 导演审核步骤
 
 1. 复制回执中的 `artifacts.outline_review_template` 到项目内的工作文件，保留项目和三项 SHA。用 `artifacts.director_evidence` 的 `groups` 阅读章卷材料，用 `citations[ID]` 回查分析文件、字段、序号、原文行号与引文。模型路径会预填 `body`，决定仍为 `pending`。
-2. 填写 `body.theme` 和 `body.narration`，逐项复核 `findings`。全书 4 至 8 项，覆盖事件 `event`、读者认知 `reader`、人物认知 `character` 和表演 `performance`。每项需有 `text`、`axis`、`kind` 和 1 至 4 个 `evidence` ID。用 `fact`、`inference`、`uncertain` 标明判断性质。延迟揭示须核对铺垫、反证及揭示时点，避免让角色提前知情。
+2. 若有事件链，先核验 `artifacts.director_events` 中的事件边界、因果、原文证据与相邻包续接；错误则退回重建（不得手工改动已绑定哈希）。如需修订已有语义结果，预演与执行均加 `--event-feedback "具体事件边界问题"`（最多 500 字符），它会变更事件提示与检查点身份并生成新的事件档案；若已有已管理合同，须按预算迁移流程确认新合同。未修改的普通综合节点仍可复用。填写 `body.theme` 和 `body.narration`，逐项复核 `findings`。全书 4 至 8 项，覆盖事件 `event`、读者认知 `reader`、人物认知 `character` 和表演 `performance`。每项需有 `text`、`axis`、`kind` 和 1 至 4 个 `evidence` ID。用 `fact`、`inference`、`uncertain` 标明判断性质。延迟揭示须核对铺垫、反证及揭示时点，避免让角色提前知情。
 3. 按模板原有顺序保留各阶段 `from` 与 `through`，补齐 `subtext`、`delivery` 和阶段内的 `evidence`。在 `resolutions` 中以疑问原文为键记录处理意见，覆盖模型原稿和审定稿的 `uncertainties` 及 `uncertain` 判断。证据不足可明确保留歧义并给出演法。
 4. 核定 `core_roles`，保留 `narrator`，补上应重点试镜的角色原名。填写真实的 `reviewer`、`note` 和 `decision`。退回用 `needs_changes`，只归档意见。确认用 `approved`。详见[审稿契约](../schemas/outline-review.schema.json)、[全书解读](../schemas/director-interpretation.schema.json)和[证据判断](../schemas/director-findings.schema.json)。
 
@@ -167,9 +171,13 @@ python tools/audiobook.py outline-review --project books/my-book/project.json --
 
 原项目根目录的 `FINAL_BIBLE.md` 不会被覆盖。新通用 Bible 的 JSON 是权威文件，Markdown 是派生阅读副本。
 
-## 5. 人工选声、处置问题并确认版本
+## 5. 自主选声、处置问题并确认版本
 
-打开上一步返回的 `artifacts.casting`，填写：
+新正式制作默认使用 [AI 自主选角 `casting-auto`](AUTONOMOUS_CASTING.md)，按真实 Fish 音色目录和已审定总纲预演，核准精确计划 SHA 与预算后进行候选试音和实际音频盲评。通过后将它生成的 `artifacts.casting_approval` 交给 `approve-bible`；审批仅回放已验证的音频与评估证据，不新增请求。未通过或仍有独立导演疑问时保留待处理状态，不伪造人工结论。
+
+### 可选人工覆盖或旧版兼容
+
+需要显式人工选择时，打开上一步返回的 `artifacts.casting`，填写：
 
 - `reviewer`：复核人。
 - `voices`：旁白及所有角色的实际音色 ID、标题与声音描述。音色应经过试听；年龄感或同一人物不同阶段需独立声音角色时，由人明确拆分。

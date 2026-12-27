@@ -158,7 +158,9 @@ def instruction(project, *, chapter=False):
     return (
         f"Analyze a novel for audiobook preproduction. Respond in {project.data['language']}.\n"
         "Return JSON only conforming to this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
-        + "\nExtract ordered plot beats and tension (1=calm, 5=climax); emotional rises and releases; "
+        + "\nExtract ordered plot beats and tension (1=calm, 5=climax); keep plot beats sufficiently granular "
+        "to separate distinct actions, goals and causal episode changes even within a chapter. Do not collapse independent events into one beat. "
+        "Record concrete triggers, actions, discoveries and consequences when supported; emotional rises and releases; "
         "character states before/after, turning points, relationship changes, and ONLY what each character "
         "knows at this point. Track foreshadowing setup/development/payoff separately. "
         "For chapter analysis, set as_of_line to the exact source line through which each character's "
@@ -482,6 +484,12 @@ def markdown(bible):
 
 
 def build(project, args, result):
+    if getattr(args, "event_chain", False) and not args.director_model:
+        raise ValueError("--event-chain requires --director-model")
+    if getattr(args, "event_feedback", "") and (not getattr(args, "event_chain", False)
+                                                   or len(args.event_feedback) > 500
+                                                   or not args.event_feedback.strip()):
+        raise ValueError("--event-feedback requires --event-chain and 1–500 nonblank characters")
     if (args.director_calls is not None or args.max_provider_microusd or args.approved_director_sha256
             or args.approver or args.retry_director_node or args.successor_of):
         if not args.director_model or args.director_calls is None or not (args.approver or "").strip():
@@ -522,6 +530,10 @@ def build(project, args, result):
             raise ValueError("analyses changed during director interpretation")
         ref = store(project, "interpretations", document)
         director["interpretation"] = ref
+        if "event_chain" in document:
+            from director_events import attach_overview
+            chain = read_json(local_path(project.root, document["event_chain"]["path"]))
+            attach_overview(director, document["event_chain"], chain["events"])
         result["artifacts"]["interpretation"] = ref["path"]
     outline = publish_outline(project, director)
     characters = {}
@@ -557,6 +569,10 @@ def publish_draft(project, bible, result, force):
     director = read_json(local_path(project.root, outline["path"]))
     result["artifacts"]["director_profiles"] = director["profiles"]["path"]
     result["metrics"]["movements"] = len(director["movement"])
+    result["metrics"]["director_structure"] = "event_chain" if "event_chain" in director else "legacy_performance_movements"
+    if "event_chain" in director:
+        result["artifacts"]["director_events"] = director["event_chain"]["path"]
+        result["metrics"]["director_events"] = director["event_overview"]["count"]
     characters = bible["characters"]
     validate_schema(bible, "bible")
     publish(project, path, bible, force)
@@ -613,6 +629,9 @@ def validate_bible(project, bible):
         raise ValueError("bible range analysis inputs changed; rebuild the bible")
     if bible["inputs"] != inputs or bible["chapters"] != chapters or bible["volumes"] != volumes:
         raise ValueError("bible analysis inputs changed; rebuild the bible")
+    if "casting_decision" in bible:
+        from casting import checked
+        checked(project, bible["casting_decision"], "approved autonomous casting decision")
     if bible["schema_version"] == "1.2" and bible["voice_catalog"] != project.data.get("voice_catalog"):
         raise ValueError("bible voice catalog differs from project")
 
@@ -634,6 +653,10 @@ def approve(project, args, result):
     validate_schema(casting, "casting")
     if casting["project_id"] != project.id or casting["bible_sha256"] != sha256(path.read_bytes()):
         raise ValueError("casting approval is not for the current bible SHA")
+    decision_ref = None
+    if casting.get("method") == "autonomous":
+        from autonomous_casting import validate_approval
+        decision_ref = validate_approval(project, casting)
     for name, voice in casting["voices"].items():
         if not voice["id"] or not voice["id"].strip():
             raise ValueError(f"voice ID still needs human selection: {name}")
@@ -656,6 +679,8 @@ def approve(project, args, result):
     project.data.setdefault("preproduction", {}).update(required=True, bible=relative(project, path))
     bible.update(schema_version="1.2", status="approved", casting={}, voice_catalog=catalog, reviewer=casting["reviewer"],
                  resolutions=casting["resolutions"], production_sha256=signature(project))
+    if decision_ref is not None:
+        bible["casting_decision"] = decision_ref
     # Config commits last: if interrupted, the old config/hash rejects this bible.
     publish(project, path, bible, force=True)
     atomic_write(path.with_name("FINAL_BIBLE.md"), markdown(bible).encode())

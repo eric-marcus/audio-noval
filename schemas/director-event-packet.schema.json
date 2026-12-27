@@ -1,0 +1,24 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object","additionalProperties":false,"required":["events"],
+  "properties":{"events":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/fragment"}}},
+  "$defs":{
+    "text":{"type":"string","maxLength":200},
+    "list":{"type":"array","maxItems":12,"items":{"type":"string","minLength":1,"maxLength":200}},
+    "fragment":{"type":"object","additionalProperties":false,
+      "required":["beat_ids","continues_previous","title","importance","cause","participants","actions","discoveries","outcome","next_link"],
+      "properties":{
+        "beat_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}},
+        "continues_previous":{"type":"boolean"},
+        "title":{"type":"string","minLength":1,"maxLength":100,"pattern":"\\S"},
+        "importance":{"type":"integer","minimum":1,"maximum":3},
+        "cause":{"$ref":"#/$defs/text"},
+        "participants":{"$ref":"#/$defs/list"},
+        "actions":{"$ref":"#/$defs/list"},
+        "discoveries":{"$ref":"#/$defs/list"},
+        "outcome":{"$ref":"#/$defs/text"},
+        "next_link":{"$ref":"#/$defs/text"}
+      }
+    }
+  }
+}

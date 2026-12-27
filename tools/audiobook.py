@@ -163,6 +163,9 @@ def operate(args, project, chapter, result):
         from casting_catalog import collect
         collect(project, args, result)
         return
+    if args.command == "casting-auto":
+        from autonomous_casting import operate as autonomous_casting
+        return autonomous_casting(project, args, result)
     if args.command.startswith("casting-"):
         from casting import run_casting
         run_casting(project, args, result)
@@ -636,6 +639,17 @@ def main(argv=None):
     catalog.add_argument("--project", required=True, type=Path)
     catalog.add_argument("--query", help="optional public voice title, description or tag")
     catalog.add_argument("--limit", type=int, default=30)
+    auto_cast = sub.add_parser("casting-auto", help="preview/run evidence-bound autonomous production casting")
+    auto_cast.add_argument("--project", required=True, type=Path)
+    auto_cast.add_argument("--input", required=True, help="provider-backed catalog relative to project")
+    auto_cast.add_argument("--review-engine", choices=("gemini",), default="gemini", help="native audio adapter (Gemini implemented)")
+    auto_cast.add_argument("--model", required=True, help="explicit audio-capable model for the chosen engine")
+    auto_cast.add_argument("--max-candidates", type=int, default=6)
+    auto_cast.add_argument("--max-requests", type=int, default=0)
+    auto_cast.add_argument("--max-audio-seconds", type=int, default=0)
+    auto_cast.add_argument("--max-model-calls", type=int, default=0)
+    auto_cast.add_argument("--max-provider-microusd", type=int, default=0)
+    auto_cast.add_argument("--approved-sha256", help="bind execution to this exact casting plan and budget")
     for name in ("casting-plan", "casting-audition", "casting-score", "casting-select"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--project", required=True, type=Path)
@@ -826,6 +840,10 @@ def main(argv=None):
             cmd.add_argument("--max-provider-microusd", type=int, default=0)
             cmd.add_argument("--approved-director-sha256")
             cmd.add_argument("--approver")
+            cmd.add_argument("--event-chain", action="store_true",
+                             help="recommended: build evidence-bound semantic event chain with --director-model")
+            cmd.add_argument("--event-feedback", default="",
+                             help="bounded review feedback to revise event packet prompts in a new budget contract")
             cmd.add_argument("--director-model", action="store_true",
                              help="request an evidence-bound interpretation on the analysis route")
             cmd.add_argument("--reuse-volume-analyses", action="store_true",

@@ -112,6 +112,12 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(stage_boundaries(docs),[1])
 
     def test_approved_revisit_reaches_only_its_window(self):
+        self.assert_approved_revisit()
+
+    def test_event_chain_and_payoff_revisit_share_approved_outline(self):
+        self.assert_approved_revisit(event_chain=True)
+
+    def assert_approved_revisit(self, *, event_chain=False):
         self.book.analyze_all()
         path = prep.analysis_path(Project(self.book.config), "chapter", "arrival")
         doc = read_json(path)
@@ -122,26 +128,50 @@ class ReadingTests(unittest.TestCase):
                          "roles":[{"line":2,"speaker":"keeper","want":"PRIVATE_WANT","obstacle":"hesitation",
                                    "surface":"Welcome home","subtext":"PRIVATE_INTENT","knows":"PRIVATE_KNOWS",
                                    "play":"ORIGINAL_PLAY","avoid":"ORIGINAL_AVOID"}]}
+        if event_chain:
+            doc["threads"][0]["evidence"] = [beat["evidence"][-1]]
+            loss_path = prep.analysis_path(Project(self.book.config), "chapter", "loss")
+            loss = read_json(loss_path)
+            loss["threads"][0]["status"] = "resolved"
+            write_json(loss_path, loss)
         write_json(path, doc)
         self.book.volumes()
 
         def answer(project, args, text, tag):
+            self.assertLessEqual(len(text), 12000)
             data = json.loads(text.splitlines()[-1])
+            if data.get("task") == "event_chain":
+                return {"events": [{"beat_ids": [row["id"] for row in data["beats"]],
+                                    "continues_previous": False, "title": "Harbor test", "importance": 2,
+                                    "cause": "", "participants": ["keeper"], "actions": [], "discoveries": [],
+                                    "outcome": "", "next_link": ""}]}
             stages = data["movement"]
             if not stages:
                 key = data["material"][0]["id"]
                 return {"findings":[{"kind":"inference","axis":"reader","text":"PRIVATE_FINDING","evidence":[key]}]}
-            first = stages[0]["look_back"]
+            if event_chain:
+                self.assertEqual(data["event_chain"]["events"][0]["title"], "Harbor test")
+                first, = data["payoff_targets"]
+                later = first["payoff"]["id"]
+            else:
+                first = stages[0]["look_back"]
+                later = stages[-1]["id"]
             return {"theme":"PRIVATE_THEME","narration":"Quiet","uncertainties":[],
                     "findings":[dict(data["material"][0],axis=k) for k in ("event","reader","character","performance")],
                     "movements":[{"from":m["from"],"through":m["through"],"subtext":"PRIVATE_TEXT",
                                   "delivery":"PRIVATE_STAGE","evidence":[m["id"]]} for m in stages],
                     "revisits":{first["id"]:{"intent":"LOCAL_GOAL","play":"REVISED_PLAY","avoid":"REVISED_AVOID",
-                                            "reason":"PRIVATE_REASON","evidence":[stages[-1]["id"]]}}}
+                                            "reason":"PRIVATE_REASON","evidence":[later]}}}
 
         with patch("director_synthesis.ask", side_effect=answer) as model:
-            draft = self.cli("build-bible", "--director-model")
-            self.assertEqual(model.call_count, 3)
+            flags = ["--event-chain"] if event_chain else []
+            draft = self.cli("build-bible", "--director-model", *flags)
+            self.assertEqual(model.call_count, 4 if event_chain else 3)
+            if event_chain:
+                self.assertEqual(draft["metrics"]["payoff_revisit_targets"], 1)
+                self.assertIn("director_events", draft["artifacts"])
+                self.cli("build-bible", "--director-model", *flags, "--force")
+                self.assertEqual(model.call_count, 4)
         template = self.root / draft["artifacts"]["outline_review_template"]
         booklet = (self.root / draft["artifacts"]["scene_book"]).read_text()
         for term in ("PRIVATE_MASK", "PRIVATE_WANT", "PRIVATE_REASON", "ORIGINAL_PLAY", "REVISED_PLAY"):

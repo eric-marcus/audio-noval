@@ -43,9 +43,26 @@ def director_brief(project, bible, review, citations, result):
     """Render only the approved reading and the evidence it actually cites."""
     body = review["body"]
     lines = [f"# {bible['title']} · 总导演审定稿", "", f"总纲 SHA-256 `{bible['outline']['sha256']}`",
-             "", f"审核人 {review['reviewer']}", "", review["note"], "",
-             "## 全书主题", "", body["theme"], "", "## 旁白与核心角色", "",
-             body["narration"], "", "、".join(review["core_roles"]), "", "## 揭示与表演", ""]
+             "", f"审核人 {review['reviewer']}", "", review["note"], ""]
+    outline = checked(project, bible["outline"])
+    if "event_chain" in outline:
+        chain = outline["event_overview"]
+        lines.extend(["## 全书事件链（原文证据绑定）", "",
+                      f"共 {chain['count']} 个事件；精华展示 {len(chain['events'])} 个，"
+                      f"另 {chain['omitted']} 个详见完整事件档案。", "",
+                      f"完整事件档案：`{outline['event_chain']['path']}`", ""])
+        for event in chain["events"]:
+            start, end = event["start"], event["end"]
+            lines.extend([f"### {event['title']}", "",
+                          f"{start[0]} L{start[1]} → {end[0]} L{end[2]} · `{event['id']}`", ""])
+            fields = (("人物", "participants"), ("起因", "cause"), ("行动", "actions"),
+                      ("发现", "discoveries"), ("结果与影响", "outcome"), ("后续因果", "next_link"))
+            lines.extend(f"- {label}：{event[key]}" for label, key in fields if event[key])
+            lines.append("")
+    else:
+        lines.extend(["## 结构说明", "", "旧版表演阶段，不是经过独立事件划分的事件链。", ""])
+    lines.extend(["## 全书主题", "", body["theme"], "", "## 旁白与核心角色", "",
+                  body["narration"], "", "、".join(review["core_roles"]), "", "## 揭示与表演（表演阶段并非事件边界）", ""])
     axes = {"event": "事件", "reader": "读者认知", "character": "人物认知", "performance": "表演"}
     kinds = {"fact": "事实", "inference": "推断", "uncertain": "待核"}
     used = {}
@@ -100,6 +117,8 @@ def validate_approval(project, bible, outline):
             or review["body"]["theme"] != outline["theme"] or review["body"]["findings"] != outline["findings"]
             or review["body"]["narration"] != outline["narration"]["direction"]
             or any(candidate[k] != outline[k] for k in ("inputs_sha256", "profiles", "movement"))
+            or candidate.get("event_chain") != outline.get("event_chain")
+            or doc.get("event_chain") != outline.get("event_chain")
             or review["evidence_sha256"] != bible["director_evidence"]["sha256"]
             or review["outline_sha256"] != doc["candidate"]["sha256"]):
         raise ValueError("director approval differs from the current book")
@@ -151,6 +170,10 @@ def review_outline(project, args, result):
                     "chapters": list(bible["chapters"]), "groups": groups, "citations": citations}:
         raise ValueError("director evidence does not match verified analyses")
     body = review["body"]
+    if "event_chain" in outline:
+        from director_events import validate_chain
+        validate_chain(project, outline, groups=groups)
+        record["event_chain"] = outline["event_chain"]
     validate_book(body, outline, evidence["citations"], list(bible["chapters"]))
     validate_guidance(review.get("performance_guidance", []), citations)
     unresolved = set(body["uncertainties"])
@@ -172,6 +195,11 @@ def review_outline(project, args, result):
     while len(compact(outline)) > LIMIT:
         key = max(("characters", "threads"), key=lambda k: len(compact(outline[k])))
         if not outline[key]:
+            if outline.get("event_overview", {}).get("events"):
+                events = outline["event_overview"]["events"]
+                events.pop(len(events) // 2)
+                outline["event_overview"]["omitted"] += 1
+                continue
             raise ValueError("director synthesis exceeds 10000 characters; shorten the interpretation")
         outline[key].pop()
         outline["omitted"][key] += 1
