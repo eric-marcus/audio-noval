@@ -820,7 +820,7 @@ def main(argv=None):
         if name == "index-sources":
             cmd.add_argument("--source-dir", required=True)
         if name == "analyze":
-            cmd.add_argument("--chapter", required=True)
+            cmd.add_argument("--chapter", help="required unless reporting impact for the entire book")
         if name == "summarize-volume":
             cmd.add_argument("--volume", required=True)
         if name == "summarize-range":
@@ -833,6 +833,11 @@ def main(argv=None):
             choice = cmd.add_mutually_exclusive_group()
             choice.add_argument("--input", help="import an external Analysis v1 instead of calling a model")
             choice.add_argument("--dry-run", action="store_true")
+            if name == "analyze":
+                choice.add_argument("--memory-impact", action="store_true", help="report projected changes without model calls")
+                choice.add_argument("--accept-stale-memory", action="store_true", help="retain one analyzed chapter with a review receipt")
+                cmd.add_argument("--memory-reviewer")
+                cmd.add_argument("--memory-decision-sha256")
         if name == "build-bible":
             cmd.add_argument("--retry-director-node", help="retry only the named uncached node after reviewing its receipt")
             cmd.add_argument("--successor-of", help="previous batch ID for a replacement preview")
@@ -873,7 +878,7 @@ def main(argv=None):
             result["artifacts"]["project"] = str(config)
         else:
             project = Project(args.project)
-            chapter = project.chapter(args.chapter) if hasattr(args, "chapter") else None
+            chapter = project.chapter(args.chapter) if getattr(args, "chapter", None) is not None else None
             # Preparation mutates the global snapshot exclusively; production
             # shares that snapshot and locks only its own chapter. This allows
             # independent disposable workers to produce different chapters.
@@ -893,7 +898,7 @@ def main(argv=None):
                 except BlockingIOError:
                     raise ValueError("chapter is already being processed")
                 project = Project(args.project)
-                chapter = project.chapter(args.chapter) if hasattr(args, "chapter") else None
+                chapter = project.chapter(args.chapter) if getattr(args, "chapter", None) is not None else None
                 operate(args, project, chapter, result)
         result["project_id"] = project.id
     except Paused as exc:

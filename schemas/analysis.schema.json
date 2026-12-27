@@ -8,6 +8,7 @@
     "scope": {"enum": ["chapter", "volume", "range"]}, "scope_id": {"type": "string"},
     "sources": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/source"}},
     "inputs": {"type": "array", "items": {"$ref": "#/$defs/input"}},
+    "memory_snapshot":{"$ref":"#/$defs/input"},
     "memory_inputs": {"type":"array","uniqueItems":true,"maxItems":16,"items":{"$ref":"#/$defs/input"}},
     "thread_inputs":{"type":"array","uniqueItems":true,"maxItems":16,"items":{"$ref":"#/$defs/input"}},
     "thread_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},

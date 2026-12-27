@@ -565,3 +565,41 @@ class ReadingTests(unittest.TestCase):
         capped = select_payoffs(targets, chapters, 3)
         self.assertEqual([int(item["chapter"][1:]) // 4 for item in capped.values()], [0, 1, 2])
         self.assertEqual(next(iter(capped.values()))["chapter"], "c0")
+
+    def test_memory_impact_and_explicit_acceptance_preserve_analysis_and_source_gate(self):
+        from pipeline_contract import file_sha256
+
+        self.book.analyze_all()
+        with patch("preproduction.ask", return_value=self.book.body("loss")):
+            self.cli("analyze", "--chapter", "loss", "--force")
+        project = Project(self.book.config)
+        earlier = prep.analysis_path(project, "chapter", "arrival")
+        current = prep.analysis_path(project, "chapter", "loss")
+        checksum = file_sha256(current)
+        doc = read_json(earlier)
+        doc["characters"][0]["state_after"] = "quietly welcoming"
+        write_json(earlier, doc)
+        with patch("preproduction.ask", side_effect=AssertionError("unexpected dispatch")) as model:
+            report = self.cli("analyze", "--memory-impact")
+            entry, = read_json(self.root / report["artifacts"]["memory_impact"])["chapters"]
+            self.assertEqual(entry["chapter_id"], "loss")
+            self.assertIn("memory.state", entry["changed_fields"])
+            self.assertEqual(report["metrics"]["estimated_calls"], 1)
+            self.cli("analyze", "--chapter", "loss", "--accept-stale-memory",
+                     "--memory-reviewer", "Director", "--memory-decision-sha256", "0"*64, status=1)
+            accepted = self.cli("analyze", "--chapter", "loss", "--accept-stale-memory",
+                                "--memory-reviewer", "Director", "--memory-decision-sha256", entry["decision_sha256"])
+        model.assert_not_called()
+        receipt = read_json(self.root / accepted["artifacts"]["memory_acceptance"])
+        self.assertEqual(receipt["review"]["reviewer"], "Director")
+        self.assertEqual(file_sha256(current), checksum)
+        prep.load_chapter(project, project.chapter("loss"))
+        doc["characters"][0]["state_after"] = "withdrew"
+        write_json(earlier, doc)
+        with self.assertRaisesRegex(ValueError, "memory changed"):
+            prep.load_chapter(project, project.chapter("loss"))
+        with (self.root / "sources/loss.txt").open("a") as source:
+            source.write("New source line.\n")
+        invalid = self.cli("analyze", "--chapter", "loss", "--accept-stale-memory",
+                           "--memory-reviewer", "Director", "--memory-decision-sha256", entry["decision_sha256"], status=1)
+        self.assertIn("analysis sources changed", str(invalid))

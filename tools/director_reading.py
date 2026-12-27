@@ -161,6 +161,9 @@ def validate_memory(project, chapter, document, *, prefix=None, prefix_sha=None)
         if (memory_digest(current) == saved and
                 ("thread_sha256" not in document or memory_digest(index) == document["thread_sha256"])):
             return
+        from director_memory_review import accepted
+        if accepted(project, chapter, document, current, index):
+            return
     raise ValueError(f"earlier chapter memory changed for {chapter['id']}; re-analyze in order")
 
 

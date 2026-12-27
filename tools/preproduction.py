@@ -268,7 +268,21 @@ def save_prompts(project, result, prompts):
 
 
 def analyze(project, args, result):
+    if args.memory_impact:
+        if args.chunk_chars <= 0 or args.force or args.memory_reviewer or args.memory_decision_sha256:
+            raise ValueError("memory impact requires a positive chunk size and no write or acceptance options")
+        from director_memory_review import report
+        return report(project, args, result)
+    if not args.chapter:
+        raise ValueError("--chapter is required unless reporting --memory-impact")
     chapter = project.chapter(args.chapter)
+    if args.accept_stale_memory:
+        if args.force:
+            raise ValueError("stale memory acceptance preserves analysis; omit --force")
+        from director_memory_review import accept
+        return accept(project, chapter, args, result)
+    if args.memory_reviewer or args.memory_decision_sha256:
+        raise ValueError("memory review arguments require --accept-stale-memory")
     path = analysis_path(project, "chapter", chapter["id"])
     if path.exists() and not args.force and not args.dry_run:
         raise ValueError("chapter analysis exists; use --force to replace it")
@@ -345,6 +359,9 @@ def analyze(project, args, result):
             raise ValueError("earlier chapter memory changed during analysis")
     if snapshot != sources(project, [chapter]):
         raise ValueError("source changed during analysis")
+    if not args.input:
+        from director_synthesis import store
+        document["memory_snapshot"] = store(project, "memory-snapshots", {"memory": memory, "thread_index": index})
     validate_analysis(project, document, "chapter", chapter["id"], [chapter], [])
     if args.input and any("thread_id" in thread for thread in document["threads"]):
         from director_reading import memory_snapshot
