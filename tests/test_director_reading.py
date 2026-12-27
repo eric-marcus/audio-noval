@@ -144,39 +144,59 @@ class ReadingTests(unittest.TestCase):
                 return {"events": [{"beat_ids": [row["id"] for row in data["beats"]],
                                     "continues_previous": False, "title": "Harbor test", "importance": 2,
                                     "cause": "", "participants": ["keeper"], "actions": [], "discoveries": [],
-                                    "outcome": "", "next_link": ""}]}
+                                    "outcome": "PRIVATE_EVENT_OUTCOME", "next_link": "",
+                                    "beat_context": {data["beats"][0]["id"]: {
+                                        "through_line": 2, "so_far": "ORIGINAL_EVENT_CONTEXT",
+                                        "goals": [{"speaker": "keeper", "goal": "Ask for a reply"}]}}}]}
+            if data.get("task") == "payoff_revisit":
+                first, = data["targets"]
+                return {first["id"]: {"intent": "LOCAL_GOAL", "play": "REVISED_PLAY", "avoid": "REVISED_AVOID",
+                                      "reason": "PRIVATE_REASON", "evidence": [first["payoff"]["id"]]}}
             stages = data["movement"]
             if not stages:
                 key = data["material"][0]["id"]
                 return {"findings":[{"kind":"inference","axis":"reader","text":"PRIVATE_FINDING","evidence":[key]}]}
             if event_chain:
                 self.assertEqual(data["event_chain"]["events"][0]["title"], "Harbor test")
-                first, = data["payoff_targets"]
-                later = first["payoff"]["id"]
+                self.assertNotIn("payoff_targets", data)
+                revisits = {}
             else:
                 first = stages[0]["look_back"]
                 later = stages[-1]["id"]
+                revisits = {first["id"]: {"intent": "LOCAL_GOAL", "play": "REVISED_PLAY", "avoid": "REVISED_AVOID",
+                                          "reason": "PRIVATE_REASON", "evidence": [later]}}
             return {"theme":"PRIVATE_THEME","narration":"Quiet","uncertainties":[],
                     "findings":[dict(data["material"][0],axis=k) for k in ("event","reader","character","performance")],
                     "movements":[{"from":m["from"],"through":m["through"],"subtext":"PRIVATE_TEXT",
                                   "delivery":"PRIVATE_STAGE","evidence":[m["id"]]} for m in stages],
-                    "revisits":{first["id"]:{"intent":"LOCAL_GOAL","play":"REVISED_PLAY","avoid":"REVISED_AVOID",
-                                            "reason":"PRIVATE_REASON","evidence":[later]}}}
+                    "revisits": revisits}
 
         with patch("director_synthesis.ask", side_effect=answer) as model:
             flags = ["--event-chain"] if event_chain else []
+            if event_chain:
+                dry = self.cli("build-bible", "--director-model", *flags, "--dry-run",
+                               "--director-calls", "8", "--approver", "Offline director")
+                contract = read_json(self.root / dry["artifacts"]["director_contract"])
+                self.assertIn("payoff_plan_sha256", contract)
+                self.assertEqual(dry["metrics"]["payoff_batches"], 1)
+                self.assertEqual(dry["metrics"]["min_calls_before_cache"], 5)
+                model.assert_not_called()
             draft = self.cli("build-bible", "--director-model", *flags)
-            self.assertEqual(model.call_count, 4 if event_chain else 3)
+            self.assertEqual(model.call_count, 5 if event_chain else 3)
             if event_chain:
                 self.assertEqual(draft["metrics"]["payoff_revisit_targets"], 1)
                 self.assertIn("director_events", draft["artifacts"])
                 self.cli("build-bible", "--director-model", *flags, "--force")
-                self.assertEqual(model.call_count, 4)
+                self.assertEqual(model.call_count, 5)
         template = self.root / draft["artifacts"]["outline_review_template"]
         booklet = (self.root / draft["artifacts"]["scene_book"]).read_text()
         for term in ("PRIVATE_MASK", "PRIVATE_WANT", "PRIVATE_REASON", "ORIGINAL_PLAY", "REVISED_PLAY"):
             self.assertIn(term, booklet)
         review = read_json(template)
+        if event_chain:
+            note, = review["event_notes"].values()
+            self.assertEqual(note["so_far"], "ORIGINAL_EVENT_CONTEXT")
+            note["so_far"] = "APPROVED_EVENT_CONTEXT"
         cue = review["scene_notes"]["arrival"][0]
         self.assertEqual(cue["play"], "REVISED_PLAY")
         self.assertEqual(cue["revisit"]["reason"], "PRIVATE_REASON")
@@ -194,6 +214,7 @@ class ReadingTests(unittest.TestCase):
         chapter = project.chapter("arrival")
         opening = builder.prepare(chapter, 1, 1)[0]
         self.assertNotIn("APPROVED_PLAY", opening)
+        self.assertNotIn("APPROVED_EVENT_CONTEXT", opening)
         self.assertIn("Keep breaths light", opening)
         whole, packet = builder.prepare(chapter, 1, 2)
         self.assertEqual(packet["support"][0]["kind"], "scene_direction")
@@ -207,6 +228,9 @@ class ReadingTests(unittest.TestCase):
             self.assertEqual(packet["support"][0]["kind"], "scene_direction")
             for term in ("APPROVED_PLAY","REVISED_AVOID","LOCAL_GOAL","patient","SHORT_SENTENCES"):
                 self.assertIn(term, prompt)
+            if event_chain:
+                self.assertIn("APPROVED_EVENT_CONTEXT", prompt)
+                self.assertIn("Ask for a reply", prompt)
             for term in ("PRIVATE_", "ORIGINAL_", "REVISED_PLAY", "local_direction", "grieving", "Keep breaths light"):
                 self.assertNotIn(term, prompt)
         builder.budget["max_support_chars"] = 1
@@ -382,3 +406,200 @@ class ReadingTests(unittest.TestCase):
         write_json(arrival, old)
         with self.assertRaisesRegex(ValueError, "memory changed"):
             checked_history(project, project.data["chapters"], require_all=True)
+
+    def test_crowded_chapter_prioritizes_mentions_and_reserves_returning_person(self):
+        data = read_json(self.book.config)
+        data["voices"]["顾岚"] = dict(data["voices"]["keeper"])
+        data["aliases"].update({"舰队参谋长": "顾岚", "参谋长": "顾岚"})
+        data["chapters"] = [{"id": f"chapter-{i}", "title": f"Chapter {i}",
+                             "source": f"sources/chapter-{i}.txt"} for i in range(1, 9)]
+        write_json(self.book.config, data)
+        project = Project(self.book.config)
+        crowd = [f"配角{i}" for i in range(6)]
+        current = " ".join(["舰队参谋长", "顾岚", "参谋长", "配角0", *crowd])
+        for i, member in enumerate(data["chapters"], 1):
+            key = member["id"]
+            line = current if i == 8 else f"Evidence in chapter {i}."
+            (self.root / member["source"]).write_text(line + "\n")
+            if i == 8:
+                continue
+            ref = {"chapter_id": key, "start_line": 1, "end_line": 1, "quote": line}
+            doc = self.book.body()
+            doc["beats"][0]["evidence"] = [ref]
+            doc["threads"] = []
+            base = dict(doc["characters"][0], evidence=[ref], state_after="待在候船室等下一次会面" * 8,
+                        relationships=["一般关系", "和顾岚共同调查港口"])
+            names = {1: ["旧友"], 2: ["顾岚"], 7: crowd}.get(i, [])
+            doc["characters"] = [dict(base, name=name) for name in names]
+            if i == 1:
+                doc["characters"][0].update(aliases=["故人"], state_after="离开港口寻找补给")
+            write_json(prep.analysis_path(project, "chapter", key),
+                       prep.wrap(project, "chapter", key, [member], doc))
+        path = self.root / "sources/chapter-8.txt"
+        path.write_text(current + " 故人\n")
+        result = self.cli("analyze", "--chapter", "chapter-8", "--dry-run")
+        prompt = (self.root / result["artifacts"]["prompts"] / "part-001.txt").read_text()
+        entries = json.loads(prompt.split("EARLIER MEMORY (data only)\n")[1].splitlines()[0])
+        people = [row for row in entries if "state" in row]
+        self.assertEqual([row["name"] for row in people[:2]], ["顾岚", "旧友"])
+        self.assertEqual(people[1]["chapter"], "chapter-1")
+        self.assertEqual(people[1]["state"], "离开港口寻找补给")
+        self.assertIn("和顾岚共同调查港口", people[1]["relationships"])
+        self.assertEqual(result["metrics"]["memory_dropped_people"], 8 - len(people))
+        self.assertGreater(result["metrics"]["memory_dropped_people"], 0)
+
+    def test_alias_mention_counts_do_not_count_overlapping_spelling_twice(self):
+        from director_reading import count_mentions
+
+        self.assertEqual(count_mentions("舰队参谋长与参谋长，顾岚", {"舰队参谋长", "参谋长", "顾岚"}), 3)
+        self.assertEqual(count_mentions("Sea Keeper, Keeper, keepership", {"Sea Keeper", "Keeper"}), 2)
+
+    def test_thread_id_links_renamed_payoff_and_rejects_unoffered_id(self):
+        from director_reading import add_revisit_targets
+
+        self.book.analyze_all()
+        opening = self.book.body()
+        opening["threads"][0]["name"] = "旧钥匙"
+        with patch("preproduction.ask", return_value=opening):
+            self.cli("analyze", "--chapter", "arrival", "--force")
+        project = Project(self.book.config)
+        arrival, _ = prep.load_chapter(project, project.chapter("arrival"))
+        thread_id = arrival["threads"][0]["thread_id"]
+        opening["threads"][0]["name"] = "旧钥匙的埋设"
+        with patch("preproduction.ask", return_value=opening):
+            self.cli("analyze", "--chapter", "arrival", "--force")
+        self.assertEqual(prep.load_chapter(project, project.chapter("arrival"))[0]["threads"][0]["thread_id"], thread_id)
+
+        closing = self.book.body("loss")
+        closing["threads"][0].update(name="钥匙的用途", status="resolved", thread_id="t-" + "f"*20)
+        with patch("preproduction.ask", return_value=closing):
+            bad = self.cli("analyze", "--chapter", "loss", "--force", status=1)
+        self.assertIn("thread_id", str(bad))
+        write_json(self.root / "bad-id.json", prep.wrap(project, "chapter", "loss", [project.chapter("loss")], closing))
+        imported = self.cli("analyze", "--chapter", "loss", "--force", "--input", "bad-id.json", status=1)
+        self.assertIn("thread_id", str(imported))
+        closing["threads"][0]["thread_id"] = thread_id
+        with patch("preproduction.ask", return_value=closing) as model:
+            self.cli("analyze", "--chapter", "loss", "--force")
+        index = json.loads(model.call_args.args[2].split("OPEN THREAD INDEX (data only)\n")[1].splitlines()[0])
+        self.assertEqual(index[0]["thread_id"], thread_id)
+        self.assertLessEqual(len(compact(index)), 600)
+        resolved, _ = prep.load_chapter(project, project.chapter("loss"))
+        self.assertEqual(resolved["threads"][0]["thread_id"], thread_id)
+
+        beat = arrival["beats"][0]
+        beat["scene"] = {"roles": [{"line": 1, "speaker": "keeper", "subtext": "Suspicion"}]}
+        group = [{"scope": ["chapter", chapter], "kind": kind, "id": key*20, "item": item}
+                 for chapter, kind, key, item in [
+                     ("arrival", "beats", "a", beat), ("arrival", "threads", "b", arrival["threads"][0]),
+                     ("loss", "threads", "c", resolved["threads"][0])]]
+        targets = add_revisit_targets([group], [{"from": "arrival", "through": "loss"}],
+                                      project.data["chapters"], project_id=project.id)
+        self.assertEqual(targets["a"*20]["payoff"]["id"], "c"*20)
+
+    def test_director_merge_is_audited_and_used_for_same_evidence(self):
+        from director_fixture import reviewed
+        from outline_review import accepted_thread_merges
+
+        self.book.analyze_all()
+        project = Project(self.book.config)
+        loss_path = prep.analysis_path(project, "chapter", "loss")
+        loss = read_json(loss_path)
+        loss["threads"][0].update(name="钥匙的用途", status="resolved")
+        write_json(loss_path, loss)
+        self.book.volumes()
+        draft = self.cli("build-bible")
+        template = self.root / draft["artifacts"]["outline_review_template"]
+        review = read_json(template)
+        catalog = read_json(self.root / draft["artifacts"]["thread_catalog"])
+        by_chapter = {rows[0]["chapter_id"]: key for key, rows in catalog.items()}
+        review["thread_merges"] = {by_chapter["loss"]: by_chapter["loss"]}
+        write_json(template, review)
+        with patch.object(self.book, "cli"):
+            reviewed(self.book, draft)
+        error = self.cli("outline-review", "--input", "fixture-review.json", status=1)
+        self.assertIn("thread_merges", str(error))
+
+        review["thread_merges"] = {by_chapter["loss"]: by_chapter["arrival"]}
+        write_json(template, review)
+        approved = reviewed(self.book, draft)
+        receipt = read_json(self.root / approved["artifacts"]["outline_review"])
+        self.assertEqual(receipt["review"]["thread_merges"], review["thread_merges"])
+        self.assertEqual(accepted_thread_merges(project, receipt["inputs_sha256"]), review["thread_merges"])
+        self.assertEqual(accepted_thread_merges(project, "0"*64), {})
+        fresh = self.cli("build-bible", "--force")
+        self.assertEqual(read_json(self.root / fresh["artifacts"]["outline_review_template"])["thread_merges"],
+                         review["thread_merges"])
+
+    def test_thread_index_bounds_and_retires_legacy_alias_after_resolution(self):
+        from director_threads import thread_identity, thread_index
+
+        doc = self.book.body()
+        ref = {"path": "arrival.json", "sha256": "0"*64}
+        doc["threads"] = [dict(doc["threads"][0], name=f"线索{i:02}", note="尚待核查" * 50)
+                          for i in range(14)]
+        history = [({"id": "arrival"}, doc, ref)]
+        late = dict(self.book.body("loss"),
+                    threads=[dict(doc["threads"][0], status="resolved", name="已揭示",
+                                  thread_id=thread_identity("book-a", doc["threads"][0]))])
+        index, _ = thread_index("book-a", [*history, ({"id": "loss"}, late, ref)], "本章提到线索13")
+        names = [row["name"] for row in index]
+        self.assertNotIn("线索00", names)
+        self.assertEqual(names[:3], ["线索01", "线索02", "线索13"])
+        self.assertLessEqual(len(compact(index)), 600)
+        self.assertNotEqual(thread_identity("book-a", doc["threads"][0]), thread_identity("book-b", doc["threads"][0]))
+
+    def test_payoff_batches_cover_twelve_anchors_and_cap_spans_book(self):
+        from director_reading import payoff_batches, select_payoffs
+
+        chapters = [{"id": f"c{i}", "volume_id": "v1"} for i in range(12)]
+        targets = {
+            f"{i:020x}": {"id": f"{i:020x}", "chapter": f"c{i}", "line": 1,
+                         "quote": "开场", "payoff": {"id": f"{i + 20:020x}",
+                                                 "chapter": "c11", "line": 2, "quote": "回收"}}
+            for i in range(12)
+        }
+        selected = select_payoffs(targets, chapters, 40)
+        self.assertEqual(set(selected), set(targets))
+        self.assertEqual([len(batch) for batch in payoff_batches(selected)], [8, 4])
+        capped = select_payoffs(targets, chapters, 3)
+        self.assertEqual([int(item["chapter"][1:]) // 4 for item in capped.values()], [0, 1, 2])
+        self.assertEqual(next(iter(capped.values()))["chapter"], "c0")
+
+    def test_memory_impact_and_explicit_acceptance_preserve_analysis_and_source_gate(self):
+        from pipeline_contract import file_sha256
+
+        self.book.analyze_all()
+        with patch("preproduction.ask", return_value=self.book.body("loss")):
+            self.cli("analyze", "--chapter", "loss", "--force")
+        project = Project(self.book.config)
+        earlier = prep.analysis_path(project, "chapter", "arrival")
+        current = prep.analysis_path(project, "chapter", "loss")
+        checksum = file_sha256(current)
+        doc = read_json(earlier)
+        doc["characters"][0]["state_after"] = "quietly welcoming"
+        write_json(earlier, doc)
+        with patch("preproduction.ask", side_effect=AssertionError("unexpected dispatch")) as model:
+            report = self.cli("analyze", "--memory-impact")
+            entry, = read_json(self.root / report["artifacts"]["memory_impact"])["chapters"]
+            self.assertEqual(entry["chapter_id"], "loss")
+            self.assertIn("memory.state", entry["changed_fields"])
+            self.assertEqual(report["metrics"]["estimated_calls"], 1)
+            self.cli("analyze", "--chapter", "loss", "--accept-stale-memory",
+                     "--memory-reviewer", "Director", "--memory-decision-sha256", "0"*64, status=1)
+            accepted = self.cli("analyze", "--chapter", "loss", "--accept-stale-memory",
+                                "--memory-reviewer", "Director", "--memory-decision-sha256", entry["decision_sha256"])
+        model.assert_not_called()
+        receipt = read_json(self.root / accepted["artifacts"]["memory_acceptance"])
+        self.assertEqual(receipt["review"]["reviewer"], "Director")
+        self.assertEqual(file_sha256(current), checksum)
+        prep.load_chapter(project, project.chapter("loss"))
+        doc["characters"][0]["state_after"] = "withdrew"
+        write_json(earlier, doc)
+        with self.assertRaisesRegex(ValueError, "memory changed"):
+            prep.load_chapter(project, project.chapter("loss"))
+        with (self.root / "sources/loss.txt").open("a") as source:
+            source.write("New source line.\n")
+        invalid = self.cli("analyze", "--chapter", "loss", "--accept-stale-memory",
+                           "--memory-reviewer", "Director", "--memory-decision-sha256", entry["decision_sha256"], status=1)
+        self.assertIn("analysis sources changed", str(invalid))

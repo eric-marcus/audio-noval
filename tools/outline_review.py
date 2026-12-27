@@ -6,12 +6,30 @@ from director_outline import LIMIT, publish_outline
 from director_profiles import validate_profiles
 from director_reading import apply_revisits, cue_text, proposals, scene_book, validate_notes
 from director_synthesis import checked, materials, store, validate_book
+from director_threads import thread_catalog, validate_merges
 from local_direction import APPROVED_CUES
 from pipeline_contract import atomic_write, file_sha256, local_path, read_json, validate_schema, write_json
 from preproduction import all_inputs, bible_path, directory, relative, validate_bible
 
 
-def template(project, bible, outline, result, chapters):
+def accepted_thread_merges(project, inputs_sha256):
+    path = bible_path(project)
+    if not path.is_file():
+        return {}
+    bible = read_json(path)
+    if "outline" not in bible:
+        return {}
+    outline = checked(project, bible["outline"])
+    if outline["schema_version"] != "3.0" or outline["inputs_sha256"] != inputs_sha256:
+        return {}
+    review = checked(project, outline["interpretation"])["review"]
+    merges = review.get("thread_merges", {})
+    if merges:
+        validate_approval(project, bible, outline)
+    return merges
+
+
+def template(project, bible, outline, result, chapters, thread_merges=None):
     draft = file_sha256(bible_path(project))
     notes = proposals(chapters)
     if "interpretation" in outline:
@@ -27,6 +45,13 @@ def template(project, bible, outline, result, chapters):
               "decision": "pending", "reviewer": "", "note": "", "core_roles": ["narrator"],
               "body": body, "resolutions": {}, "performance_guidance": []}
     review["scene_notes"] = notes
+    if "event_chain" in outline:
+        from director_events import proposed_context
+        review["event_notes"] = proposed_context(checked(project, outline["event_chain"]))
+    catalog = thread_catalog(project.id, chapters)
+    if catalog:
+        review["thread_merges"] = thread_merges or {}
+        result["artifacts"]["thread_catalog"] = store(project, "director-thread-catalog", catalog)["path"]
     result["metrics"]["scene_cues"] = sum(map(len, review["scene_notes"].values()))
     path = directory(project) / f"outline-review-{draft[:16]}.json"
     if not path.exists():
@@ -82,6 +107,10 @@ def director_brief(project, bible, review, citations, result):
             anchor = references({"evidence": [row["evidence"]]})
             lines.extend([f"{row['chapter_id']} L{row['start_line']}–{row['end_line']} · "
                           f"{APPROVED_CUES[row['cue']]} {anchor}", ""])
+    if review.get("thread_merges"):
+        lines.extend(["## 导演确认的线索合并", ""])
+        for source, target in review["thread_merges"].items():
+            lines.extend([f"- `{source}` → `{target}`", ""])
     if review["resolutions"]:
         lines.extend(["## 争议处置", ""])
         for question, decision in review["resolutions"].items():
@@ -163,6 +192,7 @@ def review_outline(project, args, result):
     evidence = checked(project, bible["director_evidence"])
     chapters, volumes, inputs = all_inputs(project)
     groups, citations = materials(project, chapters, volumes, inputs)
+    validate_merges(review.get("thread_merges", {}), thread_catalog(project.id, chapters))
     notes = review.get("scene_notes", {})
     validate_notes(notes, chapters, citations)
     result["metrics"]["scene_cues"] = sum(map(len, notes.values()))
@@ -172,8 +202,12 @@ def review_outline(project, args, result):
     body = review["body"]
     if "event_chain" in outline:
         from director_events import validate_chain
-        validate_chain(project, outline, groups=groups)
+        chain = validate_chain(project, outline, groups=groups)
         record["event_chain"] = outline["event_chain"]
+    else:
+        chain = None
+    from director_events import validate_context
+    validate_context(review.get("event_notes", {}), chain, citations)
     validate_book(body, outline, evidence["citations"], list(bible["chapters"]))
     validate_guidance(review.get("performance_guidance", []), citations)
     unresolved = set(body["uncertainties"])

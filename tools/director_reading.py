@@ -1,6 +1,9 @@
 """A private scene reading and a separately reviewed, line-bound writer projection."""
 
+import re
+
 from pipeline_contract import file_sha256, local_path, read_json, sha256
+from director_threads import open_threads, thread_identity, thread_index
 
 PUBLIC = ("speaker", "to", "line", "intent", "play", "avoid")
 MEMORY_LIMIT = 1800
@@ -8,8 +11,8 @@ CHAPTER_GUIDE = """
 Read chronologically. Earlier memory is fallible context, never evidence for this chapter.
 Return closing_state with a concise text describing the situation at the end of THIS chunk,
 including the last change and any immediate consequence. Cite the source near the end of the
-chunk. Reuse the same thread name across chapters when evidence supports the connection;
-give new threads distinct names. Match people by supported names/aliases. Track what changes and what remains unknown.
+chunk. For a continuing thread, copy its thread_id from OPEN THREAD INDEX only when the evidence supports it.
+Omit thread_id for a new thread. Never invent IDs. Match people by supported names/aliases. Track what changes and what remains unknown.
 Record a portrait on character snapshots when supported: persistent wants and fears,
 social mask, breakdown, speech habits, how speech changes by addressee, trigger for change.
 Cite the source for each snapshot. Do not invent traits to fill gaps.
@@ -129,7 +132,7 @@ def memory_digest(entries):
 def validate_memory(project, chapter, document, *, prefix=None, prefix_sha=None):
     from preproduction import analysis_path, sources
 
-    refs = document.get("memory_inputs", [])
+    refs = [*document.get("memory_inputs", []), *document.get("thread_inputs", [])]
     saved = document.get("memory_sha256")
     if not refs and saved is None:
         return
@@ -150,9 +153,16 @@ def validate_memory(project, chapter, document, *, prefix=None, prefix_sha=None)
     if not changed:
         return
     if saved is not None:
-        current = (rolling_memory(project, chapter)[0] if prefix is None
-                   else project_memory(project, chapter, prefix.values())[0])
-        if memory_digest(current) == saved:
+        if prefix is None:
+            current, _, _, index, _ = memory_snapshot(project, chapter)
+        else:
+            current, _ = project_memory(project, chapter, prefix.values())
+            index, _ = thread_index(project.id, prefix.values(), project.source(chapter)[1])
+        if (memory_digest(current) == saved and
+                ("thread_sha256" not in document or memory_digest(index) == document["thread_sha256"])):
+            return
+        from director_memory_review import accepted
+        if accepted(project, chapter, document, current, index):
             return
     raise ValueError(f"earlier chapter memory changed for {chapter['id']}; re-analyze in order")
 
@@ -174,26 +184,39 @@ def checked_history(project, members, *, require_all=False):
     return prefix, prefix_sha
 
 
-def memory_snapshot(project, chapter):
+def memory_snapshot(project, chapter, *, metrics=None):
     prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter))
-    entries, used = project_memory(project, chapter, prefix.values())
-    return entries, used, prefix_sha
+    entries, used = project_memory(project, chapter, prefix.values(), metrics=metrics)
+    index, thread_refs = thread_index(project.id, prefix.values(), project.source(chapter)[1])
+    return entries, used, prefix_sha, index, thread_refs
 
 
 def rolling_memory(project, chapter):
-    entries, used, _ = memory_snapshot(project, chapter)
+    entries, used, *_ = memory_snapshot(project, chapter)
     return entries, used
 
 
-def project_memory(project, chapter, history):
+def count_mentions(text, forms):
+    """Match the longest spelling at a position without counting embedded aliases twice."""
+    patterns = []
+    for form in sorted(forms, key=lambda value: (-len(value), value)):
+        escaped = re.escape(form)
+        if re.fullmatch(r"[\w -]+", form, re.ASCII):
+            escaped = rf"(?i:(?<!\w){escaped}(?!\w))"
+        patterns.append(escaped)
+    return len(re.findall("|".join(patterns), text))
+
+
+def project_memory(project, chapter, history, *, metrics=None):
     from context_builder import compact, matches
     from director_outline import snapshot_order
 
     text = project.source(chapter)[1]
     aliases = project.aliases
-    latest, characters, threads = None, {}, {}
-    portraits, mentions = {}, {}
-    seen_chapters = set()
+    latest, characters = None, {}
+    history = tuple(history)
+    threads = open_threads(project.id, history)
+    portraits, forms = {}, {}
     for member, doc, ref in history:
         key = member["id"]
         if "closing_state" in doc:
@@ -206,33 +229,39 @@ def project_memory(project, chapter, history):
             name = aliases.get(char["name"], char["name"])
             characters.pop(name, None)
             characters[name] = (key, char, ref)
-            if name not in mentions:
-                match = next((a for a in [name, char["name"], *char["aliases"]] if matches(a, text)), None)
-                if match:
-                    mentions[name] = (match, key, ref)
+            names = forms.setdefault(name, {})
+            for form in (char["name"], *char["aliases"]):
+                if form and (form == name or aliases.get(form, name) == name):
+                    names[form] = (key, ref)
             for field, value in char.get("portrait", {}).items():
                 portraits.setdefault(name, {})[field] = (value, key, ref)
-        for thread in sorted(doc["threads"], key=lambda item: max(r["end_line"] for r in item["evidence"])):
-            name = thread["name"]
-            if thread["status"] == "resolved":
-                threads.pop(name, None)
-            else:
-                first = threads[name][0] if name in threads else (len(seen_chapters), thread["evidence"][0]["start_line"])
-                threads[name] = (first, key, thread, ref)
-        seen_chapters.add(key)
+
+    positions = {member["id"]: index for index, member in enumerate(project.data["chapters"])}
+    for alias, name in aliases.items():
+        if name in characters:
+            key, _, ref = characters[name]
+            forms[name][alias] = (key, ref)
+    mentions, scores = {}, {}
+    for name, (key, _, ref) in characters.items():
+        forms[name][name] = (key, ref)
+        matched = {form: source for form, source in forms[name].items() if matches(form, text)}
+        if matched:
+            scores[name] = count_mentions(text, matched)
+            mentions[name] = matched
 
     entries, used = [], {}
     def section(limit):
         rows = []
-        def add(key, ref, **fields):
+        def add(key, ref, *, dependencies=(), **fields):
             entry = {"chapter": key, **fields}
-            if (key not in used and len(used) >= 16
+            refs = {key: ref, **dict(dependencies)}
+            if (len(used.keys() | refs.keys()) > 16
                     or len(compact([*rows, entry])) > limit
                     or len(compact([*entries, entry])) > MEMORY_LIMIT):
                 return False
             rows.append(entry)
             entries.append(entry)
-            used[key] = ref
+            used.update(refs)
             return True
         return add
 
@@ -254,29 +283,47 @@ def project_memory(project, chapter, history):
     selected = set()
     for _, key, thread, ref in [*long_running[:1], *topical]:
         name = thread["name"]
-        if name not in selected and add_thread(key, ref, open_thread=name[:45], note=thread["note"][:80]):
-            selected.add(name)
+        identity = thread_identity(project.id, thread)
+        if identity not in selected and add_thread(key, ref, open_thread=name[:45], note=thread["note"][:80]):
+            selected.add(identity)
         if len(selected) == 3:
             break
 
     add_person = section(650)
     add_detail = section(230)
+    ranked = sorted(scores, key=lambda name: (-scores[name],
+                                               -positions[characters[name][0]], name))
+    current = positions[chapter["id"]]
+    returning = next((name for name in ranked[1:]
+                      if current - positions[characters[name][0]] - 1 >= 5), None)
+    if returning is not None:
+        ranked.remove(returning)
+        ranked.insert(1, returning)
+
     relevant = []
-    for name, (key, char, ref) in reversed(characters.items()):
-        match = mentions.get(name) or next(((alias, key, ref) for alias, target in aliases.items()
-                                            if target == name and matches(alias, text)), None)
-        if not match:
-            continue
-        alias, origin, source = match
-        fields = {"name": name, "state": char["state_after"][:55], "traits": [t[:20] for t in char["traits"][:2]]}
-        if alias != name:
-            if origin == key:
-                fields["aliases"] = [alias]
-            elif not add_person(origin, source, name=name, aliases=[alias]):
-                continue
-        if add_person(key, ref, **fields):
+    for name in ranked:
+        key, char, ref = characters[name]
+        fields = {"name": name, "state": char["state_after"][:55]}
+        relationships = char["relationships"]
+        if relationships:
+            others = (form for other, names in mentions.items() if other != name for form in names)
+            names_in_scene = tuple(others)
+            relationship = next((fact for fact in relationships
+                                 if any(matches(form, fact) for form in names_in_scene)), relationships[0])
+            if len(relationship) <= 70:
+                fields["relationships"] = [relationship]
+        alias = next((form for form in mentions[name] if form != name), None)
+        dependencies = []
+        if alias:
+            fields["aliases"] = [alias]
+            dependencies.append(mentions[name][alias])
+        if add_person(key, ref, dependencies=dependencies, **fields):
             relevant.append((key, name, char, ref))
+    if metrics is not None:
+        metrics["memory_dropped_people"] = len(ranked) - len(relevant)
     for key, name, char, ref in relevant:
+        if char["traits"]:
+            add_detail(key, ref, name=name, traits=[trait[:20] for trait in char["traits"][:2]])
         for field, (value, origin, source) in portraits.get(name, {}).items():
             if field == "address":
                 value = [a for a in value if aliases.get(a["to"], a["to"]) in mentions or matches(a["to"], text)]
@@ -286,9 +333,8 @@ def project_memory(project, chapter, history):
             else:
                 value = value[:65]
             add_detail(origin, source, name=name, portrait={field: value})
-        for field in ("relationships", "knowledge"):
-            if char.get(field) and len(char[field][0]) <= 100:
-                add_detail(key, ref, name=name, **{field: char[field][:1]})
+        if char["knowledge"] and len(char["knowledge"][0]) <= 100:
+            add_detail(key, ref, name=name, knowledge=char["knowledge"][:1])
     return entries, list(used.values())
 
 
@@ -298,26 +344,26 @@ def scene_target(row, role):
     quote = next(r["quote"] for r in beat["evidence"] if r["start_line"] == r["end_line"] == line)
     return {"id": row["id"], "chapter": row["scope"][1], "beat_id": beat["id"],
             "quote": quote[:90], "subtext": role["subtext"][:70], "speaker": role["speaker"],
-            "line": line}
+            "line": line, "play": role.get("play", ""), "avoid": role.get("avoid", "")}
 
 
-def payoff_targets(rows, scenes, chapters):
+def payoff_targets(rows, scenes, chapters, *, project_id, merges):
     """Find planted exchanges that a named, later payoff actually revisits."""
-    from collections import defaultdict
-    from context_builder import compact
+    positions = {c["id"]: i for i, c in enumerate(chapters)}
+    plants, targets = {}, {}
+    def disclosure(row):
+        status = row["item"]["status"]
+        lines = [ref["start_line"] for ref in row["item"]["evidence"]]
+        return positions[row["scope"][1]], (max(lines) if status == "resolved" else min(lines)), status == "resolved"
 
-    members = {c["id"]: c for c in chapters}
-    plants = {}
-    by_volume = defaultdict(list)
-    for row in rows:
-        if row["kind"] != "threads":
-            continue
+    for row in sorted((r for r in rows if r["kind"] == "threads"), key=disclosure):
         thread = row["item"]
-        name = thread["name"]
+        key = thread_identity(project_id, thread)
+        key = merges.get(key, key)
         if thread["status"] == "planted":
-            plants.setdefault(name, row)
-        elif thread["status"] == "resolved" and name in plants:
-            plant = plants.pop(name)
+            plants.setdefault(key, row)
+        elif thread["status"] == "resolved" and key in plants:
+            plant = plants.pop(key)
             chapter = plant["scope"][1]
             # Only take a cue on a line the planting cites. Avoid selecting an
             # unrelated scene solely because it occurs nearby.
@@ -333,26 +379,66 @@ def payoff_targets(rows, scenes, chapters):
                 later = next(r for r in thread["evidence"]
                              if r["chapter_id"] != chapter or r["start_line"] > role["line"])
                 cue = scene_target(item, role)
-                cue["payoff"] = {"id": row["id"], "thread": name[:55],
+                cue["payoff"] = {"id": row["id"], "thread": thread["name"][:55],
                                  "chapter": later["chapter_id"], "line": later["start_line"],
                                  "quote": later["quote"][:90]}
-                by_volume[members[chapter].get("volume_id")].append(cue)
+                cue["payoff"]["end_line"] = later["end_line"]
+                cue["payoff"]["thread_id"] = key
+                previous = targets.get(cue["id"])
+                if previous is None or payoff_distance(cue, positions) > payoff_distance(previous, positions):
+                    targets[cue["id"]] = cue
                 break
-    limit = 1600
-    chosen = {}
-    for index in range(max(map(len, by_volume.values()), default=0)):
-        for bucket in by_volume.values():
-            if index >= len(bucket):
-                continue
-            cue = bucket[index]
-            cost = len(compact(cue)) + 16
-            if cue["id"] not in chosen and cost <= limit and len(chosen) < 5:
-                chosen[cue["id"]] = cue
-                limit -= cost
-    return chosen
+    return targets
 
 
-def add_revisit_targets(groups, movement, chapters):
+def payoff_distance(cue, positions):
+    return positions[cue["payoff"]["chapter"]] - positions[cue["chapter"]]
+
+
+def select_payoffs(targets, chapters, limit):
+    from collections import deque
+
+    if limit < 0:
+        raise ValueError("payoff limit must be non-negative")
+    positions = {chapter["id"]: i for i, chapter in enumerate(chapters)}
+    thirds = [deque() for _ in range(3)]
+    ranked = sorted(targets.values(), key=lambda cue: (
+        -payoff_distance(cue, positions), positions[cue["chapter"]], cue["line"], cue["id"]))
+    for cue in ranked:
+        part = positions[cue["chapter"]] * 3 // len(chapters)
+        thirds[part].append(cue)
+    # Start with the section of the longest-spanning payoff, then rotate.
+    if ranked:
+        start = positions[ranked[0]["chapter"]] * 3 // len(chapters)
+        thirds = thirds[start:] + thirds[:start]
+    selected = {}
+    while len(selected) < limit and any(thirds):
+        for bucket in thirds:
+            if bucket and len(selected) < limit:
+                cue = bucket.popleft()
+                selected[cue["id"]] = cue
+    return selected
+
+
+def payoff_batches(targets, *, limit=8500):
+    from context_builder import compact
+
+    batch = []
+    size = 2
+    for cue in targets.values():
+        cost = len(compact(cue)) + 1
+        if cost + 2 > limit:
+            raise ValueError("payoff evidence exceeds director packet limit")
+        if batch and (len(batch) == 8 or size + cost > limit):
+            yield batch
+            batch, size = [], 2
+        batch.append(cue)
+        size += cost
+    if batch:
+        yield batch
+
+
+def add_revisit_targets(groups, movement, chapters, *, project_id="", merges=None, payoff_limit=40, metrics=None):
     """Allocate separate space to evidenced payoffs and dramatic exchanges."""
     from collections import defaultdict
     from context_builder import compact
@@ -365,7 +451,11 @@ def add_revisit_targets(groups, movement, chapters):
     for row in rows:
         if row["kind"] == "beats" and "scene" in row["item"]:
             scenes[row["scope"][1]].append(row)
-    targets = payoff_targets(rows, scenes, chapters)
+    candidates = payoff_targets(rows, scenes, chapters, project_id=project_id, merges=merges or {})
+    targets = select_payoffs(candidates, chapters, payoff_limit)
+    if metrics is not None:
+        metrics.update(payoff_total=len(candidates), payoff_selected=len(targets),
+                       payoff_skipped=len(candidates) - len(targets))
     choices = {}
     for key, items in scenes.items():
         part = next(i for i, m in enumerate(movement)
@@ -380,9 +470,11 @@ def add_revisit_targets(groups, movement, chapters):
                 role = next((r for r in scene["roles"] if r["line"] == scene.get("turn_line")), scene["roles"][0])
                 choices[part] = priority, scene_target(row, role)
     remaining = 1600
+    dramatic = 0
     for part, (_, cue) in sorted(choices.items()):
         cost = len(compact(cue)) + 16
-        if cost <= remaining and len(targets) < 10:
+        if cost <= remaining and dramatic < 10:
+            dramatic += 1
             movement[part]["look_back"] = cue
             targets[cue["id"]] = cue
             remaining -= cost
