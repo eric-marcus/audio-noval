@@ -3,6 +3,7 @@
 import re
 
 from pipeline_contract import file_sha256, local_path, read_json, sha256
+from director_threads import open_threads, thread_identity, thread_index
 
 PUBLIC = ("speaker", "to", "line", "intent", "play", "avoid")
 MEMORY_LIMIT = 1800
@@ -10,8 +11,8 @@ CHAPTER_GUIDE = """
 Read chronologically. Earlier memory is fallible context, never evidence for this chapter.
 Return closing_state with a concise text describing the situation at the end of THIS chunk,
 including the last change and any immediate consequence. Cite the source near the end of the
-chunk. Reuse the same thread name across chapters when evidence supports the connection;
-give new threads distinct names. Match people by supported names/aliases. Track what changes and what remains unknown.
+chunk. For a continuing thread, copy its thread_id from OPEN THREAD INDEX only when the evidence supports it.
+Omit thread_id for a new thread. Never invent IDs. Match people by supported names/aliases. Track what changes and what remains unknown.
 Record a portrait on character snapshots when supported: persistent wants and fears,
 social mask, breakdown, speech habits, how speech changes by addressee, trigger for change.
 Cite the source for each snapshot. Do not invent traits to fill gaps.
@@ -131,7 +132,7 @@ def memory_digest(entries):
 def validate_memory(project, chapter, document, *, prefix=None, prefix_sha=None):
     from preproduction import analysis_path, sources
 
-    refs = document.get("memory_inputs", [])
+    refs = [*document.get("memory_inputs", []), *document.get("thread_inputs", [])]
     saved = document.get("memory_sha256")
     if not refs and saved is None:
         return
@@ -152,9 +153,13 @@ def validate_memory(project, chapter, document, *, prefix=None, prefix_sha=None)
     if not changed:
         return
     if saved is not None:
-        current = (rolling_memory(project, chapter)[0] if prefix is None
-                   else project_memory(project, chapter, prefix.values())[0])
-        if memory_digest(current) == saved:
+        if prefix is None:
+            current, _, _, index, _ = memory_snapshot(project, chapter)
+        else:
+            current, _ = project_memory(project, chapter, prefix.values())
+            index, _ = thread_index(project.id, prefix.values(), project.source(chapter)[1])
+        if (memory_digest(current) == saved and
+                ("thread_sha256" not in document or memory_digest(index) == document["thread_sha256"])):
             return
     raise ValueError(f"earlier chapter memory changed for {chapter['id']}; re-analyze in order")
 
@@ -179,11 +184,12 @@ def checked_history(project, members, *, require_all=False):
 def memory_snapshot(project, chapter, *, metrics=None):
     prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter))
     entries, used = project_memory(project, chapter, prefix.values(), metrics=metrics)
-    return entries, used, prefix_sha
+    index, thread_refs = thread_index(project.id, prefix.values(), project.source(chapter)[1])
+    return entries, used, prefix_sha, index, thread_refs
 
 
 def rolling_memory(project, chapter):
-    entries, used, _ = memory_snapshot(project, chapter)
+    entries, used, *_ = memory_snapshot(project, chapter)
     return entries, used
 
 
@@ -204,9 +210,10 @@ def project_memory(project, chapter, history, *, metrics=None):
 
     text = project.source(chapter)[1]
     aliases = project.aliases
-    latest, characters, threads = None, {}, {}
+    latest, characters = None, {}
+    history = tuple(history)
+    threads = open_threads(project.id, history)
     portraits, forms = {}, {}
-    seen_chapters = set()
     for member, doc, ref in history:
         key = member["id"]
         if "closing_state" in doc:
@@ -225,14 +232,6 @@ def project_memory(project, chapter, history, *, metrics=None):
                     names[form] = (key, ref)
             for field, value in char.get("portrait", {}).items():
                 portraits.setdefault(name, {})[field] = (value, key, ref)
-        for thread in sorted(doc["threads"], key=lambda item: max(r["end_line"] for r in item["evidence"])):
-            name = thread["name"]
-            if thread["status"] == "resolved":
-                threads.pop(name, None)
-            else:
-                first = threads[name][0] if name in threads else (len(seen_chapters), thread["evidence"][0]["start_line"])
-                threads[name] = (first, key, thread, ref)
-        seen_chapters.add(key)
 
     positions = {member["id"]: index for index, member in enumerate(project.data["chapters"])}
     for alias, name in aliases.items():
@@ -281,8 +280,9 @@ def project_memory(project, chapter, history, *, metrics=None):
     selected = set()
     for _, key, thread, ref in [*long_running[:1], *topical]:
         name = thread["name"]
-        if name not in selected and add_thread(key, ref, open_thread=name[:45], note=thread["note"][:80]):
-            selected.add(name)
+        identity = thread_identity(project.id, thread)
+        if identity not in selected and add_thread(key, ref, open_thread=name[:45], note=thread["note"][:80]):
+            selected.add(identity)
         if len(selected) == 3:
             break
 
@@ -344,7 +344,7 @@ def scene_target(row, role):
             "line": line}
 
 
-def payoff_targets(rows, scenes, chapters):
+def payoff_targets(rows, scenes, chapters, *, project_id, merges):
     """Find planted exchanges that a named, later payoff actually revisits."""
     from collections import defaultdict
     from context_builder import compact
@@ -356,11 +356,12 @@ def payoff_targets(rows, scenes, chapters):
         if row["kind"] != "threads":
             continue
         thread = row["item"]
-        name = thread["name"]
+        key = thread_identity(project_id, thread)
+        key = merges.get(key, key)
         if thread["status"] == "planted":
-            plants.setdefault(name, row)
-        elif thread["status"] == "resolved" and name in plants:
-            plant = plants.pop(name)
+            plants.setdefault(key, row)
+        elif thread["status"] == "resolved" and key in plants:
+            plant = plants.pop(key)
             chapter = plant["scope"][1]
             # Only take a cue on a line the planting cites. Avoid selecting an
             # unrelated scene solely because it occurs nearby.
@@ -376,7 +377,7 @@ def payoff_targets(rows, scenes, chapters):
                 later = next(r for r in thread["evidence"]
                              if r["chapter_id"] != chapter or r["start_line"] > role["line"])
                 cue = scene_target(item, role)
-                cue["payoff"] = {"id": row["id"], "thread": name[:55],
+                cue["payoff"] = {"id": row["id"], "thread": thread["name"][:55],
                                  "chapter": later["chapter_id"], "line": later["start_line"],
                                  "quote": later["quote"][:90]}
                 by_volume[members[chapter].get("volume_id")].append(cue)
@@ -395,7 +396,7 @@ def payoff_targets(rows, scenes, chapters):
     return chosen
 
 
-def add_revisit_targets(groups, movement, chapters):
+def add_revisit_targets(groups, movement, chapters, *, project_id="", merges=None):
     """Allocate separate space to evidenced payoffs and dramatic exchanges."""
     from collections import defaultdict
     from context_builder import compact
@@ -408,7 +409,7 @@ def add_revisit_targets(groups, movement, chapters):
     for row in rows:
         if row["kind"] == "beats" and "scene" in row["item"]:
             scenes[row["scope"][1]].append(row)
-    targets = payoff_targets(rows, scenes, chapters)
+    targets = payoff_targets(rows, scenes, chapters, project_id=project_id, merges=merges or {})
     choices = {}
     for key, items in scenes.items():
         part = next(i for i, m in enumerate(movement)

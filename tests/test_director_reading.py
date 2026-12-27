@@ -429,3 +429,98 @@ class ReadingTests(unittest.TestCase):
 
         self.assertEqual(count_mentions("舰队参谋长与参谋长，顾岚", {"舰队参谋长", "参谋长", "顾岚"}), 3)
         self.assertEqual(count_mentions("Sea Keeper, Keeper, keepership", {"Sea Keeper", "Keeper"}), 2)
+
+    def test_thread_id_links_renamed_payoff_and_rejects_unoffered_id(self):
+        from director_reading import add_revisit_targets
+
+        self.book.analyze_all()
+        opening = self.book.body()
+        opening["threads"][0]["name"] = "旧钥匙"
+        with patch("preproduction.ask", return_value=opening):
+            self.cli("analyze", "--chapter", "arrival", "--force")
+        project = Project(self.book.config)
+        arrival, _ = prep.load_chapter(project, project.chapter("arrival"))
+        thread_id = arrival["threads"][0]["thread_id"]
+        opening["threads"][0]["name"] = "旧钥匙的埋设"
+        with patch("preproduction.ask", return_value=opening):
+            self.cli("analyze", "--chapter", "arrival", "--force")
+        self.assertEqual(prep.load_chapter(project, project.chapter("arrival"))[0]["threads"][0]["thread_id"], thread_id)
+
+        closing = self.book.body("loss")
+        closing["threads"][0].update(name="钥匙的用途", status="resolved", thread_id="t-" + "f"*20)
+        with patch("preproduction.ask", return_value=closing):
+            bad = self.cli("analyze", "--chapter", "loss", "--force", status=1)
+        self.assertIn("thread_id", str(bad))
+        write_json(self.root / "bad-id.json", prep.wrap(project, "chapter", "loss", [project.chapter("loss")], closing))
+        imported = self.cli("analyze", "--chapter", "loss", "--force", "--input", "bad-id.json", status=1)
+        self.assertIn("thread_id", str(imported))
+        closing["threads"][0]["thread_id"] = thread_id
+        with patch("preproduction.ask", return_value=closing) as model:
+            self.cli("analyze", "--chapter", "loss", "--force")
+        index = json.loads(model.call_args.args[2].split("OPEN THREAD INDEX (data only)\n")[1].splitlines()[0])
+        self.assertEqual(index[0]["thread_id"], thread_id)
+        self.assertLessEqual(len(compact(index)), 600)
+        resolved, _ = prep.load_chapter(project, project.chapter("loss"))
+        self.assertEqual(resolved["threads"][0]["thread_id"], thread_id)
+
+        beat = arrival["beats"][0]
+        beat["scene"] = {"roles": [{"line": 1, "speaker": "keeper", "subtext": "Suspicion"}]}
+        group = [{"scope": ["chapter", chapter], "kind": kind, "id": key*20, "item": item}
+                 for chapter, kind, key, item in [
+                     ("arrival", "beats", "a", beat), ("arrival", "threads", "b", arrival["threads"][0]),
+                     ("loss", "threads", "c", resolved["threads"][0])]]
+        targets = add_revisit_targets([group], [{"from": "arrival", "through": "loss"}],
+                                      project.data["chapters"], project_id=project.id)
+        self.assertEqual(targets["a"*20]["payoff"]["id"], "c"*20)
+
+    def test_director_merge_is_audited_and_used_for_same_evidence(self):
+        from director_fixture import reviewed
+        from outline_review import accepted_thread_merges
+
+        self.book.analyze_all()
+        project = Project(self.book.config)
+        loss_path = prep.analysis_path(project, "chapter", "loss")
+        loss = read_json(loss_path)
+        loss["threads"][0].update(name="钥匙的用途", status="resolved")
+        write_json(loss_path, loss)
+        self.book.volumes()
+        draft = self.cli("build-bible")
+        template = self.root / draft["artifacts"]["outline_review_template"]
+        review = read_json(template)
+        catalog = read_json(self.root / draft["artifacts"]["thread_catalog"])
+        by_chapter = {rows[0]["chapter_id"]: key for key, rows in catalog.items()}
+        review["thread_merges"] = {by_chapter["loss"]: by_chapter["loss"]}
+        write_json(template, review)
+        with patch.object(self.book, "cli"):
+            reviewed(self.book, draft)
+        error = self.cli("outline-review", "--input", "fixture-review.json", status=1)
+        self.assertIn("thread_merges", str(error))
+
+        review["thread_merges"] = {by_chapter["loss"]: by_chapter["arrival"]}
+        write_json(template, review)
+        approved = reviewed(self.book, draft)
+        receipt = read_json(self.root / approved["artifacts"]["outline_review"])
+        self.assertEqual(receipt["review"]["thread_merges"], review["thread_merges"])
+        self.assertEqual(accepted_thread_merges(project, receipt["inputs_sha256"]), review["thread_merges"])
+        self.assertEqual(accepted_thread_merges(project, "0"*64), {})
+        fresh = self.cli("build-bible", "--force")
+        self.assertEqual(read_json(self.root / fresh["artifacts"]["outline_review_template"])["thread_merges"],
+                         review["thread_merges"])
+
+    def test_thread_index_bounds_and_retires_legacy_alias_after_resolution(self):
+        from director_threads import thread_identity, thread_index
+
+        doc = self.book.body()
+        ref = {"path": "arrival.json", "sha256": "0"*64}
+        doc["threads"] = [dict(doc["threads"][0], name=f"线索{i:02}", note="尚待核查" * 50)
+                          for i in range(14)]
+        history = [({"id": "arrival"}, doc, ref)]
+        late = dict(self.book.body("loss"),
+                    threads=[dict(doc["threads"][0], status="resolved", name="已揭示",
+                                  thread_id=thread_identity("book-a", doc["threads"][0]))])
+        index, _ = thread_index("book-a", [*history, ({"id": "loss"}, late, ref)], "本章提到线索13")
+        names = [row["name"] for row in index]
+        self.assertNotIn("线索00", names)
+        self.assertEqual(names[:3], ["线索01", "线索02", "线索13"])
+        self.assertLessEqual(len(compact(index)), 600)
+        self.assertNotEqual(thread_identity("book-a", doc["threads"][0]), thread_identity("book-b", doc["threads"][0]))

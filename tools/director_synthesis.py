@@ -200,7 +200,7 @@ def reuse_volumes(project, groups):
     return selected, coverage
 
 
-def synthesize_book(project, args, result, outline, groups, evidence):
+def synthesize_book(project, args, result, outline, groups, evidence, *, thread_merges=None):
     from model_client import route_binding
 
     if args.timeout <= 0:
@@ -212,7 +212,8 @@ def synthesize_book(project, args, result, outline, groups, evidence):
              if row["scope"][0] == "chapter" and row["kind"] == "beats"}
     for stage in movement:
         stage["id"] = turns[compact(stage["turn"])]
-    targets = add_revisit_targets(groups, movement, project.data["chapters"])
+    targets = add_revisit_targets(groups, movement, project.data["chapters"],
+                                  project_id=project.id, merges=thread_merges)
     payoffs = [target for target in targets.values() if "payoff" in target]
     from director_events import event_rows, packets, event_prompt, validate_packet, boundary, combine, overview
     event_mode = getattr(args, "event_chain", False)

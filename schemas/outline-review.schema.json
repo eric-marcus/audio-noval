@@ -11,6 +11,8 @@
     "reviewer": {"$ref": "#/$defs/text"}, "note": {"$ref": "#/$defs/text"},
     "core_roles": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"},
                    "contains": {"const": "narrator"}},
+    "thread_merges":{"type":"object","propertyNames":{"pattern":"^t-[a-f0-9]{20}$"},
+      "additionalProperties":{"type":"string","pattern":"^t-[a-f0-9]{20}$"}},
     "scene_notes":{"type":"object","additionalProperties":{"type":"array","items":{
       "type":"object","additionalProperties":false,"required":["beat_id","line","speaker","play","avoid"],
       "properties":{

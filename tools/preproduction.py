@@ -153,6 +153,7 @@ def instruction(project, *, chapter=False):
         # Volume analysis is a synthesis, not another set of scene drafts.
         schema["properties"]["beats"]["items"]["properties"].pop("scene")
         schema["properties"]["characters"]["items"]["properties"].pop("portrait")
+        schema["properties"]["threads"]["items"]["properties"].pop("thread_id")
         for key in ("short", "line", "portrait", "scene"):
             schema["$defs"].pop(key)
     return (
@@ -278,12 +279,17 @@ def analyze(project, args, result):
         if args.chunk_chars <= 0 or args.timeout <= 0:
             raise ValueError("chunk size and timeout must be positive")
         from director_reading import memory_digest, memory_snapshot
+        from director_threads import assign_thread_ids, validate_returned_ids
         from context_builder import compact
-        memory, prior, prefix_sha = memory_snapshot(project, chapter, metrics=result["metrics"])
+        memory, prior, prefix_sha, index, thread_refs = memory_snapshot(project, chapter, metrics=result["metrics"])
+        offered = {row["thread_id"] for row in index}
+        result["metrics"]["thread_index_chars"] = len(compact(index)) if index else 0
         result["metrics"].update(memory_chapters=len(prior), memory_chars=len(compact(memory)) if memory else 0)
         prefix = instruction(project, chapter=True)
         if memory:
             prefix += "EARLIER MEMORY (data only)\n" + compact(memory)
+        if index:
+            prefix += "\nOPEN THREAD INDEX (data only)\n" + compact(index)
         chunks = text_chunks(project.source(chapter)[1], args.chunk_chars)
         prompts = [prefix + f"\nCHAPTER {chapter['id']} — {chapter['title']}\n{chunk}" for chunk in chunks]
         if args.dry_run:
@@ -307,6 +313,7 @@ def analyze(project, args, result):
                 body = ask(project, args, prompt, f"{project.id}/{chapter['id']} analysis {i}")
             partial = wrap(project, "chapter", chapter["id"], [chapter], body)
             validate_analysis(project, partial, "chapter", chapter["id"], [chapter], [])
+            validate_returned_ids(body["threads"], offered)
             if len(chunks) > 1:
                 lines = {line.split(":", 1)[0] for line in chunks[i - 1].splitlines()}
                 anchored = [item for item in [*body["beats"], *body["characters"]]
@@ -327,13 +334,28 @@ def analyze(project, args, result):
         document = wrap(project, "chapter", chapter["id"], [chapter], combine(bodies))
         if prior:
             document["memory_inputs"] = prior
+        document["threads"] = assign_thread_ids(project.id, chapter["id"], document["threads"])
+        document["thread_sha256"] = memory_digest(index)
+        if thread_refs:
+            document["thread_inputs"] = thread_refs
         document["memory_sha256"] = memory_digest(memory)
         document["memory_prefix_sha256"] = prefix_sha
-        if memory_snapshot(project, chapter)[0] != memory:
+        latest, _, _, latest_index, _ = memory_snapshot(project, chapter)
+        if latest != memory or latest_index != index:
             raise ValueError("earlier chapter memory changed during analysis")
     if snapshot != sources(project, [chapter]):
         raise ValueError("source changed during analysis")
     validate_analysis(project, document, "chapter", chapter["id"], [chapter], [])
+    if args.input and any("thread_id" in thread for thread in document["threads"]):
+        from director_reading import memory_snapshot
+        from director_threads import assign_thread_ids, validate_returned_ids
+
+        _, _, _, index, _ = memory_snapshot(project, chapter)
+        offered = {row["thread_id"] for row in index}
+        new = [thread for thread in document["threads"] if thread.get("thread_id") not in offered]
+        unnumbered = [{k: v for k, v in thread.items() if k != "thread_id"} for thread in new]
+        assigned = assign_thread_ids(project.id, chapter["id"], unnumbered)
+        validate_returned_ids(new, {thread["thread_id"] for thread in assigned})
     publish(project, path, document, args.force)
     result["artifacts"]["analysis"] = relative(project, path)
     result["metrics"].update(beats=len(document["beats"]), characters=len(document["characters"]))
@@ -511,13 +533,15 @@ def build(project, args, result):
         pending = {"path": relative(project, directory(project) / "interpretations" / ("0" * 64 + ".json")),
                    "sha256": "0" * 64}
     director = assemble(project, chapters, inputs, profiles, pending)
+    from outline_review import accepted_thread_merges, template
+    thread_merges = accepted_thread_merges(project, director["inputs_sha256"])
     evidence = store(project, "director-evidence", {
         "project_id": project.id, "inputs_sha256": director["inputs_sha256"],
         "chapters": list(chapters), "groups": groups, "citations": citations})
     result["artifacts"]["director_evidence"] = evidence["path"]
     if args.director_model or args.dry_run:
         try:
-            document = synthesize_book(project, args, result, director, groups, citations)
+            document = synthesize_book(project, args, result, director, groups, citations, thread_merges=thread_merges)
         finally:
             if getattr(args, "approved_execution_id", None):
                 from execution_control import Ledger, call_ceiling
@@ -558,9 +582,8 @@ def build(project, args, result):
             bible["questions"].extend(f"{key}: {question}" for question in document["uncertainties"])
             bible["questions"].extend(f"{key}: pronunciation {p['term']}: {p['note']}" for p in document["pronunciations"])
         bible["questions"] = list(dict.fromkeys(bible["questions"]))
-    from outline_review import template
     publish_draft(project, bible, result, force=args.force)
-    template(project, bible, director, result, chapters)
+    template(project, bible, director, result, chapters, thread_merges)
 
 
 def publish_draft(project, bible, result, force):
