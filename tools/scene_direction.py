@@ -84,6 +84,24 @@ def span_runs(rows, scene_id, span):
             and any(span["setup_segment"] <= index <= span["response_segment"] for index in row["segments"])]
 
 
+def _listening_sensitive(segment):
+    """Recognize actual structured controls and a validated dialogue edit, not intent alone."""
+    delivery = segment.get("delivery") or {}
+    if set(delivery) == {"action"} and delivery["action"] in ("warn", "urgent"):
+        return True
+    if set(delivery) == {"focus", "effect"} and delivery["effect"] in ("fast", "soft"):
+        focus = delivery["focus"]
+        text = segment.get("text", "")
+        if (isinstance(focus, str) and focus.strip() and text.find(focus) >= 0
+                and text.find(focus) == text.rfind(focus)):
+            return True
+    edit = segment.get("particle")
+    # The caller's plan validation has already checked source and authorization.
+    return (isinstance(edit, dict) and segment.get("speaker") != "narrator"
+            and isinstance(edit.get("original"), str) and bool(edit["original"])
+            and edit["original"] != segment.get("text"))
+
+
 def focus_runs(plan, manifest):
     """Select one review target for each priority scene, up to the chapter cap."""
     rows = defaultdict(list)
@@ -91,7 +109,11 @@ def focus_runs(plan, manifest):
         rows[run["id"].split("#", 1)[0]].append(run)
 
     priorities = {"climax": 0, "turn": 1, "rising_tension": 2,
-                  "emotional_shift": 3, "expressive_delivery": 4, "review_span": 5}
+                  "emotional_shift": 3, "expressive_delivery": 4, "review_span": 5,
+                  "listening_sensitive": 6}
+    # The listening study covered Chinese dialogue. Preflight and final renders
+    # use the same approved plan and segment mapping (not new voice permissions).
+    chinese = (plan.get("language") or "").replace("_", "-").split("-")[0].lower() == "zh"
     selected = []
     for position, scene in enumerate(plan["scenes"]):
         scene_runs = rows[scene["id"]]
@@ -124,6 +146,14 @@ def focus_runs(plan, manifest):
                 "run_ids": [run["id"] for run in span_runs(scene_runs, scene["id"], span)],
             }))
             continue
+        if reason is None and chinese:
+            sensitive = {index for index, segment in enumerate(scene["segments"], 1)
+                         if _listening_sensitive(segment)}
+            # Do not spend a focus slot on an unrelated pivot or failed take.
+            # This is lower priority than every existing focus and explicit span.
+            eligible = [run for run in eligible if sensitive.intersection(run["segments"])]
+            if eligible:
+                reason = "listening_sensitive"
         if reason is None:
             continue
 

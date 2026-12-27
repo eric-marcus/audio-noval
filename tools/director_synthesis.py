@@ -4,7 +4,7 @@ from itertools import groupby
 
 from context_builder import compact
 from director_outline import beat
-from director_reading import add_revisit_targets, payoff_batches, validate_revisits
+from director_reading import add_revisit_targets, listening_director_guidance, payoff_batches, validate_revisits
 from execution_control import Ledger, Paused, call_ceiling, digest, limits
 from pipeline_contract import atomic_write, local_path, read_json, sha256, validate_schema, write_json
 from preproduction import ask, directory, file_ref, save_prompts
@@ -132,6 +132,7 @@ def prompt(project, rows, movement=None, *, events=None):
             '{"theme":"...","narration":"...","findings":[...],"uncertainties":[],'
             '"movements":[{"from":"...","through":"...","subtext":"...","delivery":"...","evidence":["..."]}]}.\n'
         )
+        instructions += listening_director_guidance(project)
         if any("look_back" in stage for stage in movement):
             instructions += (
                 'Revisit look_back exchanges in light of later evidence. If the reading changes, add a '

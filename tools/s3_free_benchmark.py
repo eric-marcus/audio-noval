@@ -296,12 +296,19 @@ def writer_prompt(project, active):
         if controls:
             allowed[speaker] = {"action": [c for c in controls if c in s3_free.ACTIONS],
                                 "effect": [c for c in controls if c in s3_free.TAGS]}
+    advisory = ""
+    from director_reading import uses_chinese_s3
+    if uses_chinese_s3(project):
+        from listening_baseline import writer_guidance
+        advisory = ("Advisory only: source, line-specific approved cues, "
+                    "the per-speaker allowlist and the dialogue-edit switch remain authoritative. "
+                    + writer_guidance(allowed, particles=bool(project.data.get("dialogue_particles"))) + "\n")
     return ("No direction, intensity, provider tags or phonemes. Omit delivery unless verified for this speaker. "
             "Use only one allowed action OR one allowed effect with focus (unique exact substring). "
             "Allowed delivery by speaker: " + json.dumps(allowed, ensure_ascii=False) + ". "
             "For an audible arc add performance.review_span {setup_segment,pivot_segment,response_segment} "
             "in increasing 1-based scene order. For a pivot without delivery explain performance.delivery_exception. "
-            "Keep segments under 1200 UTF-8 bytes.\n")
+            "Keep segments under 1200 UTF-8 bytes.\n" + advisory)
 
 
 def check_generated(project, segments):

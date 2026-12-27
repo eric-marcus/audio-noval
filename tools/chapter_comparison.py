@@ -135,6 +135,14 @@ def template(label, info, run, audio):
             'observations': {axis: {'start': None, 'end': None, 'note': '', 'problem': None} for axis in AXES}}
 
 
+def comparison_criteria(plan, run):
+    criteria = dict(CRITERIA)
+    if machine_quality._uses_listening_baseline(plan, run):
+        from listening_baseline import review_guidance
+        criteria["acting"] += " 两版共用的听审经验提示：" + review_guidance()
+    return criteria
+
+
 def prepare(project, items, contract, folder, command, result):
     if not command:
         raise ValueError('supply a trusted local --asr-command for both versions')
@@ -166,8 +174,10 @@ def prepare(project, items, contract, folder, command, result):
         if file_sha256(dest) != row['audio_sha256']:
             raise ValueError('anonymous audio changed')
     write_json(folder / 'blind/template.json', ballot)
-    write_json(folder / 'blind/criteria.json', CRITERIA)
-    first, chapter = items['baseline'][:2]
+    first, chapter, _, plan, run, _ = items['baseline']
+    # Both renders have identical language and render conditions by inspect().
+    # Add only symmetric criteria; never expose the version mapping or old winners.
+    write_json(folder / 'blind/criteria.json', comparison_criteria(plan, run))
     write_json(folder / 'blind/source.json', {'lines': first.source(chapter)[1].splitlines(),
                                              'windows': contract['spec'].get('windows', {})})
     key = {'contract': contract, 'mapping': mapping, 'qc': reports, 'template': digest(ballot),
@@ -230,13 +240,13 @@ def score(project, folder, items, key, original, review, result):
     independent = all(set(v['assets'].values()) - set(key['contract']['shared_recordings'])
                       for v in key['contract']['versions'].values())
     regression = any(observations['candidate'][k]['problem'] and not observations['baseline'][k]['problem']
-                     for k in ('reveal', 'continuity'))
+                     for k in AXES)
     if any(blockers.values()) or regression:
         decision = 'rework'
     elif key['contract']['spec']['mode'] == 'voice':
         decision = 'voice_only'
     elif independent and preference == 'candidate' and not any(
-            observations['candidate'][k]['problem'] for k in ('reveal', 'continuity')):
+            observations['candidate'][k]['problem'] for k in AXES):
         decision = 'expand_pilot'
     else:
         decision = 'insufficient_evidence'

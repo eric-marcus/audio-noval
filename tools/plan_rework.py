@@ -58,6 +58,9 @@ def apply(project, chapter, base, base_sha, patch, allowed=None):
         if allowed is not None and {"speaker", "direction", "delivery"} & operation["changes"].keys():
             from s3_free_benchmark import check_generated
             check_generated(project, [changed])
+        if allowed is not None and {"text", "particle"} & operation["changes"].keys():
+            from render_listening import validate_generated_particles
+            validate_generated_particles(project, [changed])
         scene["segments"][index] = changed
         if changed["speaker"] != original["speaker"]:
             speaker_edits[scene["id"]] = scene

@@ -51,11 +51,23 @@ def create_project(root, project_id, title, language):
     source = root / "sources" / "chapter-001.txt"
     no_overwrite(config)
     no_overwrite(source)
+    # Chinese books use the evidence-aware strict compiler from creation.
+    # Never migrate existing projects or change their approved audio implicitly.
+    from fish_audiobook import base_language
+    strict = base_language(language) == "zh"
+    render_config = root / "render-s3-free.json"
+    if strict:
+        no_overwrite(render_config)
     # Construct a complete but uncast project: null voice IDs block generation
     # and rendering until the user has supplied approved provider IDs.
     data = starter(project_id, title, language)
+    if strict:
+        data["render"]["config"] = render_config.name
+        data["rules"][-1] = "Preserve narration verbatim. Use only verified structured delivery for the current voice when needed."
     from pipeline_contract import validate_schema
     validate_schema(data, "project")
+    if strict:
+        atomic_write(render_config, (HERE.parent / "config" / "s3_free.json").read_bytes())
     atomic_write(source, (title + "\n\nReplace this text with your first chapter.\n").encode())
     write_json(config, data)
     return config
@@ -327,6 +339,8 @@ def operate(args, project, chapter, result):
                 partial = normalize_body(project, body)
                 from s3_free_benchmark import check_generated
                 check_generated(project, (seg for sc in partial["scenes"] for seg in sc["segments"]))
+                from render_listening import validate_generated_particles
+                validate_generated_particles(project, (seg for sc in partial["scenes"] for seg in sc["segments"]))
                 if partial["language"] != project.data["language"]:
                     raise ValueError("model returned the wrong language")
                 for index, scene in enumerate(partial["scenes"], 1):
@@ -465,6 +479,12 @@ def operate(args, project, chapter, result):
             trace = requests.with_suffix(".delivery-trace.md")
             atomic_write(trace, review_markdown(request_document, plan_sha).encode())
             result["artifacts"]["delivery_trace_review"] = output_artifact(project, trace)
+        # Diagnostic only: imported/manual/archived plans retain their
+        # explicit editorial authority. This cannot alter compiled requests,
+        # the provider reservation, or a previously approved plan.
+        from render_listening import alignment
+        if (listening := alignment(project, plan, _cfg, model)) is not None:
+            result["metrics"]["listening_alignment"] = listening
         result["metrics"].update(impact=impact, baseline=baseline_reference,
                                   cached=len(runs) - len(impact["synthesize_runs"]),
                                   to_synthesize=len(impact["synthesize_runs"]))
@@ -627,6 +647,7 @@ def main(argv=None):
         if action == "batch-migrate":
             cmd.add_argument("--to", help="target auto-produce or director preview SHA, omit for script route")
     sub.add_parser("cost-report").add_argument("--project", required=True, type=Path)
+    sub.add_parser("listening-baseline", help="verify the archived human listening evidence offline")
     compare = sub.add_parser("chapter-comparison", help="blind local review of two completed renders")
     compare.add_argument("--project", required=True, type=Path)
     compare.add_argument("--chapter", required=True)
@@ -895,7 +916,10 @@ def main(argv=None):
               "chapter_id": getattr(args, "chapter", None), "artifacts": {}, "metrics": {}, "errors": []}
     project = None
     try:
-        if args.command in ("init", "init-book"):
+        if args.command == "listening-baseline":
+            from listening_baseline import report
+            result["metrics"].update(requests=0, baseline=report())
+        elif args.command in ("init", "init-book"):
             config = init(args) if args.command == "init" else init_book(args)
             project = Project(config)
             result["artifacts"]["project"] = str(config)
@@ -923,7 +947,8 @@ def main(argv=None):
                 project = Project(args.project)
                 chapter = project.chapter(args.chapter) if getattr(args, "chapter", None) is not None else None
                 operate(args, project, chapter, result)
-        result["project_id"] = project.id
+        if project:
+            result["project_id"] = project.id
     except Paused as exc:
         result["status"] = "partial"
         result["metrics"]["paused"] = True
