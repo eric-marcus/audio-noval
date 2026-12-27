@@ -39,15 +39,22 @@ def retrieve(project, history, text, metrics, *, anchors=(), limit=1800):
                 group = ("event", hits)
             else:
                 group = (row["kind"], row["key"])
-            groups.setdefault(group, []).append(dict(row, analysis_sha256=ref["sha256"]))
-    selected, candidates = [], []
-    for rows in groups.values():
-        if rows[0]["kind"] != "event" and not any(
-                matches(term, text) for row in rows for term in row["terms"] if len(term) >= 2):
-            continue
-        changes = [b for a, b in zip(rows, rows[1:-1]) if
-                   a.get("relationships") != b.get("relationships") or a["state"] != b["state"]]
-        candidates.append([rows[0], rows[-1], *reversed(changes)])
+            # Only three ranks fit the recall policy. Retain the latest interior
+            # change, even if the term that matched came from a discarded row.
+            item = dict(row, analysis_sha256=ref["sha256"])
+            state = groups.setdefault(group, {"first": item, "last": None, "matched": False})
+            if not state["matched"]:
+                state["matched"] = row["kind"] == "event" or any(
+                    matches(term, text) for term in row["terms"] if len(term) >= 2)
+            previous = state["last"]
+            if state.get("changed"):
+                state["middle"] = previous
+            state["changed"] = previous is not None and (
+                previous.get("relationships") != row.get("relationships") or previous["state"] != row["state"])
+            state["last"] = item
+    selected = []
+    candidates = [[state[k] for k in ("first", "last", "middle") if k in state]
+                  for state in groups.values() if state["matched"]]
     candidates.sort(key=lambda rows: (rows[0]["kind"] != "event", rows[0]["kind"] != "thread"))
     for rank in range(3):
         for rows in candidates:

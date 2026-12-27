@@ -4,7 +4,7 @@ import os
 import preproduction as prep
 from director_episodes import episodes, retrieve
 from director_reading import checked_history, memory_digest, prior_chapters, project_memory
-from director_semantic_review import CHECKS, RUBRIC, check_review, validate
+from director_semantic_review import CHECKS, RUBRIC, check_review, require_spans, validate
 from director_synthesis import checked, store
 from director_threads import assign_thread_ids, index_from_open_threads, open_threads, validate_returned_ids
 from execution_control import digest
@@ -35,7 +35,20 @@ def body_document(project, chapter, body):
 def review_fields(project, chapter, doc):
     warnings = []
     validate(doc, project.source(chapter)[1].splitlines(), warnings=warnings)
-    return {"checks": [*CHECKS, *(["future_terms"] if warnings else [])],
+    extra = ["future_terms"] if warnings else []
+    if any(w.get("reason") == "unit_unverified" for w in warnings):
+        extra.append("numeric_units")
+    # Route paraphrase risks to an independent reader even when lexical matches are empty.
+    scopes = {
+        "negative_cues": {r["line"] for b in doc["beats"] for r in b.get("scene", {}).get("roles", [])
+                          if r.get("avoid")},
+        "voice_cutoffs": {c["as_of_line"] for c in doc["characters"] if c.get("as_of_line")},
+        "pov": {min(r["start_line"] for r in b["evidence"]) for b in doc["beats"] if "scene" in b},
+    }
+    for key, numbers in scopes.items():
+        if numbers:
+            extra.append(key + "@" + ",".join(map(str, sorted(numbers))))
+    return {"checks": [*CHECKS, *extra],
             "warnings": warnings, "rubric": RUBRIC}
 
 
@@ -56,7 +69,7 @@ def ordered(project, chapter, request, metrics):
     doc = body_document(project, chapter, draft["body"])
     checks = review_fields(project, chapter, doc)
     check_review(request["source_review"], digest([source, draft["body"], draft["author"], checks]),
-                 draft["author"], checks["checks"])
+                 draft["author"], checks["checks"], line_count=len(project.source(chapter)[1].splitlines()))
     validate_returned_ids(draft["body"]["threads"], set())
     prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter), require_all=True)
     history = prefix.values()
@@ -103,9 +116,18 @@ def candidate(project, chapter, request, metrics):
     doc.update(memory_sha256=memory_digest(order["memory"]), memory_prefix_sha256=order["prefix"],
                thread_sha256=memory_digest(index), memory_snapshot=store(project, "memory-snapshots",
                {"memory": order["memory"], "thread_index": index}))
-    for role in (r for beat in doc["beats"] for r in beat.get("scene", {}).get("roles", [])):
-        if "mode" not in role or "listener_status" not in role:
-            raise ValueError("review requires explicit mode and listener_status")
+    lines = project.source(chapter)[1].splitlines()
+    speakers = {}
+    for beat in doc["beats"]:
+        annotated = {s["line"] for s in beat.get("spans", [])}
+        for role in beat.get("scene", {}).get("roles", []):
+            if "mode" not in role or "listener_status" not in role:
+                raise ValueError("review requires explicit mode and listener_status")
+            line = role["line"]
+            if line not in annotated and role["speaker"] != "unknown":
+                require_spans(lines[line-1], line)
+                if speakers.setdefault(line, role["speaker"]) != role["speaker"]:
+                    raise ValueError(f"multiple speakers require explicit spans L{line}")
     shard = store(project, "episodes", list(episodes(project.id, chapter["id"], doc)))
     return {"stage": "review", "request": request, "episodes": shard, "links": links,
             "target": digest([doc, request, shard, RUBRIC]), "document": doc,
@@ -166,7 +188,8 @@ def run_stage(project, args, result):
         data = candidate(project, chapter, saved["request"], metrics)
         if digest(saved) != digest(data):
             raise ValueError("stale semantic packet")
-        check_review(request["review"], data["target"], data["author"], data["checks"])
+        check_review(request["review"], data["target"], data["author"], data["checks"],
+                     line_count=len(project.source(chapter)[1].splitlines()))
         doc = data["document"]
         doc["semantic_review"] = store(project, "semantic-reviews", {
             **request, "author": data["author"], "episodes": data["episodes"]})

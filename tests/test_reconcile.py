@@ -93,6 +93,63 @@ class Continuity(unittest.TestCase):
             obj[key] = good
             self.validate()
 
+    def test_recipient_needs_address_not_same_line_cooccurrence(self):
+        beat = self.doc["beats"][0]
+        self.role.update(listener_status="confirmed", recipient_evidence=[beat["evidence"][1]])
+        self.validate()
+        self.role["recipient_evidence"] = [dict(beat["evidence"][1], quote="阿云")]
+        with self.assertRaisesRegex(ValueError, "direct address"):
+            self.validate()
+
+    def test_numeric_units_and_review_lines(self):
+        from director_reconcile import review_fields
+        self.case.file.write_text(self.case.file.read_text() + "表上只写着18。\n")
+        self.doc["sources"] = prep.sources(self.project, [self.chapter])
+        self.doc["summary"] = "记录为18年"
+        with self.assertRaisesRegex(ValueError, "numeric unit"):
+            self.validate()
+        packet = review_fields(self.project, self.chapter, self.doc)
+        for key in ("numeric_units", "negative_cues@2", "pov@1", "voice_cutoffs@1"):
+            self.assertIn(key, packet["checks"])
+        self.doc["summary"] = "记录为18，单位未明"
+        self.validate()
+
+    def test_review_rejects_placeholder_repetition_and_missing_risk_lines(self):
+        from director_semantic_review import check_review
+        keys = ("identity", "negative_cues@1,2")
+        for checks in [dict.fromkeys(keys, "x"), dict.fromkeys(keys, "L1 L2 无提前泄露"),
+                       dict(zip(keys, ("L1 身份尚未明确", "L2 无提前泄露"))),
+                       dict(zip(keys, ("L3 身份尚未明确", "L1 L2 无提前泄露")))]:
+            review = dict(target="x", reviewer="reviewer", decision="approved", checks=checks)
+            with self.assertRaisesRegex(ValueError, "independent"):
+                check_review(review, "x", "writer", keys, line_count=2)
+        review["checks"]["identity"] = "L1 身份尚未明确"
+        check_review(review, "x", "writer", keys, line_count=2)
+
+    def test_whole_line_and_window_isolation(self):
+        from director_semantic_review import attribution, validate_voices
+        source = "门开了。\n等一下。"
+        role = dict(line=2, speaker="unknown", mode="dialogue", listener_status="unknown")
+        doc = {"beats":[{"scene":{"roles":[role]}}]}
+        self.assertEqual(attribution(doc, 1, 1), [])
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            attribution(doc, 2, 2)
+        role["speaker"] = "narrator"
+        segment = dict(speaker="other", text=source)
+        plan = {"scenes":[{"segments":[segment]}]}
+        with self.assertRaisesRegex(ValueError, "speaker"):
+            validate_voices(doc, source, plan, {})
+        segment["speaker"] = "narrator"
+        validate_voices(doc, source, plan, {})
+
+    def test_mixed_quotes_require_spans(self):
+        from director_semantic_review import require_spans
+        for line in ['“慢点。”', '"Wait."', '只有旁白。']:
+            require_spans(line, 1)
+        for line in ['他低声说：“慢点。”', '"Wait," she said.', '「慢点。」他回头。']:
+            with self.assertRaisesRegex(ValueError, "spans"):
+                require_spans(line, 1)
+
     def test_unknown_recipient_and_inner(self):
         self.role["listener_status"] = "confirmed"
         with self.assertRaisesRegex(ValueError, "evidence"):
@@ -156,7 +213,7 @@ class Ordered(unittest.TestCase):
     def approval(self, ref):
         packet = fixture.read_json(self.book.root / ref["path"])
         return {"target": packet["target"], "reviewer": "checker", "decision": "approved",
-                "checks": {k:"synthetic evidence L1" for k in packet["checks"]}}
+                "checks": {k:f"synthetic {k} evidence L1" for k in packet["checks"]}}
 
     def draft(self, chapter):
         key = self.run_step("source", chapter)["source_key"]
@@ -188,6 +245,20 @@ class Ordered(unittest.TestCase):
         doc["summary"] = "mutated"
         fixture.write_json(path, doc)
         self.assertIn("stale", self.run_step("accept", "loss", accept, 1))
+
+    def test_accept_lock_contention_is_retryable(self):
+        import fcntl
+        project = fixture.Project(self.book.config)
+        directory = project.output / ".locks"
+        directory.mkdir(parents=True, exist_ok=True)
+        with (directory / "project.lock").open("a") as lock, fixture.patch("audiobook.time.sleep") as sleep:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            result = self.book.cli("analyze", "--chapter", "arrival", "--stage", "accept",
+                                   "--input", "not-read.json", status=3)
+            self.assertEqual(sleep.call_count, 3)
+            self.assertEqual(result["metrics"]["pause_reason"], "lock_busy")
+            self.assertTrue(result["metrics"]["retryable"])
+            self.assertEqual(result["metrics"]["resume_stage"], "accept")
 
     def test_dispatch_cache(self):
         with fixture.patch.object(prep, "ask", return_value=self.book.body()) as ask:
@@ -222,6 +293,13 @@ class Ordered(unittest.TestCase):
         rows = retrieve(project, history, "keeper", {})
         self.assertEqual([r["chapter"] for r in rows], ["1", "501", "225"])
         self.assertLessEqual(len(compact(rows)), 1800)
+        for i in range(4):
+            body = self.book.body()
+            body["characters"][0]["relationships"] = [f"new relation {i}"]
+            body["characters"][0]["aliases"] = ["discarded"] if i == 0 else []
+            history.append(({"id": str(i)}, body, {"sha256": str(i)*20}))
+        self.assertEqual([r["chapter"] for r in retrieve(project, history, "discarded", {})],
+                         ["1", "3", "2"])
         self.assertEqual(retrieve(project, history, "unrelated", {}), [])
         self.assertEqual(retrieve(project, history, "keeper", {}, limit=8), [])
         self.assertEqual(retrieve(project, history, "harbor", {}, anchors=["harbor"])[0]["kind"], "event")

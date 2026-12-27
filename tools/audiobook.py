@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import uuid
 from contextlib import ExitStack
 from pathlib import Path
@@ -629,6 +630,24 @@ def operate(args, project, chapter, result):
         result["metrics"]["flagged"] = read_json(out / "qc.json")["flagged"]
 
 
+def acquire_lock(handle, mode, args, result, scope):
+    import fcntl
+    staged = getattr(args, "stage", None) in ("source", "order", "review", "accept")
+    delays = (0.05, 0.1, 0.2) if staged else ()
+    for attempt in range(len(delays) + 1):
+        try:
+            fcntl.flock(handle, mode | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if attempt == len(delays):
+                if not staged:
+                    raise
+                result["metrics"].update(lock_scope=scope, lock_attempts=attempt+1,
+                                         retryable=True, resume_stage=args.stage)
+                raise Paused("lock_busy: retry the same stage with unchanged input") from None
+            time.sleep(delays[attempt])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -958,10 +977,10 @@ def main(argv=None):
                     # Cancellation uses only the ledger write lock so an active coordinator
                     # cannot prevent the operator from freezing subsequent dispatches.
                     if args.command != "batch-cancel":
-                        fcntl.flock(lock, mode | fcntl.LOCK_NB)
+                        acquire_lock(lock, mode, args, result, "project")
                     if chapter:
                         chapter_lock = stack.enter_context((project.output / ".locks" / f"{args.chapter}.lock").open("a"))
-                        fcntl.flock(chapter_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        acquire_lock(chapter_lock, fcntl.LOCK_EX, args, result, "chapter")
                 except BlockingIOError:
                     raise ValueError("chapter is already being processed")
                 project = Project(args.project)

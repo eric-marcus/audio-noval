@@ -37,7 +37,9 @@ Set identity_status=unknown for unnamed snapshots (use a neutral description, no
 Mark focal snapshots with focal_actor=true. Set scene.focus_status=unknown and use a neutral POV for an unresolved focal actor,
 even if another named person speaks. Keep event attribution neutral when speaker is unknown.
 Split beats at identity revelations. Evidence must establish each name before use.
-Never mention future facts even in negative instructions. Voice traits require evidence by as_of_line.
+Confirmed listeners need a single-line direct address quote on the cue line. Otherwise omit to.
+Without spans, a cue with mode assigns its speaker the entire line. Use full spans for mixed voices.
+Preserve bare numbers without guessing a unit. Never mention future facts even in negative instructions. Voice traits require evidence by as_of_line.
 Give an optional public intent (the immediate outward tactic, never the secret want).
 play and avoid are public, concrete audible actions valid on that line alone, with no reasons,
 hidden identities, future knowledge, provider tags, or invented dialogue. Other fields are private.
