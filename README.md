@@ -55,7 +55,7 @@ python tools/audiobook.py init books/my-book --id my-book --title '我的书' --
 
 `init-book` 默认写到仓库根目录，可用 `--root <目录>` 覆盖 books 父目录。后续所有命令用 `--project books/<id>/project.json` 指向对应书，互不串文件。
 
-编辑 `books/my-book/project.json`：用 `split-source` 接入完整 TXT，或用 `index-sources` 扫描已有章节。角色和音色不用预先手填齐，初始 narrator ID 为 `null`。新项目默认正式模式，分析模型提出声音画像，先通过[总导演 V3](docs/PREPRODUCTION.md#总导演-v3) 核定全书总纲，再试镜和选声，确认后由 `approve-bible` 回填音色与别名；首章测试显式选择 test 模式。章节 ID 使用英文、数字、下划线或连字符；标题和说话人支持 Unicode。
+编辑 `books/my-book/project.json`：用 `split-source` 接入完整 TXT，或用 `index-sources` 扫描已有章节。角色和音色不用预先手填齐，初始 narrator ID 为 `null`。新项目默认正式模式，分析模型提出声音画像，先通过[事件驱动总导演](docs/PREPRODUCTION.md#总导演-v3) 核定全书事件链及精华总纲，再通过[AI 自主真实试镜](docs/CASTING.md) 筛选角色声音（人工可选覆盖），确认后由 `approve-bible` 锁声及别名；首章测试显式选择 test 模式。章节 ID 使用英文、数字、下划线或连字符；标题和说话人支持 Unicode。
 
 所有文件路径相对于 **project.json 所在目录**，与调用命令时的目录无关。原文是 UTF-8 `.txt`，一条章节记录对应一个文件。路径不能逃出项目目录，输出目录不能包含原文或项目配置。某章的 source 引用缺失时命令会报错并指出章节 ID 与缺失路径。
 

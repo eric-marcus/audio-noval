@@ -19,7 +19,8 @@
     "questions": {"type": "array", "items": {"type": "string"}},
     "director_evidence": {"$ref": "#/$defs/ref"},
     "outline": {"$ref": "#/$defs/ref"},
-    "voice_catalog": {"$ref": "#/$defs/ref"}
+    "voice_catalog": {"$ref": "#/$defs/ref"},
+    "casting_decision": {"$ref": "#/$defs/ref"}
   },
   "allOf": [{"if": {"properties": {"schema_version": {"enum": ["1.1", "1.2"]}}}, "then": {
     "required": ["questions"],

@@ -7,6 +7,15 @@
     "schema_version": {"enum":["1.0","2.0","3.0"]}, "project_id": {"type":"string"}, "role": {"const":"director_only"},
     "theme": {"type":"string"}, "findings":{"type":"array"},
     "core_roles":{"type":"array","items":{"type":"string"},"contains":{"const":"narrator"}},
+    "event_chain": {"$ref":"#/$defs/file"},
+    "event_overview": {"type":"object","additionalProperties":false,
+      "required":["count","omitted","events"],
+      "properties":{"count":{"type":"integer","minimum":1},"omitted":{"type":"integer","minimum":0},
+        "events":{"type":"array","items":{"type":"object","additionalProperties":false,
+          "required":["id","title","importance","start","end","participants","cause","actions","discoveries","outcome","next_link"],
+          "properties":{"id":{"type":"string","pattern":"^[0-9a-f]{20}$"},"title":{"type":"string"},"importance":{"type":"integer","minimum":1,"maximum":3},
+            "start":{"$ref":"#/$defs/at"},"end":{"$ref":"#/$defs/at"},
+            "participants":{"type":"string"},"cause":{"type":"string"},"actions":{"type":"string"},"discoveries":{"type":"string"},"outcome":{"type":"string"},"next_link":{"type":"string"}}}}}},
     "profiles": {"$ref":"#/$defs/file"},
     "interpretation": {"$ref":"#/$defs/interpretation"},
     "inputs_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"}, "chapters": {"type":"integer","minimum":1},
@@ -38,6 +47,7 @@
     }},
     "omitted":{"type":"object","required":["movement","characters","threads"], "additionalProperties":{"type":"integer","minimum":0}}
   },
+  "dependentRequired":{"event_chain":["event_overview"],"event_overview":["event_chain"]},
   "if":{"properties":{"schema_version":{"enum":["2.0","3.0"]}}},
   "then":{
     "required":["profiles"],

@@ -64,11 +64,16 @@ class ContextBuilder:
         outline = (self.bible or {}).get("outline")
         self.directed = False
         self.performance_guidance = []
+        self.event_chain = None
+        self.event_chain_ref = None
         if outline:
             from director_synthesis import checked
             outline = checked(project, outline)
             version = outline["schema_version"]
             self.directed = version in ("2.0", "3.0")
+            if "event_chain" in outline:
+                self.event_chain_ref = outline["event_chain"]
+                self.event_chain = checked(project, self.event_chain_ref)
             if version == "3.0":
                 review = checked(project, outline["interpretation"])["review"]
                 self.performance_guidance = review.get("performance_guidance", [])
@@ -263,6 +268,14 @@ class ContextBuilder:
             if description:
                 candidates.append({"kind": "voice_brief", "speaker": name, "description": description})
         candidates.extend(approved_direction(self.performance_guidance, chapter["id"], start, end))
+        if self.event_chain is not None:
+            from director_events import local_context
+            from execution_control import digest
+            ref = self.analysis_refs.get(chapter["id"])
+            summaries = {digest([ref, "beats", i])[:20]: beat["event"]
+                         for i, beat in enumerate(doc["beats"])} if doc and ref else {}
+            candidates.extend(local_context(self.event_chain, chapter["id"], start, end, summaries))
+            references.append({"kind": "event_chain", "path": self.event_chain_ref["path"]})
         beats = []
         if doc:
             for beat in doc["beats"]:

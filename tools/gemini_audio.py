@@ -101,3 +101,51 @@ def evaluate(prompt, clip, *, before_send):
     if len(raw) > 131072:
         raise GeminiError("Oversized Gemini response", "invalid_response")
     return _parse(raw, key)
+
+
+def evaluate_casting(prompt, clips, *, model, before_send):
+    """Native audio casting on an explicitly configured Gemini model.
+
+    Multiple complete PCM clips carry ordered blind slot labels in the request
+    prompt. Record the actual modelVersion: do not silently retry on a different
+    model or hide a provider-resolved alias.
+    """
+    import re
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', model or ''):
+        raise GeminiError('Invalid casting audio model', 'invalid_request')
+    key = os.environ.get('GEMINI_API_KEY', '').strip()
+    if not key or not key.isascii() or not key.isprintable():
+        raise GeminiError('GEMINI_API_KEY required', 'auth')
+    if not clips or len(prompt.encode()) > 32768 or sum(p.stat().st_size for p in clips)>MAX_AUDIO_BYTES:
+        raise GeminiError('Casting audio or prompt exceeds transport limits', 'invalid_request')
+    body={'contents':[{'role':'user','parts':[{'text':prompt}, *({'inlineData':_audio(p)} for p in clips)]}],
+          'generationConfig':{'temperature':0,'candidateCount':1,'maxOutputTokens':4096,'responseMimeType':'application/json'}}
+    url=f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
+    request=urllib.request.Request(url,data=json.dumps(body,ensure_ascii=False).encode(),
+                     headers={'Content-Type':'application/json','x-goog-api-key':key})
+    before_send()
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request,timeout=90) as response:
+            raw=response.read(131073)
+        if len(raw)>131072:
+            raise ValueError
+    except urllib.error.HTTPError as exc:
+        kind={401:'auth',403:'auth',429:'quota',400:'invalid_request'}.get(exc.code,'unavailable')
+        raise GeminiError(f'Gemini HTTP {exc.code}',kind) from None
+    except (OSError,http.client.HTTPException,ValueError):
+        raise GeminiError('Casting audio transport failed','unavailable') from None
+    try:
+        obj=json.loads(raw)
+        candidate,=obj['candidates']
+        if candidate['finishReason']!='STOP' or not isinstance(obj.get('modelVersion'),str) or not obj['modelVersion'].strip():
+            raise ValueError
+        value=json.loads(''.join(part['text'] for part in candidate['content']['parts'] if not part.get('thought')))
+        if not isinstance(value,dict) or key in json.dumps(value,ensure_ascii=False):
+            raise ValueError
+        usage=obj.get('usageMetadata',{})
+        counts={k:usage[k] for k in ('promptTokenCount','candidatesTokenCount','thoughtsTokenCount','totalTokenCount','cachedContentTokenCount') if k in usage}
+        if any(type(n) is not int or n<0 for n in counts.values()):
+            raise ValueError
+        return {'answer':value,'model_version':obj['modelVersion'],'usage':counts}
+    except (ValueError,KeyError,TypeError,AttributeError):
+        raise GeminiError('Invalid or incomplete Gemini casting response','invalid_response') from None
