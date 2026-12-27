@@ -341,20 +341,19 @@ def scene_target(row, role):
     quote = next(r["quote"] for r in beat["evidence"] if r["start_line"] == r["end_line"] == line)
     return {"id": row["id"], "chapter": row["scope"][1], "beat_id": beat["id"],
             "quote": quote[:90], "subtext": role["subtext"][:70], "speaker": role["speaker"],
-            "line": line}
+            "line": line, "play": role.get("play", ""), "avoid": role.get("avoid", "")}
 
 
 def payoff_targets(rows, scenes, chapters, *, project_id, merges):
     """Find planted exchanges that a named, later payoff actually revisits."""
-    from collections import defaultdict
-    from context_builder import compact
+    positions = {c["id"]: i for i, c in enumerate(chapters)}
+    plants, targets = {}, {}
+    def disclosure(row):
+        status = row["item"]["status"]
+        lines = [ref["start_line"] for ref in row["item"]["evidence"]]
+        return positions[row["scope"][1]], (max(lines) if status == "resolved" else min(lines)), status == "resolved"
 
-    members = {c["id"]: c for c in chapters}
-    plants = {}
-    by_volume = defaultdict(list)
-    for row in rows:
-        if row["kind"] != "threads":
-            continue
+    for row in sorted((r for r in rows if r["kind"] == "threads"), key=disclosure):
         thread = row["item"]
         key = thread_identity(project_id, thread)
         key = merges.get(key, key)
@@ -380,23 +379,63 @@ def payoff_targets(rows, scenes, chapters, *, project_id, merges):
                 cue["payoff"] = {"id": row["id"], "thread": thread["name"][:55],
                                  "chapter": later["chapter_id"], "line": later["start_line"],
                                  "quote": later["quote"][:90]}
-                by_volume[members[chapter].get("volume_id")].append(cue)
+                cue["payoff"]["end_line"] = later["end_line"]
+                cue["payoff"]["thread_id"] = key
+                previous = targets.get(cue["id"])
+                if previous is None or payoff_distance(cue, positions) > payoff_distance(previous, positions):
+                    targets[cue["id"]] = cue
                 break
-    limit = 1600
-    chosen = {}
-    for index in range(max(map(len, by_volume.values()), default=0)):
-        for bucket in by_volume.values():
-            if index >= len(bucket):
-                continue
-            cue = bucket[index]
-            cost = len(compact(cue)) + 16
-            if cue["id"] not in chosen and cost <= limit and len(chosen) < 5:
-                chosen[cue["id"]] = cue
-                limit -= cost
-    return chosen
+    return targets
 
 
-def add_revisit_targets(groups, movement, chapters, *, project_id="", merges=None):
+def payoff_distance(cue, positions):
+    return positions[cue["payoff"]["chapter"]] - positions[cue["chapter"]]
+
+
+def select_payoffs(targets, chapters, limit):
+    from collections import deque
+
+    if limit < 0:
+        raise ValueError("payoff limit must be non-negative")
+    positions = {chapter["id"]: i for i, chapter in enumerate(chapters)}
+    thirds = [deque() for _ in range(3)]
+    ranked = sorted(targets.values(), key=lambda cue: (
+        -payoff_distance(cue, positions), positions[cue["chapter"]], cue["line"], cue["id"]))
+    for cue in ranked:
+        part = positions[cue["chapter"]] * 3 // len(chapters)
+        thirds[part].append(cue)
+    # Start with the section of the longest-spanning payoff, then rotate.
+    if ranked:
+        start = positions[ranked[0]["chapter"]] * 3 // len(chapters)
+        thirds = thirds[start:] + thirds[:start]
+    selected = {}
+    while len(selected) < limit and any(thirds):
+        for bucket in thirds:
+            if bucket and len(selected) < limit:
+                cue = bucket.popleft()
+                selected[cue["id"]] = cue
+    return selected
+
+
+def payoff_batches(targets, *, limit=8500):
+    from context_builder import compact
+
+    batch = []
+    size = 2
+    for cue in targets.values():
+        cost = len(compact(cue)) + 1
+        if cost + 2 > limit:
+            raise ValueError("payoff evidence exceeds director packet limit")
+        if batch and (len(batch) == 8 or size + cost > limit):
+            yield batch
+            batch, size = [], 2
+        batch.append(cue)
+        size += cost
+    if batch:
+        yield batch
+
+
+def add_revisit_targets(groups, movement, chapters, *, project_id="", merges=None, payoff_limit=40, metrics=None):
     """Allocate separate space to evidenced payoffs and dramatic exchanges."""
     from collections import defaultdict
     from context_builder import compact
@@ -409,7 +448,11 @@ def add_revisit_targets(groups, movement, chapters, *, project_id="", merges=Non
     for row in rows:
         if row["kind"] == "beats" and "scene" in row["item"]:
             scenes[row["scope"][1]].append(row)
-    targets = payoff_targets(rows, scenes, chapters, project_id=project_id, merges=merges or {})
+    candidates = payoff_targets(rows, scenes, chapters, project_id=project_id, merges=merges or {})
+    targets = select_payoffs(candidates, chapters, payoff_limit)
+    if metrics is not None:
+        metrics.update(payoff_total=len(candidates), payoff_selected=len(targets),
+                       payoff_skipped=len(candidates) - len(targets))
     choices = {}
     for key, items in scenes.items():
         part = next(i for i, m in enumerate(movement)
@@ -424,9 +467,11 @@ def add_revisit_targets(groups, movement, chapters, *, project_id="", merges=Non
                 role = next((r for r in scene["roles"] if r["line"] == scene.get("turn_line")), scene["roles"][0])
                 choices[part] = priority, scene_target(row, role)
     remaining = 1600
+    dramatic = 0
     for part, (_, cue) in sorted(choices.items()):
         cost = len(compact(cue)) + 16
-        if cost <= remaining and len(targets) < 10:
+        if cost <= remaining and dramatic < 10:
+            dramatic += 1
             movement[part]["look_back"] = cue
             targets[cue["id"]] = cue
             remaining -= cost

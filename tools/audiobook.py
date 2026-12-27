@@ -836,6 +836,7 @@ def main(argv=None):
         if name == "build-bible":
             cmd.add_argument("--retry-director-node", help="retry only the named uncached node after reviewing its receipt")
             cmd.add_argument("--successor-of", help="previous batch ID for a replacement preview")
+            cmd.add_argument("--payoff-limit", type=int, default=40, help="maximum separately reviewed payoff scenes")
             cmd.add_argument("--director-calls", type=int, help="preview a bounded director synthesis contract")
             cmd.add_argument("--max-provider-microusd", type=int, default=0)
             cmd.add_argument("--approved-director-sha256")

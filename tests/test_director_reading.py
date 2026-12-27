@@ -145,33 +145,46 @@ class ReadingTests(unittest.TestCase):
                                     "continues_previous": False, "title": "Harbor test", "importance": 2,
                                     "cause": "", "participants": ["keeper"], "actions": [], "discoveries": [],
                                     "outcome": "", "next_link": ""}]}
+            if data.get("task") == "payoff_revisit":
+                first, = data["targets"]
+                return {first["id"]: {"intent": "LOCAL_GOAL", "play": "REVISED_PLAY", "avoid": "REVISED_AVOID",
+                                      "reason": "PRIVATE_REASON", "evidence": [first["payoff"]["id"]]}}
             stages = data["movement"]
             if not stages:
                 key = data["material"][0]["id"]
                 return {"findings":[{"kind":"inference","axis":"reader","text":"PRIVATE_FINDING","evidence":[key]}]}
             if event_chain:
                 self.assertEqual(data["event_chain"]["events"][0]["title"], "Harbor test")
-                first, = data["payoff_targets"]
-                later = first["payoff"]["id"]
+                self.assertNotIn("payoff_targets", data)
+                revisits = {}
             else:
                 first = stages[0]["look_back"]
                 later = stages[-1]["id"]
+                revisits = {first["id"]: {"intent": "LOCAL_GOAL", "play": "REVISED_PLAY", "avoid": "REVISED_AVOID",
+                                          "reason": "PRIVATE_REASON", "evidence": [later]}}
             return {"theme":"PRIVATE_THEME","narration":"Quiet","uncertainties":[],
                     "findings":[dict(data["material"][0],axis=k) for k in ("event","reader","character","performance")],
                     "movements":[{"from":m["from"],"through":m["through"],"subtext":"PRIVATE_TEXT",
                                   "delivery":"PRIVATE_STAGE","evidence":[m["id"]]} for m in stages],
-                    "revisits":{first["id"]:{"intent":"LOCAL_GOAL","play":"REVISED_PLAY","avoid":"REVISED_AVOID",
-                                            "reason":"PRIVATE_REASON","evidence":[later]}}}
+                    "revisits": revisits}
 
         with patch("director_synthesis.ask", side_effect=answer) as model:
             flags = ["--event-chain"] if event_chain else []
+            if event_chain:
+                dry = self.cli("build-bible", "--director-model", *flags, "--dry-run",
+                               "--director-calls", "8", "--approver", "Offline director")
+                contract = read_json(self.root / dry["artifacts"]["director_contract"])
+                self.assertIn("payoff_plan_sha256", contract)
+                self.assertEqual(dry["metrics"]["payoff_batches"], 1)
+                self.assertEqual(dry["metrics"]["min_calls_before_cache"], 5)
+                model.assert_not_called()
             draft = self.cli("build-bible", "--director-model", *flags)
-            self.assertEqual(model.call_count, 4 if event_chain else 3)
+            self.assertEqual(model.call_count, 5 if event_chain else 3)
             if event_chain:
                 self.assertEqual(draft["metrics"]["payoff_revisit_targets"], 1)
                 self.assertIn("director_events", draft["artifacts"])
                 self.cli("build-bible", "--director-model", *flags, "--force")
-                self.assertEqual(model.call_count, 4)
+                self.assertEqual(model.call_count, 5)
         template = self.root / draft["artifacts"]["outline_review_template"]
         booklet = (self.root / draft["artifacts"]["scene_book"]).read_text()
         for term in ("PRIVATE_MASK", "PRIVATE_WANT", "PRIVATE_REASON", "ORIGINAL_PLAY", "REVISED_PLAY"):
@@ -524,3 +537,20 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(names[:3], ["线索01", "线索02", "线索13"])
         self.assertLessEqual(len(compact(index)), 600)
         self.assertNotEqual(thread_identity("book-a", doc["threads"][0]), thread_identity("book-b", doc["threads"][0]))
+
+    def test_payoff_batches_cover_twelve_anchors_and_cap_spans_book(self):
+        from director_reading import payoff_batches, select_payoffs
+
+        chapters = [{"id": f"c{i}", "volume_id": "v1"} for i in range(12)]
+        targets = {
+            f"{i:020x}": {"id": f"{i:020x}", "chapter": f"c{i}", "line": 1,
+                         "quote": "开场", "payoff": {"id": f"{i + 20:020x}",
+                                                 "chapter": "c11", "line": 2, "quote": "回收"}}
+            for i in range(12)
+        }
+        selected = select_payoffs(targets, chapters, 40)
+        self.assertEqual(set(selected), set(targets))
+        self.assertEqual([len(batch) for batch in payoff_batches(selected)], [8, 4])
+        capped = select_payoffs(targets, chapters, 3)
+        self.assertEqual([int(item["chapter"][1:]) // 4 for item in capped.values()], [0, 1, 2])
+        self.assertEqual(next(iter(capped.values()))["chapter"], "c0")
