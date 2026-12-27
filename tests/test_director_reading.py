@@ -169,6 +169,8 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(packet["support"][0]["kind"], "scene_direction")
         self.assertIn("Keep breaths light", whole)
         self.assertIn("APPROVED_PLAY", whole)
+        fallback = [item for item in packet["support"] if item["kind"] == "local_direction"]
+        self.assertEqual([(item["start_line"], item["end_line"]) for item in fallback], [(1,1)])
         self.assertNotIn("PRIVATE_", whole)
         for mode in ("plan", "patch"):
             prompt, packet = builder.prepare(chapter,2,2,output_mode=mode)
@@ -239,3 +241,114 @@ class ReadingTests(unittest.TestCase):
         with patch("preproduction.ask", return_value=body):
             result = self.cli("analyze","--chapter","arrival","--chunk-chars","20",status=1)
         self.assertIn("outside the analysis chunk",str(result))
+
+    def test_crowded_memory_reserves_closing_threads_and_portrait(self):
+        from director_reading import project_memory
+        doc = self.book.body()
+        doc["summary"] = "Opening " * 120 + " late reversal"
+        doc["closing_state"] = {"text": "CLOSING_REVERSAL", "evidence": doc["beats"][0]["evidence"]}
+        people = [f"Actor{i}" for i in range(7)]
+        doc["characters"] = [dict(doc["characters"][0], name=name, state_after="State " * 45,
+                                  portrait={"speech": "Stable speech"}) for name in people]
+        doc["threads"] = [dict(doc["threads"][0], name=f"Thread{i}", note="Pending evidence")
+                          for i in range(7)]
+        (self.root / "sources/loss.txt").write_text(" ".join(people) + "\n")
+        project = Project(self.book.config)
+        entries, _ = project_memory(project, project.chapter("loss"),
+                                    [(project.chapter("arrival"), doc, {"sha256":"fixture"})])
+        self.assertIn("CLOSING_REVERSAL", compact(entries))
+        self.assertIn("Thread0", [r["open_thread"] for r in entries if "open_thread" in r])
+        self.assertTrue(any("portrait" in entry for entry in entries))
+        self.assertLessEqual(len(compact(entries)), 1800)
+        del doc["closing_state"]
+        fallback, _ = project_memory(project, project.chapter("loss"),
+                                     [(project.chapter("arrival"), doc, {"sha256":"fixture"})])
+        self.assertIn("late reversal", fallback[0]["summary"])
+
+    def test_same_projected_memory_survives_new_hash_and_checkpoint_reuses(self):
+        from unittest.mock import Mock
+        self.book.analyze_all()
+        project = Project(self.book.config)
+        with patch("preproduction.ask", return_value=self.book.body("loss")):
+            self.cli("analyze", "--chapter", "loss", "--force")
+        arrival = prep.analysis_path(project, "chapter", "arrival")
+        doc = read_json(arrival)
+        doc["uncertainties"].append("Unrelated director-only question")
+        write_json(arrival, doc)
+        loss = project.chapter("loss")
+        prep.load_chapter(project, loss)
+        # Losing the published document can be recovered from the same model checkpoint.
+        prep.analysis_path(project, "chapter", "loss").unlink()
+        no_request = Mock(side_effect=AssertionError("unexpected model call"))
+        with patch("preproduction.ask", no_request):
+            self.cli("analyze", "--chapter", "loss")
+        no_request.assert_not_called()
+        doc["summary"] = "A newly established ending"
+        write_json(arrival, doc)
+        with self.assertRaisesRegex(ValueError, "memory changed"):
+            prep.load_chapter(project, loss)
+
+    def test_payoff_reserves_room_for_quiet_plant_and_leaf_shrinks_dense_scene(self):
+        from director_reading import add_revisit_targets
+        from director_synthesis import synthesis_row, partition
+        _, _, doc = self.prepare(CASES[-1])
+        beat = doc["beats"][0]
+        role = beat["scene"]["roles"][0]
+        beat["scene"]["roles"] = [dict(role, speaker=f"Role{i}", want="x"*120, obstacle="x"*120,
+                                       surface="x"*120, subtext="x"*120, knows="x"*120,
+                                       play="x"*120, avoid="x"*120) for i in range(12)]
+        def row(key, kind, chapter, item):
+            return {"scope":["chapter", chapter], "kind":kind, "id":key*20, "item":item}
+        plant = row("a", "beats", "arrival", beat)
+        dramatic = row("b", "beats", "arrival", dict(beat, tension=5))
+        thread = {"name":"钥匙", "status":"planted", "note":"", "evidence":[beat["evidence"][1]]}
+        resolved = dict(thread, status="resolved",
+                        evidence=[dict(beat["evidence"][1], chapter_id="loss", quote="later payoff")])
+        chapters = [{"id":"arrival","volume_id":"v1"},{"id":"loss","volume_id":"v2"}]
+        stages = [{"from":"arrival","through":"loss"}]
+        targets = add_revisit_targets(
+            [[plant, dramatic, row("c", "threads", "arrival", thread), row("d", "threads", "loss", resolved)]],
+            stages, chapters)
+        self.assertEqual(targets[plant["id"]]["payoff"]["id"], "d"*20)
+        self.assertEqual(stages[0]["look_back"]["id"], dramatic["id"])
+        self.assertGreater(len(compact(plant)), 8500)
+        self.assertEqual(len(list(partition([synthesis_row(plant)], 8500))), 1)
+
+
+    def test_confirmed_alias_uses_one_current_state(self):
+        from director_reading import project_memory
+        data = read_json(self.book.config)
+        data["aliases"].update({"gatewatcher":"keeper"})
+        write_json(self.book.config, data)
+        (self.root / "sources/loss.txt").write_text("The gatewatcher spoke.\n")
+        project = Project(self.book.config)
+        doc = self.book.body()
+        doc["characters"].append(dict(doc["characters"][0], name="gatewatcher",
+                                      as_of_line=2, state_after="resolved to leave"))
+        doc["characters"][0]["as_of_line"] = 1
+        entries, _ = project_memory(project, project.chapter("loss"),
+                                    [(project.chapter("arrival"), doc, {"sha256":"fixture"})])
+        states = [entry for entry in entries if "state" in entry]
+        self.assertEqual([(entry["name"], entry["state"]) for entry in states],
+                         [("keeper", "resolved to leave")])
+
+    def test_prefix_detects_new_evidence_from_unselected_chapter(self):
+        from director_reading import checked_history
+        self.book.analyze_all()
+        config = read_json(self.book.config)
+        config["chapters"].append({"id":"return","source":"sources/return.txt","title":"Return"})
+        write_json(self.book.config, config)
+        (self.root / "sources/return.txt").write_text("The keeper grieved.\n")
+        project = Project(self.book.config)
+        arrival = prep.analysis_path(project, "chapter", "arrival")
+        old = read_json(arrival)
+        old["threads"] = []
+        write_json(arrival, old)
+        with patch("preproduction.ask", return_value=self.book.body("return")):
+            self.cli("analyze", "--chapter", "return")
+        last = read_json(prep.analysis_path(project, "chapter", "return"))
+        self.assertTrue(all(not ref["path"].endswith("/arrival.json") for ref in last["memory_inputs"]))
+        old["threads"] = [dict(self.book.body()["threads"][0], name="Uncovered mystery")]
+        write_json(arrival, old)
+        with self.assertRaisesRegex(ValueError, "memory changed"):
+            checked_history(project, project.data["chapters"], require_all=True)

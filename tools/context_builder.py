@@ -210,9 +210,9 @@ class ContextBuilder:
             raise ValueError(f"source plus required rules/cast exceed max_prompt_chars ({len(baseline)} > "
                              f"{self.budget['max_prompt_chars']}); reduce --chunk-chars or shorten/scope the rules; nothing was silently removed")
 
-        candidates, references, excluded = self.support(chapter, doc, active, source, start, end, neighbors, s3)
-        if cues:
-            candidates = cues + [item for item in candidates if item["kind"] != "local_direction"]
+        candidates, references, excluded = self.support(
+            chapter, doc, active, source, start, end, neighbors, s3, {cue["line"] for cue in cues})
+        candidates = cues + candidates
         support_limit = min(self.budget["max_support_chars"], max(
             0, self.budget["max_prompt_chars"] - len(baseline) - len("SUPPORT\n\n")))
         if cues and len(compact(cues)) > support_limit:
@@ -242,7 +242,7 @@ class ContextBuilder:
         }
         return prompt, packet
 
-    def support(self, chapter, doc, active, source, start, end, neighbors, s3):
+    def support(self, chapter, doc, active, source, start, end, neighbors, s3, directed_lines):
         candidates, references, excluded, states = [], [], {}, {}
         chapters = self.project.data["chapters"]
         position = next(i for i, c in enumerate(chapters) if c["id"] == chapter["id"])
@@ -322,10 +322,19 @@ class ContextBuilder:
                     beats.append({"kind": "performance", "start_line": span[0], "end_line": span[1],
                                   "emotion": beat["emotion"], "tension": beat["tension"]})
         if self.directed:
-            advice = local_direction(beats, states, source, start, end,
-                                     particles=self.project.data.get("dialogue_particles"), s3=s3)
-            if advice:
-                candidates.append(advice)
+            lines = source.splitlines(keepends=True)
+            lower = start
+            for upper in [*sorted(directed_lines), end + 1]:
+                if lower < upper:
+                    section_beats = [dict(beat, start_line=max(lower, beat["start_line"]),
+                                          end_line=min(upper - 1, beat["end_line"]))
+                                     for beat in beats if beat["start_line"] < upper and beat["end_line"] >= lower]
+                    advice = local_direction(section_beats, states, "".join(lines[lower - start:upper - start]),
+                                             lower, upper - 1,
+                                             particles=self.project.data.get("dialogue_particles"), s3=s3)
+                    if advice:
+                        candidates.append(advice)
+                lower = upper + 1
         candidates.extend(beats)
         memory, memory_refs, memory_omitted = memory_support(self, chapter, active, start)
         candidates.extend(memory)
