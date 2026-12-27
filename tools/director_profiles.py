@@ -38,6 +38,7 @@ def build_profiles(project, chapters, inputs):
                 "chapter_id": chapter_id, "as_of_line": row.get("as_of_line"),
                 "before": row["state_before"], "after": row["state_after"],
                 "voice_profile": row["voice_profile"], "traits": row["traits"],
+                **({"portrait": row["portrait"]} if "portrait" in row else {}),
                 "knowledge": row["knowledge"], "relationships": row["relationships"],
                 "evidence": _evidence(row),
             })

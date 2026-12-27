@@ -61,6 +61,7 @@
       "properties": {
         "chapter_id": {"$ref": "#/$defs/text"},
         "as_of_line": {"type": ["integer", "null"], "minimum": 1},
+        "portrait":{"type":"object"},
         "before": {"$ref": "#/$defs/text"}, "after": {"$ref": "#/$defs/text"},
         "traits": {"$ref": "#/$defs/texts"}, "voice_profile": {"$ref": "#/$defs/text"},
         "voice_change": {"type": "boolean"}, "knowledge": {"$ref": "#/$defs/texts"},

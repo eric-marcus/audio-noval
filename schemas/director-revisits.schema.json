@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Proposed line-specific changes after a later revelation",
+  "type": "object", "maxProperties": 10,
+  "propertyNames": {"pattern": "^[0-9a-f]{20}$"},
+  "additionalProperties": {
+    "type": "object", "additionalProperties": false,
+    "required": ["intent", "play", "avoid", "reason", "evidence"],
+    "properties": {
+      "intent": {"$ref": "#/$defs/action"}, "play": {"$ref": "#/$defs/action"},
+      "avoid": {"$ref": "#/$defs/action"},
+      "reason": {"type": "string", "maxLength": 300, "pattern": "\\S"},
+      "evidence": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
+                   "items": {"type":"string","pattern":"^[a-f0-9]{20}$"}}
+    }
+  },
+  "$defs": {"action": {"type": "string", "pattern": "\\S", "maxLength": 120}}
+}

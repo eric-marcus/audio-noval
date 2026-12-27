@@ -3,6 +3,7 @@ from itertools import groupby
 
 from context_builder import compact
 from director_outline import beat
+from director_reading import add_revisit_targets, validate_revisits
 from execution_control import Ledger, Paused, call_ceiling, digest
 from pipeline_contract import atomic_write, local_path, read_json, sha256, validate_schema, write_json
 from preproduction import ask, directory, file_ref, save_prompts
@@ -129,6 +130,14 @@ def prompt(project, rows, movement=None):
             '{"theme":"...","narration":"...","findings":[...],"uncertainties":[],'
             '"movements":[{"from":"...","through":"...","subtext":"...","delivery":"...","evidence":["..."]}]}.\n'
         )
+        if any("look_back" in stage for stage in movement):
+            instructions += (
+                'Revisit look_back exchanges in light of later evidence. If the reading changes, add a '
+                'top-level "revisits" object keyed by look_back.id. Each value must have intent, play, '
+                'avoid (each 1-120 characters, immediately playable and spoiler-free on the original line), '
+                'reason (private, up to 300 characters) and evidence (1-4 supplied IDs including later evidence). '
+                'No hidden identities, hindsight, explanations or future facts in the three public fields. '
+                'Omit unsupported changes.\n')
     text = instructions + compact({"material": rows, "movement": movement})
     if len(text) > PROMPT_LIMIT:
         raise ValueError("director prompt exceeds 12000 characters")
@@ -169,13 +178,15 @@ def synthesize_book(project, args, result, outline, groups, evidence):
              if row["scope"][0] == "chapter" and row["kind"] == "beats"}
     for stage in movement:
         stage["id"] = turns[compact(stage["turn"])]
+    targets = add_revisit_targets(groups, movement, project.data["chapters"])
     coverage = {}
     if args.reuse_volume_analyses:
         groups, coverage = reuse_volumes(project, groups)
     batches = [list(partition(group, GROUP_LIMIT)) for group in groups]
     prompts = [prompt(project, packet) for batch in batches for packet in batch]
     metrics = result["metrics"]
-    metrics.update(director_prompt_chars=max(map(len, prompts)), director_leaf_count=len(prompts))
+    metrics.update(director_prompt_chars=max(map(len, prompts)), director_leaf_count=len(prompts),
+                   revisit_targets=len(targets))
     checkpoints = directory(project) / "interpretations" / "checkpoints"
     metrics.update(director_reused_volumes=coverage,
                    min_calls_before_cache=len(prompts) + 1 + sum(len(b) > 1 for b in batches),
@@ -226,8 +237,11 @@ def synthesize_book(project, args, result, outline, groups, evidence):
         if not isinstance(body, dict):
             raise ValueError("expected a director synthesis object")
         if final:
-            validate_book(body, outline, {k: evidence[k] for k in allowed},
-                          [c["id"] for c in project.data["chapters"]])
+            visible = {k: evidence[k] for k in allowed}
+            reading = dict(body)
+            revisions = reading.pop("revisits", {})
+            validate_book(reading, outline, visible, [c["id"] for c in project.data["chapters"]])
+            validate_revisits(project.data["chapters"], targets, revisions, visible)
         else:
             validate_findings(body.get("findings"), allowed)
             if set(body) != {"findings"} or len(compact(body)) > NOTE_LIMIT:
@@ -272,8 +286,11 @@ def synthesize_book(project, args, result, outline, groups, evidence):
         notes = reduce_round(notes)
         rows = [item for findings, _ in notes for item in findings]
     final_text = prompt(project, rows, movement)
-    allowed = citation_ids(rows) | {m["id"] for m in movement}
+    allowed = citation_ids(rows) | {m["id"] for m in movement} | targets.keys()
     body, _ = request(final_text, allowed, [key for _, key in notes], final=True)
-    metrics.update(director_nodes=len(nodes), director_cache_hits=hits, director_cache_hit=hits == len(nodes))
+    body = dict(body)
+    revisions = [{"target":targets[key], **change} for key, change in body.pop("revisits", {}).items()]
+    metrics.update(proposed_revisits=len(revisions), director_nodes=len(nodes),
+                   director_cache_hits=hits, director_cache_hit=hits == len(nodes))
     return {"project_id": project.id, "inputs_sha256": outline["inputs_sha256"],
-            "reused_volumes": coverage, "body": body, "nodes": nodes}
+            "reused_volumes": coverage, "body": body, "nodes": nodes, "revisits": revisions}
