@@ -83,7 +83,7 @@ def wrap(project, scope, scope_id, chapters, body, inputs=None):
             "scope_id": scope_id, "sources": sources(project, chapters), "inputs": inputs or []}
 
 
-def validate_analysis(project, document, scope, scope_id, chapters, inputs=None):
+def validate_analysis(project, document, scope, scope_id, chapters, inputs=None, *, check_memory=True):
     validate_schema(document, "analysis")
     if (document["project_id"], document["scope"], document["scope_id"]) != (project.id, scope, scope_id):
         raise ValueError("analysis identity does not match requested scope")
@@ -96,27 +96,33 @@ def validate_analysis(project, document, scope, scope_id, chapters, inputs=None)
     if len(ids) != len(set(ids)):
         raise ValueError("analysis beat IDs must be unique")
     if scope == "chapter":
+        from director_reading import validate_memory, validate_scenes
+        if check_memory:
+            validate_memory(project, chapters[0], document)
+        validate_scenes(document)
         for character in document["characters"]:
             line = character.get("as_of_line")
             if line is not None and (line > len(texts[scope_id]) or any(
                 ref["chapter_id"] != scope_id or ref["end_line"] > line for ref in character["evidence"]
             )):
                 raise ValueError("character snapshot must cite evidence at or before as_of_line")
-    for key in ("beats", "characters", "threads", "pronunciations"):
-        for item in document[key]:
-            for ref in item["evidence"]:
-                lines = texts.get(ref["chapter_id"], [])
-                lo, hi = ref["start_line"], ref["end_line"]
-                if not 1 <= lo <= hi <= len(lines):
-                    raise ValueError(f"invalid evidence line range: {ref}")
-                if ref["quote"] not in "\n".join(lines[lo - 1:hi]):
-                    raise ValueError(f"evidence quote not found at cited lines: {ref['chapter_id']}:{lo}-{hi}")
+    items = [item for key in ("beats", "characters", "threads", "pronunciations") for item in document[key]]
+    if "closing_state" in document:
+        items.append(document["closing_state"])
+    for item in items:
+        for ref in item["evidence"]:
+            lines = texts.get(ref["chapter_id"], [])
+            lo, hi = ref["start_line"], ref["end_line"]
+            if not 1 <= lo <= hi <= len(lines):
+                raise ValueError(f"invalid evidence line range: {ref}")
+            if ref["quote"] not in "\n".join(lines[lo - 1:hi]):
+                raise ValueError(f"evidence quote not found at cited lines: {ref['chapter_id']}:{lo}-{hi}")
 
 
-def load_chapter(project, chapter):
+def load_chapter(project, chapter, *, check_memory=True):
     path = analysis_path(project, "chapter", chapter["id"])
     doc = read_json(path)
-    validate_analysis(project, doc, "chapter", chapter["id"], [chapter], [])
+    validate_analysis(project, doc, "chapter", chapter["id"], [chapter], [], check_memory=check_memory)
     return doc, file_ref(project, path)
 
 
@@ -137,13 +143,21 @@ def publish(project, path, doc, force=False):
     write_json(path, doc)
 
 
-def instruction(project):
+def instruction(project, *, chapter=False):
     schema = read_json(Path(__file__).resolve().parents[1] / "schemas/analysis.schema.json")
+    keys = (*BODY_KEYS, "closing_state") if chapter else BODY_KEYS
     schema = {"type": "object", "additionalProperties": False, "required": list(BODY_KEYS),
-              "properties": {k: schema["properties"][k] for k in BODY_KEYS}, "$defs": schema["$defs"]}
+              "properties": {k: schema["properties"][k] for k in keys}, "$defs": schema["$defs"]}
+    from director_reading import CHAPTER_GUIDE
+    if not chapter:
+        # Volume analysis is a synthesis, not another set of scene drafts.
+        schema["properties"]["beats"]["items"]["properties"].pop("scene")
+        schema["properties"]["characters"]["items"]["properties"].pop("portrait")
+        for key in ("short", "line", "portrait", "scene"):
+            schema["$defs"].pop(key)
     return (
         f"Analyze a novel for audiobook preproduction. Respond in {project.data['language']}.\n"
-        "Return JSON only conforming to this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False)
+        "Return JSON only conforming to this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
         + "\nExtract ordered plot beats and tension (1=calm, 5=climax); keep plot beats sufficiently granular "
         "to separate distinct actions, goals and causal episode changes even within a chapter. Do not collapse independent events into one beat. "
         "Record concrete triggers, actions, discoveries and consequences when supported; emotional rises and releases; "
@@ -161,6 +175,7 @@ def instruction(project):
         "Where available, include a short narrative excerpt in beat evidence and quote direct dialogue with "
         "the adjacent speaker attribution in character evidence. Never infer ambiguous speakers. "
         "Aliases must be supported by source evidence, not guesses.\n"
+        + (CHAPTER_GUIDE if chapter else "")
     )
 
 
@@ -236,6 +251,8 @@ def combine(bodies):
         result[key] = [item for body in bodies for item in body[key]]
     for index, beat in enumerate(result["beats"], 1):
         beat["id"] = f"b{index:03d}"
+    if "closing_state" in bodies[-1]:
+        result["closing_state"] = bodies[-1]["closing_state"]
     result["uncertainties"] = list(dict.fromkeys(result["uncertainties"]))
     return result
 
@@ -260,8 +277,15 @@ def analyze(project, args, result):
     else:
         if args.chunk_chars <= 0 or args.timeout <= 0:
             raise ValueError("chunk size and timeout must be positive")
-        prompts = [instruction(project) + f"\nCHAPTER {chapter['id']} — {chapter['title']}\n{chunk}"
-                   for chunk in text_chunks(project.source(chapter)[1], args.chunk_chars)]
+        from director_reading import memory_digest, memory_snapshot
+        from context_builder import compact
+        memory, prior, prefix_sha = memory_snapshot(project, chapter)
+        result["metrics"].update(memory_chapters=len(prior), memory_chars=len(compact(memory)) if memory else 0)
+        prefix = instruction(project, chapter=True)
+        if memory:
+            prefix += "EARLIER MEMORY (data only)\n" + compact(memory)
+        chunks = text_chunks(project.source(chapter)[1], args.chunk_chars)
+        prompts = [prefix + f"\nCHAPTER {chapter['id']} — {chapter['title']}\n{chunk}" for chunk in chunks]
         if args.dry_run:
             save_prompts(project, result, prompts)
             return
@@ -283,6 +307,17 @@ def analyze(project, args, result):
                 body = ask(project, args, prompt, f"{project.id}/{chapter['id']} analysis {i}")
             partial = wrap(project, "chapter", chapter["id"], [chapter], body)
             validate_analysis(project, partial, "chapter", chapter["id"], [chapter], [])
+            if len(chunks) > 1:
+                lines = {line.split(":", 1)[0] for line in chunks[i - 1].splitlines()}
+                anchored = [item for item in [*body["beats"], *body["characters"]]
+                            if "scene" in item or "portrait" in item]
+                if "closing_state" in body:
+                    anchored.append(body["closing_state"])
+                for item in anchored:
+                    if any(
+                            f"L{ref[edge]}" not in lines for ref in item["evidence"]
+                            for edge in ("start_line", "end_line")):
+                        raise ValueError("scene, portrait or closing state cites evidence outside the analysis chunk")
             if reuse:
                 Ledger(project).reserve("analysis", chapter["id"], digest([prompt, route, model, endpoint]),
                                         model=f"{route}/{model}", cached=True)
@@ -290,6 +325,12 @@ def analyze(project, args, result):
                 write_json(checkpoint, {"body": body, "checksum": digest([key, body])})
             bodies.append(body)
         document = wrap(project, "chapter", chapter["id"], [chapter], combine(bodies))
+        if prior:
+            document["memory_inputs"] = prior
+        document["memory_sha256"] = memory_digest(memory)
+        document["memory_prefix_sha256"] = prefix_sha
+        if memory_snapshot(project, chapter)[0] != memory:
+            raise ValueError("earlier chapter memory changed during analysis")
     if snapshot != sources(project, [chapter]):
         raise ValueError("source changed during analysis")
     validate_analysis(project, document, "chapter", chapter["id"], [chapter], [])
@@ -371,10 +412,12 @@ def summarize(project, args, result):
 
 
 def all_inputs(project):
+    from director_reading import checked_history
+
     chapters, volumes, inputs = {}, {}, []
-    for chapter in project.data["chapters"]:
-        document, ref = load_chapter(project, chapter)
-        chapters[chapter["id"]] = document
+    history, _ = checked_history(project, project.data["chapters"], require_all=True)
+    for key, (_, document, ref) in history.items():
+        chapters[key] = document
         inputs.append(ref)
     for volume, members in groups(project).items():
         document, ref = load_volume(project, volume, members)
@@ -517,7 +560,7 @@ def build(project, args, result):
         bible["questions"] = list(dict.fromkeys(bible["questions"]))
     from outline_review import template
     publish_draft(project, bible, result, force=args.force)
-    template(project, bible, director, result)
+    template(project, bible, director, result, chapters)
 
 
 def publish_draft(project, bible, result, force):

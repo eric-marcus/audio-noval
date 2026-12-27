@@ -2,6 +2,7 @@
 import json
 import re
 
+from director_reading import visible_cues
 from local_direction import approved_direction, local_direction
 from pipeline_contract import local_path, sha256
 from preproduction import analysis_path, approved_bible, load_chapter, relative
@@ -63,6 +64,7 @@ class ContextBuilder:
         self.bible, self.bible_sha = approved_bible(project) if load_bible else (None, None)
         outline = (self.bible or {}).get("outline")
         self.directed = False
+        self.scene_notes = {}
         self.performance_guidance = []
         self.event_chain = None
         self.event_chain_ref = None
@@ -77,6 +79,7 @@ class ContextBuilder:
             if version == "3.0":
                 review = checked(project, outline["interpretation"])["review"]
                 self.performance_guidance = review.get("performance_guidance", [])
+                self.scene_notes = review.get("scene_notes", {})
         self.documents = {}
         self.analysis_refs = {}
         self.performance_assets = {}
@@ -121,6 +124,11 @@ class ContextBuilder:
                     present = span and span[0] <= end and span[1] >= start
                 if present and name in voices:
                     active.add(name)
+        cues = visible_cues(self.scene_notes, chapter["id"], start, end, aliases, voices)
+        for cue in cues:
+            active.add(cue["speaker"])
+            if "to" in cue:
+                active.add(cue["to"])
         selected_aliases = {alias: name for alias, name in aliases.items() if name in active and matches(alias, visible)}
 
         scoped = [rule for rule in self.project.data.get("scoped_rules", [])
@@ -168,6 +176,11 @@ class ContextBuilder:
             + "RULES\n" + compact(required_rules) + "\nSPEAKERS\n" + compact(sorted(active))
             + "\nALIASES\n" + compact(selected_aliases) + "\n"
         )
+        if cues:
+            header += ("Apply each scene_direction only on its numbered source line and speaker. "
+                       "Prefer this specific action over conflicting general cues. "
+                       "Play the action toward the addressee, respect avoid, never speak the notes "
+                       "or infer a later revelation. Stay within the permitted output format.\n")
         if output_mode == "patch":
             header = header.replace("Convert only SOURCE into a multi-speaker audiobook plan.",
                                     "Revise only the authorized existing segments using SOURCE.")
@@ -202,9 +215,14 @@ class ContextBuilder:
             raise ValueError(f"source plus required rules/cast exceed max_prompt_chars ({len(baseline)} > "
                              f"{self.budget['max_prompt_chars']}); reduce --chunk-chars or shorten/scope the rules; nothing was silently removed")
 
-        candidates, references, excluded = self.support(chapter, doc, active, source, start, end, neighbors, s3)
+        candidates, references, excluded = self.support(
+            chapter, doc, active, source, start, end, neighbors, s3, {cue["line"] for cue in cues})
+        candidates = cues + candidates
         support_limit = min(self.budget["max_support_chars"], max(
             0, self.budget["max_prompt_chars"] - len(baseline) - len("SUPPORT\n\n")))
+        if cues and len(compact(cues)) > support_limit:
+            raise ValueError("reviewed scene_direction exceeds support or prompt budget; reduce --chunk-chars "
+                             "or shorten the approved cues; no scene instructions were dropped")
         selected, omitted = [], dict(excluded)
         for item in candidates:
             if len(compact([*selected, item])) <= support_limit:
@@ -229,12 +247,22 @@ class ContextBuilder:
         }
         return prompt, packet
 
-    def support(self, chapter, doc, active, source, start, end, neighbors, s3):
+    def support(self, chapter, doc, active, source, start, end, neighbors, s3, directed_lines):
         candidates, references, excluded, states = [], [], {}, {}
         chapters = self.project.data["chapters"]
         position = next(i for i, c in enumerate(chapters) if c["id"] == chapter["id"])
-        members = chapters[max(0, position - self.budget["previous_chapters"]):position] + [chapter]
+        lookback = self.budget["previous_chapters"]
+        indices = set(range(max(0, position - lookback), position))
         aliases = self.project.aliases
+        if self.directed and lookback:
+            earlier = {m["id"]: i for i, m in enumerate(chapters[:position])}
+            for name, profile in self.bible["characters"].items():
+                if aliases.get(name, name) in active:
+                    last = next((k for k in reversed(profile["profile_refs"]) if k in earlier), None)
+                    if last:
+                        indices.add(earlier[last])
+        members = [chapters[i] for i in sorted(indices)] + [chapter]
+        portraits = {}
         for member in members:
             analysis = doc if member["id"] == chapter["id"] else self.analysis(member)
             if analysis is None:
@@ -252,10 +280,33 @@ class ContextBuilder:
                 if not previous and (at is None or at >= start):
                     excluded["unavailable_state"] = excluded.get("unavailable_state", 0) + 1
                     continue
+                if self.directed:
+                    role = portraits.setdefault(name, {})
+                    if char["traits"]:
+                        role["traits"] = char["traits"][:3]
+                    portrait = char.get("portrait", {})
+                    if "speech" in portrait:
+                        role["speech"] = portrait["speech"]
+                    for address in portrait.get("address", []):
+                        target = aliases.get(address["to"], address["to"])
+                        if target in active and target != name:
+                            role.setdefault("address", {})[target] = address["style"]
                 states[name] = {"kind": "state", "speaker": name, "chapter_id": member["id"],
                                 "as_of_line": at, "scope": "snapshot" if at else "completed_previous_chapter",
                                 "state": char["state_after"], "relationships": char["relationships"],
                                 "knowledge": char["knowledge"]}
+        # Only established traits, speech and address are safe to project. The
+        # private portrait (motive, fear, mask, trigger) stays with the director.
+        for name, portrait in sorted(portraits.items()):
+            state = states[name]
+            if portrait:
+                candidates.append({"kind": "character", "speaker": name, **portrait})
+            for field in ("relationships", "knowledge"):
+                facts = list(dict.fromkeys(state[field]))
+                if facts:
+                    candidates.append({"kind": field, "speaker": name, "chapter_id": state["chapter_id"],
+                                       "as_of_line": state["as_of_line"], "text": facts[0]})
+                state[field] = facts[1:]
         # Keep short state summaries ahead of potentially long knowledge lists.
         # Facts are atomic: omit a whole fact rather than cut its meaning.
         for name in sorted(states):
@@ -284,10 +335,19 @@ class ContextBuilder:
                     beats.append({"kind": "performance", "start_line": span[0], "end_line": span[1],
                                   "emotion": beat["emotion"], "tension": beat["tension"]})
         if self.directed:
-            advice = local_direction(beats, states, source, start, end,
-                                     particles=self.project.data.get("dialogue_particles"), s3=s3)
-            if advice:
-                candidates.append(advice)
+            lines = source.splitlines(keepends=True)
+            lower = start
+            for upper in [*sorted(directed_lines), end + 1]:
+                if lower < upper:
+                    section_beats = [dict(beat, start_line=max(lower, beat["start_line"]),
+                                          end_line=min(upper - 1, beat["end_line"]))
+                                     for beat in beats if beat["start_line"] < upper and beat["end_line"] >= lower]
+                    advice = local_direction(section_beats, states, "".join(lines[lower - start:upper - start]),
+                                             lower, upper - 1,
+                                             particles=self.project.data.get("dialogue_particles"), s3=s3)
+                    if advice:
+                        candidates.append(advice)
+                lower = upper + 1
         candidates.extend(beats)
         memory, memory_refs, memory_omitted = memory_support(self, chapter, active, start)
         candidates.extend(memory)

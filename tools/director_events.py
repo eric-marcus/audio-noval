@@ -115,8 +115,9 @@ def preview_actions(parts, field):
     return "；".join(values)[:135]
 
 
-def overview(events):
+def overview(events, *, limit=OVERVIEW_LIMIT):
     """Bounded executive event view; complete events always live in the artifact."""
+    limit = min(limit, OVERVIEW_LIMIT)
     rows = []
     for event in events:
         parts = event["fragments"]
@@ -134,7 +135,7 @@ def overview(events):
     def document(indices):
         return {"count": len(rows), "omitted": len(rows) - len(indices),
                 "events": [rows[i] for i in sorted(indices)]}
-    if len(compact(document(range(len(rows))))) <= OVERVIEW_LIMIT:
+    if len(compact(document(range(len(rows))))) <= limit:
         return document(range(len(rows)))
     from heapq import heappop, heappush
     intervals = []
@@ -152,7 +153,7 @@ def overview(events):
     endpoints = order[:2] if len(rows) > 1 else order[:1]
     order = endpoints + sorted(order[len(endpoints):], key=lambda i: -rows[i]["importance"])
     for index in order:
-        if len(compact(document([*selected, index]))) <= OVERVIEW_LIMIT:
+        if len(compact(document([*selected, index]))) <= limit:
             selected.append(index)
     return document(selected)
 

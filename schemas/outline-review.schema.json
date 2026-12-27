@@ -11,6 +11,19 @@
     "reviewer": {"$ref": "#/$defs/text"}, "note": {"$ref": "#/$defs/text"},
     "core_roles": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/text"},
                    "contains": {"const": "narrator"}},
+    "scene_notes":{"type":"object","additionalProperties":{"type":"array","items":{
+      "type":"object","additionalProperties":false,"required":["beat_id","line","speaker","play","avoid"],
+      "properties":{
+        "beat_id":{"type":"string","minLength":1},"line":{"type":"integer","minimum":1},
+        "speaker":{"$ref":"#/$defs/cue"},"to":{"$ref":"#/$defs/cue"},
+        "play":{"$ref":"#/$defs/cue"},"avoid":{"$ref":"#/$defs/cue"},"intent":{"$ref":"#/$defs/cue"},
+        "revisit":{"type":"object","additionalProperties":false,"required":["reason","evidence"],"properties":{
+          "reason":{"$ref":"#/$defs/text"},
+          "evidence":{"type":"array","minItems":1,"maxItems":4,"uniqueItems":true,
+                      "items":{"type":"string","pattern":"^[a-f0-9]{20}$"}}
+        }}
+      }
+    }}},
     "body": {"type": "object"}, "resolutions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}},
     "performance_guidance": {"type": "array", "uniqueItems": true, "items": {
       "type": "object", "additionalProperties": false,
@@ -26,6 +39,7 @@
     }}
   },
   "$defs": {
+    "cue":{"type":"string","pattern":"\\S","maxLength":120},
     "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "text": {"type": "string", "pattern": "\\S", "maxLength": 1000}
   }

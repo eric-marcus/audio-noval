@@ -29,6 +29,10 @@ def beat(item, width=150):
             "emotion": item["emotion"][:min(width, 60)], "tension": item["tension"]}
 
 
+def emotion_group(item):
+    return item.get("emotion_class", item["emotion"])
+
+
 def stage_boundaries(docs):
     """Rank actual transitions. Spread equally strong cuts across the remaining arc."""
     candidates = {}
@@ -40,7 +44,9 @@ def stage_boundaries(docs):
         peak_change = max(b["tension"] for b in beats) - max(b["tension"] for b in previous_beats)
         change = max(abs(opening["tension"] - previous["tension"]), abs(peak_change))
         payoff = any(thread["status"] == "resolved" for thread in threads)
-        shift = opening["emotion"] != previous["emotion"]
+        shift = emotion_group(opening) != emotion_group(previous)
+        if "intensity" in opening and "intensity" in previous:
+            shift = shift or abs(opening["intensity"] - previous["intensity"]) >= 2
         if change or payoff or shift:
             candidates[i] = (change, payoff, shift)
     selected = []
@@ -58,7 +64,8 @@ def movements(docs, cuts):
     for start, stop in zip(edges, edges[1:]):
         events = [b for _, beats, _ in docs[start:stop] for b in beats]
         strongest = max(events, key=lambda b: b["tension"])
-        dominant = Counter(b["emotion"] for b in events).most_common(1)[0][0]
+        group = Counter(map(emotion_group, events)).most_common(1)[0][0]
+        dominant = Counter(b["emotion"] for b in events if emotion_group(b) == group).most_common(1)[0][0]
         stages.append({"from": docs[start][0], "through": docs[stop - 1][0],
                        "tension_range": [min(b["tension"] for b in events), strongest["tension"]],
                        "dominant": dominant[:32], "turn": beat(strongest, 72),
