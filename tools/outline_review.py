@@ -45,6 +45,9 @@ def template(project, bible, outline, result, chapters, thread_merges=None):
               "decision": "pending", "reviewer": "", "note": "", "core_roles": ["narrator"],
               "body": body, "resolutions": {}, "performance_guidance": []}
     review["scene_notes"] = notes
+    if "event_chain" in outline:
+        from director_events import proposed_context
+        review["event_notes"] = proposed_context(checked(project, outline["event_chain"]))
     catalog = thread_catalog(project.id, chapters)
     if catalog:
         review["thread_merges"] = thread_merges or {}
@@ -199,8 +202,12 @@ def review_outline(project, args, result):
     body = review["body"]
     if "event_chain" in outline:
         from director_events import validate_chain
-        validate_chain(project, outline, groups=groups)
+        chain = validate_chain(project, outline, groups=groups)
         record["event_chain"] = outline["event_chain"]
+    else:
+        chain = None
+    from director_events import validate_context
+    validate_context(review.get("event_notes", {}), chain, citations)
     validate_book(body, outline, evidence["citations"], list(bible["chapters"]))
     validate_guidance(review.get("performance_guidance", []), citations)
     unresolved = set(body["uncertainties"])

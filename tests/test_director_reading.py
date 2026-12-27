@@ -144,7 +144,10 @@ class ReadingTests(unittest.TestCase):
                 return {"events": [{"beat_ids": [row["id"] for row in data["beats"]],
                                     "continues_previous": False, "title": "Harbor test", "importance": 2,
                                     "cause": "", "participants": ["keeper"], "actions": [], "discoveries": [],
-                                    "outcome": "", "next_link": ""}]}
+                                    "outcome": "PRIVATE_EVENT_OUTCOME", "next_link": "",
+                                    "beat_context": {data["beats"][0]["id"]: {
+                                        "through_line": 2, "so_far": "ORIGINAL_EVENT_CONTEXT",
+                                        "goals": [{"speaker": "keeper", "goal": "Ask for a reply"}]}}}]}
             if data.get("task") == "payoff_revisit":
                 first, = data["targets"]
                 return {first["id"]: {"intent": "LOCAL_GOAL", "play": "REVISED_PLAY", "avoid": "REVISED_AVOID",
@@ -190,6 +193,10 @@ class ReadingTests(unittest.TestCase):
         for term in ("PRIVATE_MASK", "PRIVATE_WANT", "PRIVATE_REASON", "ORIGINAL_PLAY", "REVISED_PLAY"):
             self.assertIn(term, booklet)
         review = read_json(template)
+        if event_chain:
+            note, = review["event_notes"].values()
+            self.assertEqual(note["so_far"], "ORIGINAL_EVENT_CONTEXT")
+            note["so_far"] = "APPROVED_EVENT_CONTEXT"
         cue = review["scene_notes"]["arrival"][0]
         self.assertEqual(cue["play"], "REVISED_PLAY")
         self.assertEqual(cue["revisit"]["reason"], "PRIVATE_REASON")
@@ -207,6 +214,7 @@ class ReadingTests(unittest.TestCase):
         chapter = project.chapter("arrival")
         opening = builder.prepare(chapter, 1, 1)[0]
         self.assertNotIn("APPROVED_PLAY", opening)
+        self.assertNotIn("APPROVED_EVENT_CONTEXT", opening)
         self.assertIn("Keep breaths light", opening)
         whole, packet = builder.prepare(chapter, 1, 2)
         self.assertEqual(packet["support"][0]["kind"], "scene_direction")
@@ -220,6 +228,9 @@ class ReadingTests(unittest.TestCase):
             self.assertEqual(packet["support"][0]["kind"], "scene_direction")
             for term in ("APPROVED_PLAY","REVISED_AVOID","LOCAL_GOAL","patient","SHORT_SENTENCES"):
                 self.assertIn(term, prompt)
+            if event_chain:
+                self.assertIn("APPROVED_EVENT_CONTEXT", prompt)
+                self.assertIn("Ask for a reply", prompt)
             for term in ("PRIVATE_", "ORIGINAL_", "REVISED_PLAY", "local_direction", "grieving", "Keep breaths light"):
                 self.assertNotIn(term, prompt)
         builder.budget["max_support_chars"] = 1

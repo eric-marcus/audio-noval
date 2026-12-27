@@ -8,6 +8,14 @@
     "fragment":{"type":"object","additionalProperties":false,
       "required":["beat_ids","continues_previous","title","importance","cause","participants","actions","discoveries","outcome","next_link"],
       "properties":{
+        "beat_context": {"type":"object","propertyNames":{"pattern":"^[0-9a-f]{20}$"},"additionalProperties":{
+      "type":"object","additionalProperties":false,"required":["through_line","so_far","goals"],
+      "properties":{"through_line":{"type":"integer","minimum":1},
+        "so_far":{"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"},
+        "goals":{"type":"array","maxItems":6,"uniqueItems":true,"items":{
+          "type":"object","additionalProperties":false,"required":["speaker","goal"],
+          "properties":{"speaker":{"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"},
+            "goal":{"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"}}}}}}},
         "beat_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}},
         "continues_previous":{"type":"boolean"},
         "title":{"type":"string","minLength":1,"maxLength":100,"pattern":"\\S"},

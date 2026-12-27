@@ -68,6 +68,7 @@ class ContextBuilder:
         self.performance_guidance = []
         self.event_chain = None
         self.event_chain_ref = None
+        self.event_notes = None
         if outline:
             from director_synthesis import checked
             outline = checked(project, outline)
@@ -80,6 +81,7 @@ class ContextBuilder:
                 review = checked(project, outline["interpretation"])["review"]
                 self.performance_guidance = review.get("performance_guidance", [])
                 self.scene_notes = review.get("scene_notes", {})
+                self.event_notes = review.get("event_notes")
         self.documents = {}
         self.analysis_refs = {}
         self.performance_assets = {}
@@ -176,6 +178,9 @@ class ContextBuilder:
             + "RULES\n" + compact(required_rules) + "\nSPEAKERS\n" + compact(sorted(active))
             + "\nALIASES\n" + compact(selected_aliases) + "\n"
         )
+        if self.event_notes:
+            header += ("Apply event_context only starting at its start_line. "
+                       "Keep the known situation and goals within the visible source.\n")
         if cues:
             header += ("Apply each scene_direction only on its numbered source line and speaker. "
                        "Prefer this specific action over conflicting general cues. "
@@ -325,7 +330,8 @@ class ContextBuilder:
             ref = self.analysis_refs.get(chapter["id"])
             summaries = {digest([ref, "beats", i])[:20]: beat["event"]
                          for i, beat in enumerate(doc["beats"])} if doc and ref else {}
-            candidates.extend(local_context(self.event_chain, chapter["id"], start, end, summaries))
+            candidates.extend(local_context(self.event_chain, chapter["id"], start, end, summaries,
+                                            approved=self.event_notes, aliases=aliases, active=active))
             references.append({"kind": "event_chain", "path": self.event_chain_ref["path"]})
         beats = []
         if doc:

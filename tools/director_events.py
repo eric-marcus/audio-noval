@@ -9,7 +9,7 @@ PROMPT_LIMIT = 12000
 OVERVIEW_LIMIT = 4400
 
 
-def event_rows(groups, chapters):
+def event_rows(groups, chapters, *, with_context=False):
     """Project every validated chapter beat once, preserving source disclosure."""
     positions = {chapter: i for i, chapter in enumerate(chapters)}
     rows = []
@@ -20,12 +20,15 @@ def event_rows(groups, chapters):
             item = row["item"]
             chapter = row["scope"][1]
             evidence = item["evidence"]
-            rows.append({
+            row = {
                 "id": row["id"], "at": [chapter, min(e["start_line"] for e in evidence),
                                          max(e["end_line"] for e in evidence)],
                 "event": item["event"],
                 "quotes": [e["quote"][:360] for e in evidence],
-            })
+            }
+            if with_context:
+                row["quote_through_lines"] = [e["end_line"] for e in evidence]
+            rows.append(row)
     return sorted(rows, key=lambda r: (positions[r["at"][0]], *r["at"][1:]))
 
 
@@ -42,7 +45,7 @@ def packets(rows):
         yield current
 
 
-def event_prompt(project, rows, previous, feedback=""):
+def event_prompt(project, rows, previous, feedback="", *, with_context=False):
     instructions = (
         f"Write in {project.data['language']}. Act as whole-book narrative director. "
         "Return JSON only with events, a chronological list of disjoint fragments. "
@@ -65,13 +68,22 @@ def event_prompt(project, rows, previous, feedback=""):
         "\"next_link\":\"causal hand-off or empty\"}]}. Limit title to 100 characters, each text "
         "field/list item to 200, and each list to 12 entries.\n"
     )
+    if with_context:
+        instructions += (
+            "Optional beat_context maps beat IDs in their own fragment to "
+            "{through_line,so_far,goals:[{speaker,goal}]}. Choose the quoted evidence end line. "
+            "Use only the portions of beats already revealed up to that line in source order. "
+            "Do not include the event's later outcome, later knowledge, hidden identities or speculation as fact. "
+            "Limit so_far and each goal to 80 characters, and omit uncertain goals. "
+            "These are proposals for human review, never instructions to disclose later context.\n"
+        )
     text = instructions + compact({"task": "event_chain", "beats": rows, "previous": previous, "director_feedback": feedback})
     if len(text) > PROMPT_LIMIT:
         raise ValueError("director event prompt exceeds 12000 characters")
     return text
 
 
-def validate_packet(body, ids, has_previous):
+def validate_packet(body, ids, has_previous, anchors=None):
     validate_schema(body, "director-event-packet")
     fragments = body["events"]
     if [key for fragment in fragments for key in fragment["beat_ids"]] != list(ids):
@@ -79,6 +91,12 @@ def validate_packet(body, ids, has_previous):
     if any(fragment["continues_previous"] and (index != 0 or not has_previous)
            for index, fragment in enumerate(fragments)):
         raise ValueError("only the first fragment may continue an existing preceding event")
+
+    for fragment in fragments:
+        for key, note in fragment.get("beat_context", {}).items():
+            if (anchors is None or key not in fragment["beat_ids"]
+                    or note["through_line"] not in anchors[key]):
+                raise ValueError("beat context requires an evidence end line from its own packet fragment")
 
 
 def boundary(fragment, row):
@@ -213,7 +231,8 @@ def validate_chain(project, outline, groups=None):
         if digest_inputs(inputs) != outline["inputs_sha256"]:
             raise ValueError("director events refer to stale analyses")
         groups, _ = materials(project, chapters, volumes, inputs)
-    rows = event_rows(groups, [c["id"] for c in project.data["chapters"]])
+    with_context = chain.get("local_context_version") == 1
+    rows = event_rows(groups, [c["id"] for c in project.data["chapters"]], with_context=with_context)
     if chain["spans"] != {r["id"]: r["at"] for r in rows}:
         raise ValueError("director event evidence spans changed")
     expected_packets = list(packets(rows))
@@ -230,8 +249,9 @@ def validate_chain(project, outline, groups=None):
             raise ValueError("director event packet route changed")
         route = node["route"]
         body = node["body"]
-        validate_packet(body, [r["id"] for r in packet], previous is not None)
-        text = event_prompt(project, packet, previous, chain["feedback"])
+        anchors = {r["id"]: r["quote_through_lines"] for r in packet} if with_context else None
+        validate_packet(body, [r["id"] for r in packet], previous is not None, anchors)
+        text = event_prompt(project, packet, previous, chain["feedback"], with_context=with_context)
         if node["task"] != digest([text, *node["route"], node["children"]]):
             raise ValueError("director event packet prompt changed")
         if node["children"] != ([chain["packet_nodes"][len(bodies) - 1]["sha256"]] if bodies else []):
@@ -248,8 +268,40 @@ def digest_inputs(inputs):
     return sha256(compact(inputs).encode())
 
 
-def local_context(chain, chapter, start, end, summaries=None):
+def proposed_context(chain):
+    return {key: note for event in chain["events"] for fragment in event["fragments"]
+            for key, note in fragment.get("beat_context", {}).items()}
+
+
+def validate_context(notes, chain, citations):
+    for key, note in notes.items():
+        span = chain["spans"].get(key) if chain else None
+        refs = citations.get(key, {}).get("sources", [])
+        line = note["through_line"]
+        if (not span or not span[1] <= line <= span[2]
+                or not any(ref["chapter_id"] == span[0] and ref["end_line"] == line for ref in refs)):
+            raise ValueError("reviewed beat context must use an event beat evidence end line")
+
+
+def local_context(chain, chapter, start, end, summaries=None, *, approved=None, active=None, aliases=None):
     """Local evidence only; never inject future outcomes/title/causal text."""
+    if approved is not None:
+        visible = []
+        for key, note in approved.items():
+            member, low, high = chain["spans"][key]
+            line = max(start, low, note["through_line"])
+            until = min(end, high)
+            if member != chapter or line > until:
+                continue
+            goals = []
+            for goal in note["goals"]:
+                name = (aliases or {}).get(goal["speaker"], goal["speaker"])
+                if active is None or name in active:
+                    goals.append({"speaker": name, "goal": goal["goal"]})
+            visible.append({"kind": "event_context", "start_line": line, "end_line": until,
+                            "so_far": note["so_far"], "goals": goals})
+        return sorted(visible, key=lambda item: (item["start_line"], item["end_line"]))
+
     summaries = summaries or {}
     visible = []
     spans = chain["spans"]

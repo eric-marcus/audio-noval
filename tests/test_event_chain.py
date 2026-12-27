@@ -165,3 +165,28 @@ class EventChainTests(unittest.TestCase):
                              "Keep investigation separate from the next goal.")
             from director_fixture import reviewed
             reviewed(self.book, second)
+
+    def test_reviewed_context_crosses_window_but_respects_evidence_line(self):
+        from director_events import local_context, validate_context
+
+        key = "a"*20
+        span = ["arrival", 2, 8]
+        chain = {"spans": {key: span},
+                 "events": [{"id": "PRIVATE_EVENT_ID", "fragments": [
+                     {"beat_ids": [key], "outcome": "PRIVATE_OUTCOME"}]}]}
+        citations = {key: {"sources": [{"chapter_id": "arrival", "end_line": 4},
+                                        {"chapter_id": "arrival", "end_line": 8}]}}
+        notes = {key: {"through_line": 4, "so_far": "Keeper saw the harbor.",
+                       "goals": [{"speaker": "keeper", "goal": "Ask what happened"}]}}
+        validate_context(notes, chain, citations)
+        self.assertEqual(local_context(chain, "arrival", 2, 3, approved=notes), [])
+        cue, = local_context(chain, "arrival", 4, 6, approved=notes)
+        self.assertEqual(cue["start_line"], 4)
+        self.assertEqual(cue["end_line"], 6)
+        self.assertEqual(cue["so_far"], notes[key]["so_far"])
+        self.assertIn("Ask what happened", str(cue))
+        self.assertNotIn("PRIVATE", str(cue))
+        self.assertEqual(local_context(chain, "arrival", 4, 6, approved={}), [])
+        notes[key]["through_line"] = 3
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            validate_context(notes, chain, citations)

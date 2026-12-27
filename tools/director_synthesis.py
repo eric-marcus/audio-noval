@@ -236,7 +236,7 @@ def synthesize_book(project, args, result, outline, groups, evidence, *, thread_
     from director_events import event_rows, packets, event_prompt, validate_packet, boundary, combine, overview
     event_mode = getattr(args, "event_chain", False)
     event_feedback = getattr(args, "event_feedback", "")
-    rows_for_events = event_rows(groups, [c["id"] for c in project.data["chapters"]]) if event_mode else []
+    rows_for_events = event_rows(groups, [c["id"] for c in project.data["chapters"]], with_context=True) if event_mode else []
     event_packets = list(packets(rows_for_events)) if event_mode else []
     if event_mode and not event_packets:
         raise ValueError("event chain requires chapter beat evidence")
@@ -261,7 +261,7 @@ def synthesize_book(project, args, result, outline, groups, evidence, *, thread_
     remaining = max(0, call_ceiling() - used)
     metrics["director_remaining_calls"] = remaining
     if args.dry_run:
-        save_prompts(project, result, [event_prompt(project, p, None, event_feedback) for p in event_packets] + prompts + payoff_prompts)
+        save_prompts(project, result, [event_prompt(project, p, None, event_feedback, with_context=True) for p in event_packets] + prompts + payoff_prompts)
     try:
         route = route_binding(args.engine, args.model, "analysis")
     except Paused as exc:
@@ -281,7 +281,7 @@ def synthesize_book(project, args, result, outline, groups, evidence, *, thread_
             # Static packet source and exact prompt version are immutable. Later
             # boundary content is derived only from validated predecessor nodes.
             contract["event_prompts_sha256"] = digest([
-                [event_prompt(project, p, None, event_feedback) for p in event_packets],
+                [event_prompt(project, p, None, event_feedback, with_context=True) for p in event_packets],
                 prompt(project, [], movement, events={"count": 1, "omitted": 1, "events": []})])
         if getattr(args, "successor_of", None):
             contract["successor_of"] = args.successor_of
@@ -321,7 +321,7 @@ def synthesize_book(project, args, result, outline, groups, evidence, *, thread_
     nodes = []
     hits = 0
 
-    def request(text, allowed, children=(), final=False, event_ids=None, has_previous=False, payoff_packet=None):
+    def request(text, allowed, children=(), final=False, event_ids=None, has_previous=False, event_anchors=None, payoff_packet=None):
         nonlocal hits
         if route_binding(args.engine, args.model, "analysis") != route:
             raise ValueError("director route changed")
@@ -348,7 +348,7 @@ def synthesize_book(project, args, result, outline, groups, evidence, *, thread_
         if not isinstance(body, dict):
             raise ValueError("expected a director synthesis object")
         if event_ids is not None:
-            validate_packet(body, event_ids, has_previous)
+            validate_packet(body, event_ids, has_previous, event_anchors)
         elif payoff_packet is not None:
             pairs = {cue["id"]: cue for cue in payoff_packet}
             validate_revisits(project.data["chapters"], pairs, body, {key: evidence[key] for key in allowed})
@@ -395,14 +395,15 @@ def synthesize_book(project, args, result, outline, groups, evidence, *, thread_
     if event_mode:
         bodies, packet_nodes, previous = [], [], None
         for packet in event_packets:
-            body, key = request(event_prompt(project, packet, previous, event_feedback), set(),
+            body, key = request(event_prompt(project, packet, previous, event_feedback, with_context=True), set(),
                                 [packet_nodes[-1]["sha256"]] if packet_nodes else [],
-                                event_ids=[r["id"] for r in packet], has_previous=previous is not None)
+                                event_ids=[r["id"] for r in packet], has_previous=previous is not None,
+                                event_anchors={r["id"]: r["quote_through_lines"] for r in packet})
             bodies.append(body)
             packet_nodes.append(nodes[-1])
             previous = boundary(body["events"][-1], packet[-1])
         events = combine(bodies, rows_for_events)
-        chain = {"schema_version": "1.0", "project_id": project.id,
+        chain = {"schema_version": "1.0", "local_context_version": 1, "project_id": project.id,
                  "inputs_sha256": outline["inputs_sha256"], "packet_nodes": packet_nodes, "feedback": event_feedback,
                  "spans": {r["id"]: r["at"] for r in rows_for_events}, "events": events}
         validate_schema(chain, "director-events")
