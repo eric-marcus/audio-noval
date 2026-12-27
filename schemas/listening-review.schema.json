@@ -12,6 +12,12 @@
     "effort_seconds": {"type":"integer","minimum":1},
     "reviewer": {"type": "string"},
     "decision": {"enum": ["pending", "approved", "needs_changes"]},
+    "scene_outcomes":{"type":"array","items":{
+      "type":"object","additionalProperties":false,"required":["scene","fit","evidence"],
+      "properties":{"scene":{"type":"string","pattern":"^sc[0-9]+$"},
+        "fit":{"enum":["pending","pass","fail","uncertain"]},
+        "evidence":{"type":"string","maxLength":500}}
+    }},
     "listened_ranges": {"type": "array", "items": {"$ref": "#/$defs/range"}},
     "checks": {"type": "object", "additionalProperties": false,
       "required": ["fidelity", "identity", "acting", "pronunciation", "pacing", "continuity", "sound_design", "mix"],

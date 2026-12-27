@@ -16,6 +16,13 @@
     "chapters": {"type": "array", "minItems": 1, "maxItems": 3, "items": {
       "type": "object", "additionalProperties": false, "required": ["chapter_id", "plan_sha256", "note"],
       "properties": {"chapter_id": {"type": "string"}, "plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "performance_checks": {"type":"array","items":{
+          "type":"object","additionalProperties":false,"required":["scene","story","audibility","execution"],
+          "properties":{"scene":{"type":"string","pattern":"^sc[0-9]+$"},
+            "story":{"type":"string","minLength":1,"maxLength":240},
+            "audibility":{"type":"string","minLength":1,"maxLength":240},
+            "execution":{"type":"string","minLength":1,"maxLength":240}}
+        }},
         "note": {"type": "string", "minLength": 1, "maxLength": 1000}}
     }}
   }

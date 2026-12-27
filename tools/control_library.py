@@ -244,6 +244,15 @@ def operate(project, args, result):
         if not history or any(history[-1][k] != v for k, v in decision.items()):
             history.append({**decision, 'time': datetime.now(timezone.utc).isoformat()})
     if op == 'inspect':
+        from director_reading import uses_chinese_s3
+        if uses_chinese_s3(project):
+            from listening_baseline import report
+            from performance_design import scene_cards, history
+            archive = report()["rounds"][2]
+            result["metrics"]["scene_library"] = {
+                "advisory_only": True, "archive_sha256": archive["manifest_sha256"],
+                "tested_voice": archive["voice"], "scenes": scene_cards(library.allowed(), archive),
+                "local_observations": history(project, library.profile)}
         index = library.path if library.path.exists() else library.base / (digest(library.profile) + '.json')
         if index.exists():
             result['metrics']['index'] = file_ref(project, index)

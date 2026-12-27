@@ -337,6 +337,8 @@ def operate(args, project, chapter, result):
                 else:
                     body = ask(project, args, prompt, f"{project.id}/{chapter['id']} chunk {i}")
                 partial = normalize_body(project, body)
+                from performance_design import check_generated_design
+                check_generated_design(project, partial)
                 from s3_free_benchmark import check_generated
                 check_generated(project, (seg for sc in partial["scenes"] for seg in sc["segments"]))
                 from render_listening import validate_generated_particles
@@ -413,6 +415,9 @@ def operate(args, project, chapter, result):
         quality(project, chapter, plan, plan_sha, args, result)
         return
     if args.command == "validate":
+        from performance_design import checklist
+        if tasks := checklist(plan):
+            result["metrics"]["performance_checklist"] = tasks
         result["metrics"].update(scenes=len(plan["scenes"]),
                                   segments=sum(len(s["segments"]) for s in plan["scenes"]))
         return
@@ -485,6 +490,9 @@ def operate(args, project, chapter, result):
         from render_listening import alignment
         if (listening := alignment(project, plan, _cfg, model)) is not None:
             result["metrics"]["listening_alignment"] = listening
+        from performance_design import checklist
+        if tasks := checklist(plan):
+            result["metrics"]["performance_checklist"] = tasks
         result["metrics"].update(impact=impact, baseline=baseline_reference,
                                   cached=len(runs) - len(impact["synthesize_runs"]),
                                   to_synthesize=len(impact["synthesize_runs"]))
@@ -581,7 +589,8 @@ def operate(args, project, chapter, result):
                     "duration": manifest["final_duration"], "lufs": manifest["final_lufs"],
                     "runs": [{k: r.get(k) for k in ("id", "scene", "speaker", "status", "segments", "take",
                                                     "start", "duration", "output", "key", "raw_asset", "raw_sha256",
-                                                    "output_sha256", "rework_status") if k in r}
+                                                    "output_sha256", "rework_status", "boundary_before",
+                                                    "applied_boundary_before") if k in r}
                              for r in manifest["scenes"]],
                 }
                 if manifest.get("manifest_version") == 3:
@@ -721,6 +730,7 @@ def main(argv=None):
         cmd.add_argument("--asr-command", help="JSON argv for a trusted local ASR command")
         cmd.add_argument("--gemini-seconds", type=int, default=0, help="opt-in audio input budget, default off")
         if name == "machine-qc":
+            cmd.add_argument("--codex-review", help="record text-only dispositions for this run, without reassessment")
             cmd.add_argument("--full-review-audio-sha256", help="explicitly authorize full review of this exact mix")
             cmd.add_argument("--chapter", required=True)
             cmd.add_argument("--run-dir", required=True)
@@ -730,6 +740,11 @@ def main(argv=None):
             cmd.add_argument("--max-model-calls", type=int, default=20)
             cmd.add_argument("--max-provider-microusd", type=int, default=0)
             cmd.add_argument("--max-syntheses", type=int, default=0, help="total new run takes including repairs")
+            cmd.add_argument("--extra-take-percent", type=int, choices=range(16), default=0,
+                             help="opt in to extra critical takes, 0 to 15 percent of run count")
+            cmd.add_argument("--observe-extra-takes", action="store_true",
+                             help="use remaining batch Gemini seconds on blind alternate intent windows")
+            cmd.add_argument("--extra-take-decisions", help="local review decisions for anonymous takes")
             cmd.add_argument("--max-redos", type=int, default=1, help="extra localized renders per chapter")
             cmd.add_argument("--successor-of", help="previous batch ID for a replacement preview")
             cmd.add_argument("--approved-batch-sha256", help="execute/resume this exact preview, otherwise dry run")

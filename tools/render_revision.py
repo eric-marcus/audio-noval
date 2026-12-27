@@ -49,6 +49,24 @@ def scope_ids(runs, old_runs, value):
     return set(fish.match_runs(list(combined.values()), value.split(","))) if value else set()
 
 
+def gap_before(previous, current, defaults):
+    if previous["scene"] != current["scene"]:
+        return defaults["scene"], None
+    boundary = current.get("boundary_before")
+    if boundary and previous["segments"][-1] + 1 == current["segments"][0]:
+        return boundary["gap_ms"], boundary
+    switches_narrator = (previous["speaker"] == "narrator") != (current["speaker"] == "narrator")
+    return defaults["narration_dialogue" if switches_narrator else "same_speaker_type"], None
+
+
+def run_joins(rows, defaults):
+    joins = {}
+    for previous, current in zip(rows, rows[1:]):
+        gap_ms, boundary = gap_before(previous, current, defaults)
+        joins[current["id"]] = {"previous_run_id": previous["id"], "gap_ms": gap_ms, "boundary": boundary}
+    return joins
+
+
 def prepare(args):
     import fish_audiobook as fish
     path = Path(args.plan).resolve()
@@ -137,6 +155,24 @@ def prepare(args):
         if needs_synth:
             synth.append(row["id"])
     removed = sorted(set(previous) - {r["id"] for r in runs})
+    postprocess = changed.copy()
+    timing_changes = []
+    if any("boundary_before" in row for row in [*runs, *previous.values()]):
+        prior_joins = run_joins(old["scenes"], old["config"]["assembly"]["gap_ms"]) if old else {}
+        joins = run_joins(runs, cfg["assembly"]["gap_ms"])
+        timing_targets = set()
+        for identity in dict.fromkeys([*joins, *prior_joins]):
+            before, after = prior_joins.get(identity), joins.get(identity)
+            if before == after or not any(join and join["boundary"] for join in (before, after)):
+                continue
+            if before and after and before["boundary"] == after["boundary"]:
+                continue
+            timing_changes.append({"run_id": identity, "before": before, "after": after})
+            if after is not None:
+                timing_targets.add(identity)
+        changed_targets = set(changed) | timing_targets
+        changed = [r["id"] for r in runs if r["id"] in changed_targets]
+        reused = [identity for identity in reused if identity not in timing_targets]
     allowed = scope_ids(runs, list(previous.values()), getattr(args, "scope", None))
     global_mix = bool(getattr(args, "global_remix", False))
     if old:
@@ -153,9 +189,11 @@ def prepare(args):
             if identity in changed or identity in removed:
                 review.update(sequence[max(0, i - 1):i + 2])
     impact = {"changed_runs": changed, "removed_runs": removed, "reused_runs": reused,
-              "synthesize_runs": synth, "postprocess_runs": [r["id"] for r in runs] if global_mix or not old else changed,
+              "synthesize_runs": synth, "postprocess_runs": [r["id"] for r in runs] if global_mix or not old else postprocess,
               "review_runs": sorted({r["id"] for r in runs} if global_mix or not old else review),
               "global_remix": global_mix, "scope": sorted(allowed), "full_export": True}
+    if timing_changes:
+        impact["timing_changes"] = timing_changes
     if legacy:
         impact["legacy_source_sha256"] = file_sha256(legacy_path)
     if special:
@@ -176,10 +214,15 @@ def request_list(runs, cfg, model, plan, impact, *, plan_sha256=None):
                       "mapping": r.get("mapping", []),
                       "payload": r.get("payload") or dict(cfg["request"], text=r["compiled"],
                           reference_id=[r["voice"]], language=fish.base_language(plan["language"]))} for r in runs]}
+    for run, request in zip(runs, document["runs"]):
+        if boundary := run.get("boundary_before"):
+            request["boundary_before"] = boundary
+    if timing_changes := impact.get("timing_changes"):
+        document["timing_changes"] = timing_changes
     if trace := build(plan, runs, profile):
         document["delivery_trace"] = trace
-        if plan_sha256:
-            document["plan_sha256"] = plan_sha256
+    if plan_sha256 and (trace or timing_changes or any("boundary_before" in run for run in runs)):
+        document["plan_sha256"] = plan_sha256
     return document
 
 
@@ -320,9 +363,6 @@ def render(args):
     concat, clock, prev = [], 0.0, None
     sr = cfg["request"]["sample_rate"]
     gaps = {}
-    for name, ms in cfg["assembly"]["gap_ms"].items():
-        gaps[name] = out / "scenes" / f".gap-{name}.wav"
-        fish.make_silence(gaps[name], ms, sr)
     for row in ok:
         clip = out / "scenes" / f"{row['id'].replace('#', '_')}.wav"
         if row["_reuse_clip"]:
@@ -331,9 +371,14 @@ def render(args):
             fish.prepare_clip(row["_trimmed"], clip, sr, None, gains.get(row["speaker"], 0.0))
         row["_trimmed"].unlink(missing_ok=True)
         if prev:
-            gap = "scene" if prev["scene"] != row["scene"] else "narration_dialogue" if (prev["speaker"] == "narrator") != (row["speaker"] == "narrator") else "same_speaker_type"
-            concat.append(gaps[gap])
-            clock += cfg["assembly"]["gap_ms"][gap] / 1000
+            gap_ms, boundary = gap_before(prev, row, cfg["assembly"]["gap_ms"])
+            if gap_ms not in gaps:
+                gaps[gap_ms] = out / "scenes" / f".gap-{len(gaps)}.wav"
+                fish.make_silence(gaps[gap_ms], gap_ms, sr)
+            concat.append(gaps[gap_ms])
+            clock += gap_ms / 1000
+            if boundary:
+                row["applied_boundary_before"] = boundary
         duration = fish.probe_duration(clip)
         row.update(output=str(clip.relative_to(out)), output_sha256=file_sha256(clip),
                    duration=round(duration, 3), start=round(clock, 3), end=round(clock + duration, 3))
@@ -441,7 +486,9 @@ def render(args):
               "修正阶段先在最终编码 MP3 上测量 integrated loudness/true peak，再以 measured_* 值驱动 loudnorm 并重新编码。", ""]
     atomic_write(out / "audio_quality_report.md", "\n".join(report).encode())
     atomic_write(out / "timeline.md", ("# Candidate timeline\n\n" + "\n".join(
-        f"{r.get('start')} | {r['id']} | {r['speaker']} | take-{r['take']} | {r['rework_status']}" for r in rows)).encode())
+        f"{r.get('start')} | {r['id']} | {r['speaker']} | take-{r['take']} | {r['rework_status']}"
+        + (f" | {boundary['kind']} gap {boundary['gap_ms']} ms" if (boundary := r.get("applied_boundary_before")) else "")
+        for r in rows)).encode())
     for label, value in (("OUTPUT_DIR", out), ("FINAL", audio), ("DURATION", document["final_duration"]), ("LUFS", document["final_lufs"]),
                          ("RUNS_OK", f"{len(ok)}/{len(rows)}"), ("REWORK_STATUS", document["rework_status"])):
         fish.log(f"{label}={value}")

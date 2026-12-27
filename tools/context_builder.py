@@ -211,6 +211,9 @@ class ContextBuilder:
                 if (self.project.data["language"].replace("_", "-").split("-")[0].lower() == "zh"
                         and self.project.data.get("render", {}).get("provider", "fish") == "fish"
                         and self.project.data.get("render", {}).get("model", s3_free.MODEL) == s3_free.MODEL):
+                    if output_mode == "plan":
+                        from performance_design import DESIGN_PROMPT
+                        header += DESIGN_PROMPT
                     header = header.replace(
                         "Use optional short delivery cues in the output language. "
                         "Use playable cues for intention, breath and pacing. ",

@@ -97,7 +97,7 @@ def covered(ranges, start, end):
     return False
 
 
-def validate_review(review, binding, run):
+def validate_review(review, binding, run, plan=None):
     validate_schema(review, "listening-review")
     for key, value in binding.items():
         if review[key] != value:
@@ -121,6 +121,9 @@ def validate_review(review, binding, run):
             raise ValueError("listening issue points to a missing run")
         if issue["end"] <= row["start"] or issue["start"] >= row["start"] + row["duration"]:
             raise ValueError("listening issue time does not overlap its run")
+    if plan is not None:
+        from performance_design import validate_outcomes
+        validate_outcomes(plan, review, run)
     blockers = [name for name, check in review["checks"].items() if check["status"] != "pass"]
     if not covered(review["listened_ranges"], 0, run["duration"]):
         blockers.append("full_listen")
@@ -139,11 +142,15 @@ def operate(project, chapter, plan, plan_sha, args, result):
         review = {"schema_version": "1.0", **binding, "reviewer": "", "decision": "pending",
                   "listened_ranges": [], "checks": {name: {"status": "pending", "note": "", "evidence": []}
                                                     for name in CRITERIA}, "issues": []}
+        from performance_design import windows
+        targets = windows(plan, run)
+        if targets:
+            review["scene_outcomes"] = [dict(scene=scene, fit="pending", evidence="") for scene in targets]
         validate_schema(review, "listening-review")
         path = directory / "listening" / f"template-{uuid.uuid4().hex}.json"
         write_json(path, review)
         guide = path.with_suffix(".guide.json")
-        write_json(guide, {"criteria": CRITERIA, "duration": run["duration"],
+        write_json(guide, {"performance_windows": targets, "criteria": CRITERIA, "duration": run["duration"],
                           "runs": [{k: row[k] for k in ("id", "speaker", "take", "start", "duration")}
                                    for row in run["runs"]]})
         result["artifacts"].update(review=relative(project, path), guide=relative(project, guide),
@@ -153,7 +160,7 @@ def operate(project, chapter, plan, plan_sha, args, result):
     path = local_path(project.root, args.input)
     raw = path.read_bytes()
     review = json.loads(raw)
-    blockers = validate_review(review, binding, run)
+    blockers = validate_review(review, binding, run, plan)
     result["metrics"]["artistic_status"] = "pending" if blockers else "artistic_accepted"
     result["metrics"].update(ready=not blockers, blockers=blockers, decision=review["decision"],
                               audio_sha256=binding["audio"]["sha256"], run_sha256=binding["run_sha256"])
@@ -166,6 +173,8 @@ def operate(project, chapter, plan, plan_sha, args, result):
     if args.command == "listen-review":
         saved = directory / "listening" / f"review-{sha256(raw)}.json"
         write_json(saved, review)
+        from performance_design import record_outcomes
+        record_outcomes(project, plan, run, review, saved)
         result["artifacts"]["review"] = relative(project, saved)
     elif args.command == "deliver":
         if blockers:

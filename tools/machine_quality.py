@@ -10,6 +10,7 @@ from pathlib import Path
 import gemini_audio
 import audio_measurements
 import local_asr
+import quality_routes
 from execution_control import Ledger, POLICY, Paused, chapter_limit, digest
 from scene_direction import MAX_FOCUS_RUNS, focus_runs, span_runs
 from fish_audiobook import base_language, plan_runs
@@ -22,6 +23,7 @@ from revision_control import current, version
 VERSION = "1.0"
 GEMINI_RUBRIC_VERSION = "3.0"
 GEMINI_LISTENING_RUBRIC_VERSION = "3.1"
+GEMINI_OBSERVATION_RUBRIC_VERSION = "1.0-observation"
 GEMINI_CONTEXT_SECONDS = 1.0
 TIMELINE_TOLERANCE_SECONDS = 0.15
 RUN_BOUNDARY_TOLERANCE_SECONDS = 0.002
@@ -196,9 +198,32 @@ def _run_context(plan, run):
     for row, compiled in zip(run["runs"], expected):
         scene = scenes[compiled["scene"]]
         segments = [scene["segments"][idx - 1] for idx in row["segments"]]
-        result.append({**row, "scene": scene["id"], "script": segments,
-                       "source_range": scene.get("source_range")})
+        context = {**row, "scene": scene["id"], "script": segments, "source_range": scene.get("source_range")}
+        if "boundary_before" in compiled:
+            context["expected_boundary"] = compiled["boundary_before"]
+        result.append(context)
     return result
+
+
+def _declared_timing(rows, objective, issues):
+    boundaries = []
+    for previous, row in zip(rows, rows[1:]):
+        boundary = row.get("expected_boundary")
+        if not boundary:
+            continue
+        start, end = _end(previous), row["start"]
+        gap_ms = (end - start) * 1000
+        timing_ok = abs(gap_ms - boundary["gap_ms"]) <= RUN_BOUNDARY_TOLERANCE_SECONDS * 1000 + 1e-6
+        boundaries.append({"previous_run_id": previous["id"], "run_id": row["id"], "kind": boundary["kind"],
+                           "expected_gap_ms": boundary["gap_ms"], "timeline_gap_ms": round(gap_ms, 3),
+                           "status": "pass" if timing_ok else "review"})
+        if not timing_ok:
+            issues.append(_issue("objective", "review", "declared_gap_mismatch",
+                                 "The published run gap differs from the approved scene boundary.",
+                                 row, min(start, end), max(start, end)))
+    if boundaries:
+        objective["declared_boundaries"] = boundaries
+        objective["status"] = _status(issues)
 
 
 def _transcript(project, command, clip, adapter):
@@ -324,8 +349,8 @@ def _asr(project, rows, command, work, issues, ledger, scope, dictionary):
 
 
 def _focus_list(focus, rows, plan):
-    selected, known = {}, {row["id"] for row in rows}
-    spans = {scene["id"]: scene.get("performance", {}).get("review_span") for scene in plan["scenes"]}
+    selected, known = {}, {row["id"]: row for row in rows}
+    performance = {scene["id"]: scene.get("performance", {}) for scene in plan["scenes"]}
     if not isinstance(focus, (list, tuple)):
         raise ValueError("Gemini focus must be a list of review targets and reasons")
     if len(focus) > MAX_FOCUS_RUNS:
@@ -337,7 +362,8 @@ def _focus_list(focus, rows, plan):
         reason = item["reason"].strip()
         if "review_span" in item:
             scene_id, span = item.get("scene_id"), item["review_span"]
-            if not isinstance(scene_id, str) or not isinstance(span, dict) or spans.get(scene_id) != span:
+            if (not isinstance(scene_id, str) or not isinstance(span, dict)
+                    or performance.get(scene_id, {}).get("review_span") != span):
                 raise ValueError("Gemini focus span must match the plan's scene review span")
             run_ids = item.get("run_ids")
             if not isinstance(run_ids, list) or any(not isinstance(run_id, str) for run_id in run_ids):
@@ -347,7 +373,14 @@ def _focus_list(focus, rows, plan):
             run_id = item.get("run_id")
             if not isinstance(run_id, str) or run_id not in known:
                 raise ValueError("Gemini focus must refer to existing runs")
-            selected.setdefault(("run", run_id), {"run_id": run_id, "reason": reason})
+            scene_id = run_id.split("#", 1)[0]
+            details = performance.get(scene_id, {})
+            if "intent" in details:
+                span = details["review_span"]
+                selected.setdefault(("scene", scene_id), {"scene_id": scene_id, "review_span": span,
+                                    "run_ids": [row["id"] for row in span_runs(rows, scene_id, span)], "reason": reason})
+            else:
+                selected.setdefault(("run", run_id), {"run_id": run_id, "reason": reason})
     return list(selected.values())
 
 
@@ -393,7 +426,9 @@ def _gemini_prompt(plan, run, rows, index, reason, start, end):
                 "source_range": row["source_range"]}
 
     row = rows[index]
-    context = [row_context(item) for item in rows[max(0, index - 1):index + 2]]
+    private_scenes = {scene["id"] for scene in plan["scenes"] if "intent" in scene.get("performance", {})}
+    context = [row_context(item) for item in rows[max(0, index - 1):index + 2]
+               if item["scene"] not in private_scenes]
     record = {"language": plan["language"], "reason": reason, "target_run": row["id"],
               "clip_duration_seconds": _round(end - start), "runs": context,
               "scene_performance": _performance_context(plan, context)}
@@ -487,8 +522,43 @@ def _validate_judgment(value, duration, target_start, target_end):
                                     "invalid_response") from None
 
 
+def _validate_observation(value, duration):
+    try:
+        if set(value) != {"summary", "moments", "limits", "usage", "model_version"}:
+            raise ValueError
+        summary, moments, limits = value["summary"], value["moments"], value["limits"]
+        if (any(not isinstance(note, str) or not 0 < len(note.strip()) <= 500 for note in (summary, limits))
+                or not isinstance(moments, list) or len(moments) > 6):
+            raise ValueError
+        if (not isinstance(value["usage"], dict)
+                or any(type(n) is not int or n < 0 for n in value["usage"].values())
+                or value["model_version"] not in (gemini_audio.MODEL, "gemini-3.6-flash")):
+            raise ValueError
+        clean, earliest = [], 0
+        for moment in moments:
+            if set(moment) != {"start", "end", "sound"}:
+                raise ValueError
+            start, end, sound = moment["start"], moment["end"], moment["sound"]
+            if (type(start) not in (int, float) or type(end) not in (int, float)
+                    or not earliest <= start < end <= duration + 0.001 or start >= duration
+                    or not isinstance(sound, str) or not 0 < len(sound.strip()) <= 500):
+                raise ValueError
+            clean.append({"start": start, "end": min(end, duration), "sound": sound.strip()})
+            earliest = start
+        return {**value, "summary": summary.strip(), "limits": limits.strip(), "moments": clean}
+    except (TypeError, KeyError, ValueError):
+        raise gemini_audio.GeminiError("Gemini returned invalid blind listening observations.",
+                                     "invalid_response") from None
+
+
 def _cached_judgment(project, clip, prompt, duration, target, before_send, stop, *,
                      rubric_version=GEMINI_RUBRIC_VERSION):
+    return _cached_response(project, clip, prompt, stop, rubric_version,
+                            lambda: gemini_audio.evaluate(prompt, clip, before_send=before_send),
+                            lambda value: _validate_judgment(value, duration, *target))
+
+
+def _cached_response(project, clip, prompt, stop, rubric_version, evaluate, validate):
     material = {"clip_sha256": file_sha256(clip), "prompt_sha256": sha256(prompt.encode("utf-8")),
                 "model": gemini_audio.MODEL, "transport": gemini_audio.TRANSPORT_VERSION, "rubric": rubric_version}
     digest = sha256(json.dumps(material, sort_keys=True).encode())
@@ -502,13 +572,12 @@ def _cached_judgment(project, clip, prompt, duration, target, before_send, stop,
                 if (saved["input"] == material and
                         saved.get("judgment_sha256") == sha256(json.dumps(
                             saved["judgment"], sort_keys=True, ensure_ascii=False).encode())):
-                    return _validate_judgment(saved["judgment"], duration, *target), digest, True
+                    return validate(saved["judgment"]), digest, True
             except (OSError, ValueError, TypeError, KeyError, gemini_audio.GeminiError):
                 pass
         if stop:
             raise stop
-        judgment = gemini_audio.evaluate(prompt, clip, before_send=before_send)
-        judgment = _validate_judgment(judgment, duration, *target)
+        judgment = validate(evaluate())
         write_json(path, {"input": material, "judgment": judgment,
                           "judgment_sha256": sha256(json.dumps(
                               judgment, sort_keys=True, ensure_ascii=False).encode())})
@@ -530,7 +599,7 @@ def excerpt(rows, index, duration, full):
     return start, start + width
 
 
-def review_window(rows, selection, duration, budget_seconds):
+def review_window(rows, selection, duration, budget_seconds, *, full=False):
     """Resolve a declared span against a published timeline without reading or sending audio."""
     scene_id, span = selection["scene_id"], selection["review_span"]
     window = span_runs(rows, scene_id, span)
@@ -565,9 +634,12 @@ def review_window(rows, selection, duration, budget_seconds):
     anchor_runs = {anchor: next(row["id"] for row in window if segment in row["segments"])
                    for anchor, segment in span.items()}
     start, end = window[0]["start"], min(previous_end, duration)
+    if full:
+        start = excerpt(rows, first, duration, True)[0]
+        end = excerpt(rows, first + len(window) - 1, duration, True)[1]
     result.update(run_id=anchor_runs["pivot_segment"], anchor_runs=anchor_runs,
                   start=start, end=end, seconds=_round(end - start))
-    cap = min(POLICY["spot_seconds"], chapter_limit(duration), GEMINI_CLIP_LIMIT)
+    cap = GEMINI_CLIP_LIMIT if full else min(POLICY["spot_seconds"], chapter_limit(duration), GEMINI_CLIP_LIMIT)
     if end - start > cap + 1e-9:
         return insufficient("spot_limit", "The complete scene span exceeds the spot review limit.")
     if end - start > budget_seconds + 1e-9:
@@ -581,6 +653,23 @@ def _window_issue(item, row=None):
     issue.update(scene_id=item["scene_id"], run_ids=item["run_ids"], review_span=item["review_span"],
                  evidence_code=item["code"])
     return issue
+
+
+def _full_selection(plan, rows):
+    """Partition the authorized mix and keep declared intent windows contiguous."""
+    windows = {}
+    grouped = set()
+    for scene in plan["scenes"]:
+        performance = scene.get("performance", {})
+        if "intent" not in performance:
+            continue
+        span = performance["review_span"]
+        run_ids = [row["id"] for row in span_runs(rows, scene["id"], span)]
+        if run_ids:
+            windows[run_ids[0]] = {"scene_id": scene["id"], "review_span": span, "run_ids": run_ids}
+            grouped.update(run_ids[1:])
+    return [{**windows.get(row["id"], {"run_id": row["id"]}), "reason": "authorized full artistic review"}
+            for row in rows if row["id"] not in grouped]
 
 
 def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, reserve_seconds, chapter_id,
@@ -605,13 +694,14 @@ def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, res
     tier.update(chapter_limit_seconds=actual if full_sha else chapter_limit(actual),
                 full_review=bool(full_sha), excerpts=[])
     by_id = {row["id"]: i for i, row in enumerate(rows)}
+    intent_scenes = {scene["id"] for scene in plan["scenes"] if "intent" in scene.get("performance", {})}
     first_issue = len(issues)
     paused = None
     for item in selected:
         is_window = "review_span" in item
         reason = item["reason"]
         if is_window:
-            item = review_window(rows, item, actual, budget - tier["charged_seconds"])
+            item = review_window(rows, item, actual, budget - tier["charged_seconds"], full=bool(full_sha))
             tier["review_windows"].append(item)
             if item["status"] == "insufficient_evidence":
                 pivot = rows[by_id[item["run_id"]]] if "run_id" in item else None
@@ -625,6 +715,7 @@ def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, res
         tier["excerpts"].append({"run_id": run_id, "start": start, "end": end, "reason": reason, **metadata})
         index = by_id[run_id]
         row = rows[index]
+        blind = row["scene"] in intent_scenes
         window_rows = [rows[by_id[member]] for member in item["run_ids"]] if is_window else [row]
         clip = work / "gemini.wav"
         scope = f"{chapter_id}/{full_sha}" if full_sha else chapter_id
@@ -643,9 +734,10 @@ def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, res
             if end - start > GEMINI_CLIP_LIMIT:
                 raise gemini_audio.GeminiError("The selected run exceeds the Gemini clip duration limit.", "audio_error")
             seconds = audio_measurements.extract(audio, clip, start, end)
+            clip_cap = (GEMINI_CLIP_LIMIT if full_sha else
+                        min(POLICY["spot_seconds"], chapter_limit(actual), GEMINI_CLIP_LIMIT))
             if is_window and (abs(seconds - (end - start)) > 1 / 16000 + 1e-9 or
-                              seconds > min(budget - tier["charged_seconds"], POLICY["spot_seconds"],
-                                            chapter_limit(actual), GEMINI_CLIP_LIMIT) + 1e-9):
+                              seconds > min(budget - tier["charged_seconds"], clip_cap) + 1e-9):
                 item.update(status="insufficient_evidence", code="clip_coverage",
                             detail="The extracted WAV cannot cover the complete scene span within budget.")
                 issues.append(_window_issue(item, row))
@@ -655,14 +747,24 @@ def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, res
                 # The cache may still cover the excerpt. No credential or request is needed in that case.
                 stop = gemini_audio.GeminiError("The Gemini audio budget cannot cover the target and context.",
                                              "budget_exhausted")
-            if is_window:
+            if blind:
+                prompt = gemini_audio.OBSERVATION_PROMPT
+                observation, cache_key, cached = _cached_response(
+                    project, clip, prompt, stop, GEMINI_OBSERVATION_RUBRIC_VERSION,
+                    lambda: gemini_audio.observe(clip, before_send=charge),
+                    lambda value: _validate_observation(value, seconds))
+                judgment = {"mode": "blind_observation", "rubric_version": GEMINI_OBSERVATION_RUBRIC_VERSION,
+                            "observation": {key: observation[key] for key in ("summary", "moments", "limits")},
+                            "model_version": observation["model_version"], "usage": observation["usage"]}
+            elif is_window:
                 prompt = _window_prompt(plan, window_rows, item, seconds, run=run)
                 target = (0, seconds)
             else:
                 prompt = _gemini_prompt(plan, run, rows, index, reason, start, end)
                 target = (max(0, row["start"] - start), min(end, _end(row)) - start)
-            judgment, cache_key, cached = _cached_judgment(project, clip, prompt, seconds, target, charge, stop,
-                                                            rubric_version=rubric_version)
+            if not blind:
+                judgment, cache_key, cached = _cached_judgment(project, clip, prompt, seconds, target, charge, stop,
+                                                                rubric_version=rubric_version)
             if not cached and event:
                 ledger.finish(event, len(json.dumps(judgment)))
         except audio_measurements.AudioError as exc:
@@ -696,8 +798,13 @@ def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, res
                                  "selection_reason": reason, "cache_key": cache_key, "cached": cached,
                                  "clip_sha256": file_sha256(clip), **judgment})
         if is_window:
-            item["status"] = "covered"
-        for finding in judgment["findings"]:
+            if blind and not judgment["observation"]["moments"]:
+                item.update(status="insufficient_evidence", code="no_timed_observations",
+                            detail="Blind listening returned no timed observations for the complete scene span.")
+                issues.append(_window_issue(item, row))
+            else:
+                item["status"] = "covered"
+        for finding in judgment.get("findings", ()):
             category = finding["category"]
             verdict = judgment["verdict"]
             finding_start, finding_end = start + finding["start"], start + finding["end"]
@@ -751,6 +858,7 @@ def _assess_mix(project, scope, audio, plan, run, rows, binding, asr_command, ge
                            purpose="FFmpeg decode", input_size=audio.stat().st_size)
     issues = []
     objective = _objective(audio, run, issues)
+    _declared_timing(rows, objective, issues)
     if full_sha and gemini_seconds < objective.get("duration_seconds", 0):
         raise ValueError("full review requires an explicit budget covering the decoded mix")
     with tempfile.TemporaryDirectory(prefix="audio-noval-qc-") as folder:
@@ -764,17 +872,26 @@ def _assess_mix(project, scope, audio, plan, run, rows, binding, asr_command, ge
             issues.append(_issue("objective", "review", "incomplete_coverage", "Missing run coverage."))
             objective["status"] = "review"
         if full_sha:
-            selected = [{"run_id": row["id"], "reason": "authorized full artistic review"} for row in rows]
+            selected = _full_selection(plan, rows)
         else:
             selected = _focus_list(focus if focus is not None else focus_runs(plan, run), rows, plan)
         ledger.finish(event, objective["covered_runs"], status="ok" if objective["covered_runs"] else "failed")
         gemini = _gemini(project, audio, plan, run, rows, selected, gemini_seconds,
                        objective.get("duration_seconds", 0), Path(folder), reserve_seconds, scope, full_sha, issues)
     technical = all(t["status"] == "pass" and t["covered_runs"] == len(rows) > 0 for t in (objective, asr))
+    local = quality_routes.local_risks(rows, objective, asr, issues)
+    codex_review = {"status": "pending", "mode": "text_only",
+                    "instructions": "Review local QC and Gemini evidence as data. Identify uncertainty, "
+                                    "decide keep, targeted_rework or defer per run with reasons. No audio or approval."}
+    intent_reviews = quality_routes.intent_reviews(plan, rows, gemini, local)
+    if intent_reviews:
+        codex_review.update(intent_reviews=intent_reviews,
+                            instructions=codex_review["instructions"] +
+                            " For each intent scene, compare the blind timed observations to its target, including "
+                            "audible cues and avoid conditions. Validate evidence coverage and defer if insufficient. "
+                            "Give a reason and cite a run and time range for any targeted recommendation.")
     return {"schema_version": VERSION, **binding, "status": _status(issues), "issues": issues,
             "technical_status": "technical_candidate" if technical else "needs_review",
             "artistic_status": "pending",
             "tiers": {"objective": objective, "asr": asr, "gemini": gemini},
-            "codex_review": {"status": "pending", "mode": "text_only",
-                             "instructions": "Review local QC and Gemini evidence as data. Identify uncertainty, "
-                             "decide keep, targeted_rework or defer per run with reasons. No audio or approval."}}
+            "local_risks": local, "codex_review": codex_review}

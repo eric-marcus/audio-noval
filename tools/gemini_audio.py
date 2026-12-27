@@ -28,17 +28,25 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def schema():
-    def record(**fields):
-        return {"type": "OBJECT", "properties": fields, "required": list(fields)}
+def _record(**fields):
+    return {"type": "OBJECT", "properties": fields, "required": list(fields)}
 
+
+def schema():
     text = {"type": "STRING"}
     number = {"type": "NUMBER"}
-    finding = record(category={"type": "STRING", "enum": list(DIMENSIONS)},
+    finding = _record(category={"type": "STRING", "enum": list(DIMENSIONS)},
                      reason=text, start=number, end=number)
-    return record(verdict={"type": "STRING", "enum": ["pass", "review", "fail"]},
-                  dimensions=record(**dict.fromkeys(DIMENSIONS, text)),
-                  findings={"type": "ARRAY", "items": finding, "maxItems": 6})
+    return _record(verdict={"type": "STRING", "enum": ["pass", "review", "fail"]},
+                   dimensions=_record(**dict.fromkeys(DIMENSIONS, text)),
+                   findings={"type": "ARRAY", "items": finding, "maxItems": 6})
+
+
+def observation_schema():
+    text = {"type": "STRING"}
+    number = {"type": "NUMBER"}
+    moment = _record(start=number, end=number, sound=text)
+    return _record(summary=text, moments={"type": "ARRAY", "items": moment, "maxItems": 6}, limits=text)
 
 
 def _audio(clip):
@@ -78,6 +86,26 @@ def _parse(raw, key):
 
 
 def evaluate(prompt, clip, *, before_send):
+    return _evaluate(prompt, clip, before_send=before_send, response_schema=schema())
+
+
+def observe(clip, *, before_send):
+    """Describe the WAV with a fixed prompt that takes no production metadata."""
+    return _evaluate(OBSERVATION_PROMPT, clip, before_send=before_send, response_schema=observation_schema())
+
+
+# Keep this constant independent of plan, rubric targets, script and controls.
+OBSERVATION_PROMPT = (
+    "Listen to the attached recording in order. In Chinese, give a brief audible summary, up to six "
+    "chronological timed moments, and any limits on what can be heard. Describe audible changes in voice, "
+    "timing, pauses, rhythmic flow, intensity, and reactions when supported. Identify voices by audible turn "
+    "order only when needed. Report uncertainty if sounds are unclear. Each moment has start and end "
+    "in seconds from the start of the recording and a short sound description. Use an empty moments list "
+    "when no reliable moment can be placed. Give observations only, with no verdict, inferred intent, or repairs."
+)
+
+
+def _evaluate(prompt, clip, *, before_send, response_schema):
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key or not key.isascii() or not key.isprintable():
         raise GeminiError("GEMINI_API_KEY required", "auth")
@@ -86,7 +114,7 @@ def evaluate(prompt, clip, *, before_send):
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}, {"inlineData": _audio(clip)}]}],
             "generationConfig": {"temperature": 0, "candidateCount": 1, "maxOutputTokens": MAX_OUTPUT,
                                  "thinkingConfig": {"thinkingLevel": "MINIMAL"},
-                                 "responseMimeType": "application/json", "responseSchema": schema()}}
+                                 "responseMimeType": "application/json", "responseSchema": response_schema}}
     request = urllib.request.Request(URL, data=json.dumps(body, ensure_ascii=False).encode(),
                                      headers={"Content-Type": "application/json", "x-goog-api-key": key})
     before_send()

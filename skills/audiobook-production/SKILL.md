@@ -5,6 +5,8 @@ description: 通用正式有声书制作：支持无卷章节与真实分卷、�
 
 # 正式制作
 
+审批新表演意图时，每个目标场景都要核对剧情、可听变化和实际执行方式。按整批预算决定是否试录额外 Take，默认关闭。缺少完整观察或两版均不适合时保留未解决项。参见[场景表演与返工](../../docs/PERFORMANCE_PRODUCTION.md)。
+
 只有用户要求正式制作时采用本流程；首章技术测试转 [audiobook-test](../audiobook-test/SKILL.md)。原文先经 [audiobook-intake](../audiobook-intake/SKILL.md) 建立真实章节顺序，无卷书不创建虚拟卷。
 
 1. 按 [PREPRODUCTION.md](../../docs/PREPRODUCTION.md) 逐章提取带来源证据的分析。真实卷用 `summarize-volume`；无卷章节可按有意义的章节范围执行 `summarize-range --range-id <ID> --from-chapter <首章> --to-chapter <末章>`。范围是制作资料，可重叠，不改变卷字段、章号或原文。阶段汇总不是强制的假分卷。

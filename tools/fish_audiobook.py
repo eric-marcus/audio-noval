@@ -605,13 +605,41 @@ def plan_runs(plan, speaker_tag):
     numbers), so review notes and --redo map straight back to the plan.
     """
     from delivery_trace import build
+    from scene_direction import boundaries
 
+    original = plan
+    joins = {scene["id"]: points for scene in plan["scenes"] if (points := boundaries(scene))}
+    if joins:
+        # The compilers already split on speaker changes. Identify each
+        # speaker within its boundary-delimited section during compilation.
+        scenes = []
+        for scene in plan["scenes"]:
+            points = joins.get(scene["id"])
+            if points is None:
+                scenes.append(scene)
+                continue
+            group = 0
+            segments = []
+            for number, seg in enumerate(scene["segments"], 1):
+                group = number if number in points else group
+                segments.append(dict(seg, speaker=(seg["speaker"], group)))
+            scenes.append(dict(scene, segments=segments))
+        plan = dict(plan, scenes=scenes)
+    runs, profile = _compile_plan_runs(plan, speaker_tag)
+    for run in runs:
+        if points := joins.get(run["scene"]):
+            run["speaker"] = run["speaker"][0]
+            if boundary := points.get(run["segments"][0]):
+                run["boundary_before"] = boundary
+    build(original, runs, profile)
+    return runs
+
+
+def _compile_plan_runs(plan, speaker_tag):
     if isinstance(speaker_tag, dict):
         if speaker_tag.get("profile") == DEFAULT_MODEL:
             import s3_free
-            runs = s3_free.runs(plan, speaker_tag)
-            build(plan, runs, DEFAULT_MODEL)
-            return runs
+            return s3_free.runs(plan, speaker_tag), DEFAULT_MODEL
         speaker_tag = speaker_tag["speaker_tag"]
     if any(seg.get("delivery") for sc in plan["scenes"] for seg in sc["segments"]):
         raise ValueError("delivery requires s3-pro-free profile")
@@ -634,8 +662,7 @@ def plan_runs(plan, speaker_tag):
             if mapping is not None:
                 row["mapping"] = mapping
             runs.append(row)
-    build(plan, runs, "legacy")
-    return runs
+    return runs, "legacy"
 
 
 def run_key(model, compiled, voice_id, request_cfg, language="zh", compile_profile="legacy"):

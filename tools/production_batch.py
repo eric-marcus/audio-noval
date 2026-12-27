@@ -528,6 +528,9 @@ def review(project, args, result):
             raise ValueError("director must review the exact worker output version")
         check(project, chapter, read_json(current))
         comment = next(c for c in incoming["chapters"] if c["chapter_id"] == chapter["id"])
+        if decision == "approved":
+            from performance_design import check_review
+            check_review(read_json(current), comment)
         if comment["plan_sha256"] != item["plan"]["sha256"] or not comment["note"].strip():
             raise ValueError("director chapter note/hash does not match worker output")
     assigned = {item["chapter_id"] for item in entry["outputs"]}

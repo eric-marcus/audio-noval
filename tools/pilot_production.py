@@ -231,7 +231,7 @@ def validate_style(project, approval):
         verify_run(sample_project, chapter, plan, manifest["plan"]["sha256"], run, pilot=True)
         if run["model"] != render.get("model", DEFAULT_MODEL) or run["config"] != load_config(config_path)[0]:
             raise ValueError("pilot audio was rendered with another model/configuration")
-        if validate_review(review, binding, run):
+        if validate_review(review, binding, run, plan):
             raise ValueError("style sample has not passed full listening approval")
     if seen != {s["id"] for s in selection["samples"]}:
         raise ValueError("style approval must cover every selected pilot sample")

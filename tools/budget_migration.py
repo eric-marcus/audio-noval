@@ -86,6 +86,11 @@ def render(project, change, old, key):
     target = read_json(path)
     if file_sha256(path) != key or json_sha(target) != key:
         raise ValueError("invalid auto-production preview SHA")
+    if target.get("observe_extra_takes", False) != old.get("observe_extra_takes", False):
+        raise ValueError("migration cannot change alternate listening authorization")
+    if (target.get("extra_take_percent", 0) != old.get("extra_take_percent", 0)
+            or target.get("max_extra_takes", 0) > old.get("max_extra_takes", 0)):
+        raise ValueError("migration cannot change the extra take percentage or increase its cap")
     old_specs = {row["chapter_id"]: row for row in old["chapters"]}
     progress = path.parent.parent / change["request"]["batch"] / "progress.json"
     jobs = {}
@@ -120,8 +125,11 @@ def render(project, change, old, key):
         else:
             # Revoked proof cannot authorize an old run. Carry attempted repairs,
             # while allowing the new approval to assemble from the asset cache.
+            extras = job.get("prior_extra_takes", 0) + len(job.get("extra_takes", {}))
             count = job.get("prior_redos", 0) + sum(bool(a["redo"]) for a in job["attempts"])
             resume[name] = {"attempts": [], "best": None, "prior_redos": count}
+            if extras:
+                resume[name]["prior_extra_takes"] = extras
             carry[name] = count
     if not scopes or len(scopes) != len(set(scopes)):
         raise ValueError("invalid target render scope")

@@ -210,6 +210,11 @@ class Project:
                 lines.append(f"{performance['beat']} · {performance['opening_emotion']} → "
                              f"{performance['closing_emotion']} · "
                              f"{performance['tension_start']} → {performance['tension_end']}/5")
+                if intent := performance.get("intent"):
+                    lines.extend(["", f"Task · {intent['task']} · {intent['goal']}",
+                                  f"Listen for · {intent['audible']}", f"Avoid · {intent['avoid']}"])
+                for join in performance.get("boundaries", []):
+                    lines.append(f"Before segment {join['before_segment']} · {join['kind']} · {join['gap_ms']} ms")
                 if "pivot_segment" in performance:
                     lines.append(f"Pivot segment {performance['pivot_segment']}")
                 if span := performance.get("review_span"):

@@ -68,11 +68,14 @@ def pointer(project, chapter, plan_sha):
     return project.plan_path(chapter).parent / "director-reviews" / (plan_sha + ".json")
 
 
-def standalone_approval(project, path, bound):
+def standalone_approval(project, path, bound, plan=None):
     ref = read_json(path)
     document = read_json(checked_ref(project, ref))
     review = read_json(checked_ref(project, document["review"]))
     validate_schema(review, "review")
+    if plan is not None:
+        from performance_design import check_review
+        check_review(plan, review)
     if (document["binding"] != bound or not document["note"].strip() or not review["reviewer"].strip()
             or review["decision"] != "approved" or any(i["status"] == "open" for i in review["issues"])
             or any(review[k] != bound[k] for k in ("project_id", "chapter_id", "plan_sha256"))):
@@ -84,6 +87,9 @@ def record(project, chapter, plan, plan_sha, review_path, note):
     if test_mode(project) or "production" in plan:
         raise ValueError("standalone director review requires a non-batch production plan or pilot")
     review = read_json(review_path)
+    if review["decision"] == "approved":
+        from performance_design import check_review
+        check_review(plan, review)
     if not review["reviewer"].strip() or not note.strip():
         raise ValueError("director review requires a named reviewer and --note")
     value = {"binding": binding(project, chapter, plan, plan_sha), "review": file_ref(project, review_path),
@@ -94,7 +100,7 @@ def record(project, chapter, plan, plan_sha, review_path, note):
     if review["decision"] == "approved" and path.is_file():
         # Existing runs and execution contracts bind the original approval reference.
         try:
-            standalone_approval(project, path, value["binding"])
+            standalone_approval(project, path, value["binding"], plan)
         except (KeyError, OSError, TypeError, ValueError):
             pass
         else:
@@ -121,11 +127,19 @@ def approval(project, chapter, plan, plan_sha):
                 or not entry or entry["status"] != "approved" or not any(
                     out["chapter_id"] == chapter["id"] and out["plan"] == expected for out in entry["outputs"])):
             raise ValueError("batch chapter requires director review of this plan first")
-        return {**bound, "review": approval_ref(project, entry)}
+        ref = approval_ref(project, entry)
+        from performance_design import check_review
+        review = read_json(checked_ref(project, ref))
+        comment = next((c for c in review["chapters"] if c["chapter_id"] == chapter["id"]
+                        and c["plan_sha256"] == plan_sha), None)
+        if not comment or review["decision"] != "approved":
+            raise ValueError("batch review does not cover this script")
+        check_review(plan, comment)
+        return {**bound, "review": ref}
     path = pointer(project, chapter, plan_sha)
     if not path.is_file():
         raise ValueError("director approval required, use review --director --note for this plan SHA")
-    return {**bound, "review": standalone_approval(project, path, bound)}
+    return {**bound, "review": standalone_approval(project, path, bound, plan)}
 
 
 def verify_run(project, chapter, plan, plan_sha, run, *, pilot=False):

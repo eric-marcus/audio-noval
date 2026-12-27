@@ -142,7 +142,10 @@ def prompt_for(project, chapter, base, base_sha, window, directives):
     editable = []
     for identity in window["allowed"]:
         scene, index = target(base, identity)
-        editable.append({"at": identity, **scene["segments"][index]})
+        item = {"at": identity, **scene["segments"][index]}
+        if intent := scene.get("performance", {}).get("intent"):
+            item["read_only_intent"] = intent
+        editable.append(item)
     instructions = (
         "PATCH_OUTPUT: Return JSON {base_plan_sha256,allowed,edits:[{at,anchor,changes:{speaker?,text?,direction?,delivery?}}]}. "
         "Only edit listed segment fields. Preserve unedited text/speaker/direction exactly. "

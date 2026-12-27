@@ -40,10 +40,29 @@ def prune_roles(scene):
         del performance["roles"]
 
 
+def boundaries(scene):
+    """Return the explicit join just before each requested segment."""
+    raw = (scene.get("performance") or {}).get("boundaries", [])
+    if not isinstance(raw, list) or len(raw) > 12:
+        raise ValueError("invalid performance boundaries")
+    joins = {}
+    for item in raw:
+        if not isinstance(item, dict) or set(item) != {"before_segment", "kind", "gap_ms"}:
+            raise ValueError("invalid performance boundary fields")
+        index = item["before_segment"]
+        if (type(index) is not int or not 2 <= index <= len(scene["segments"]) or index in joins
+                or type(item["gap_ms"]) is not int or not 40 <= item["gap_ms"] <= 1500
+                or item["kind"] not in ("reaction", "turn", "pace")):
+            raise ValueError("invalid or duplicate performance boundary")
+        joins[index] = item
+    return joins
+
+
 def validate_scene(scene):
     performance = scene.get("performance")
     if performance is None:
         return
+    boundaries(scene)
     roles = performance.get("roles", [])
     pivot = performance.get("pivot_segment")
     if pivot is not None and pivot > len(scene["segments"]):
@@ -64,6 +83,14 @@ def validate_scene(scene):
     if speakers - roster or len(speakers) != len(roles):
         raise ValueError(f"{scene['id']} performance roles must be unique speakers in the scene")
     notes = [performance[key] for key in ("opening_emotion", "closing_emotion")]
+    if "intent" in performance:
+        intent = performance["intent"]
+        if ("review_span" not in performance or not isinstance(intent, dict)
+                or set(intent) != {"task", "goal", "audible", "avoid"}
+                or any(not isinstance(v, str) or not v.isprintable() for v in intent.values())
+                or intent["audible"].strip() == intent["avoid"].strip()):
+            raise ValueError("performance intent requires a review_span and distinct audible and avoid criteria")
+        notes.extend(intent.values())
     if "delivery_exception" in performance:
         if "review_span" not in performance:
             raise ValueError(f"{scene['id']} delivery_exception requires review_span")
@@ -168,7 +195,26 @@ def focus_runs(plan, manifest):
         else:
             run = min(eligible, key=lambda row: min(abs(index - pivot) for index in row["segments"]))
         selected.append((priorities[reason], position, {"run_id": run["id"], "reason": reason}))
-    return [item for _, _, item in sorted(selected)[:MAX_FOCUS_RUNS]]
+    focus = [item for _, _, item in sorted(selected)[:MAX_FOCUS_RUNS]]
+    # Only new intent-aware Chinese plans. No displacement of required windows,
+    # no dependence on timing (preview and the final mix must agree).
+    if chinese and len(focus) < MAX_FOCUS_RUNS and any(
+            "intent" in s.get("performance", {}) for s in plan["scenes"]):
+        occupied = {pos for _, pos, _ in selected}
+        ordinary = [(row, sum(len(scene["segments"][i-1]["text"]) for i in row["segments"]))
+                    for pos, scene in enumerate(plan["scenes"]) if pos not in occupied
+                    for row in rows[scene["id"]] if row.get("status", "ok") == "ok"
+                    and row.get("rework_status", "complete") == "complete"]
+        narration = [(r, size) for r, size in ordinary if r.get("speaker") == "narrator"]
+        if narration:
+            longest = max(narration, key=lambda pair: pair[1])
+            focus.append({"run_id": longest[0]["id"], "reason": "narration_stamina"})
+            ordinary.remove(longest)
+        if ordinary and len(focus) < MAX_FOCUS_RUNS:
+            seed = plan.get("source", {}).get("sha256", "")
+            row, _ = min(ordinary, key=lambda pair: sha256((seed + pair[0]["id"]).encode()))
+            focus.append({"run_id": row["id"], "reason": "ordinary_sample"})
+    return focus
 
 
 def approved_chapter(builder, chapter):

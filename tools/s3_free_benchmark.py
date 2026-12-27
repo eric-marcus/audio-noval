@@ -303,6 +303,26 @@ def writer_prompt(project, active):
         advisory = ("Advisory only: source, line-specific approved cues, "
                     "the per-speaker allowlist and the dialogue-edit switch remain authoritative. "
                     + writer_guidance(allowed, particles=bool(project.data.get("dialogue_particles"))) + "\n")
+        from performance_design import history
+        # Only aggregates, never personal review notes or experimental dialogue.
+        risks, references = [], []
+        for speaker in sorted(active):
+            if not project.voices.get(speaker, {}).get("id"):
+                continue
+            for task, methods in history(project, protocol(project, speaker)).items():
+                for method, counts in methods.items():
+                    if method != "plain" and not any(method in names for names in allowed.get(speaker, {}).values()):
+                        continue
+                    if counts.get("fail") or counts.get("uncertain"):
+                        risks.append([speaker, task, method])
+                    elif counts.get("pass"):
+                        references.append([speaker, task, method, counts["pass"]])
+        if risks:
+            advisory += "Local listening concerns (speaker/task/method), review before reuse: " + json.dumps(
+                risks[:6], ensure_ascii=False) + "\n"
+        if references:
+            advisory += "Local examples only (speaker/task/method/count), never a prescription: " + json.dumps(
+                references[:3], ensure_ascii=False) + "\n"
     return ("No direction, intensity, provider tags or phonemes. Omit delivery unless verified for this speaker. "
             "Use only one allowed action OR one allowed effect with focus (unique exact substring). "
             "Allowed delivery by speaker: " + json.dumps(allowed, ensure_ascii=False) + ". "

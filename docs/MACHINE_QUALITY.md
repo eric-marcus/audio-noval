@@ -1,5 +1,7 @@
 # 机器音频质检
 
+[场景表演与返工](PERFORMANCE_PRODUCTION.md)说明新剧本的意图审批、合成边界、可选试录、盲听观察和逐场验收。
+
 `machine-qc` 检查已完成的 v3 渲染，结果写入渲染目录的 `machine-reviews/`。回执绑定当前计划、原文、run、渲染清单和最终音频的 SHA-256。`pass` 表示本次所需的机器检查通过。`review` 表示存在待核实的问题或证据缺失。`fail` 表示检测到明确缺陷。正式交付的全长人工听审仍由 `listen-review` 和 `deliver` 管理。
 
 | 检查 | 覆盖与证据 |

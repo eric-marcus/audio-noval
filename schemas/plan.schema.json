@@ -69,8 +69,26 @@
     "performance": {
       "type": "object", "additionalProperties": false,
       "required": ["beat", "opening_emotion", "closing_emotion", "tension_start", "tension_end"],
-      "dependentRequired": {"delivery_exception": ["review_span"]},
+      "dependentRequired": {"delivery_exception": ["review_span"], "intent": ["review_span"]},
       "properties": {
+        "intent": {
+          "type": "object", "additionalProperties": false,
+          "required": ["task", "goal", "audible", "avoid"],
+          "properties": {
+            "task": {"type":"string","minLength":1,"maxLength":48},
+            "goal": {"type":"string","minLength":1,"maxLength":140},
+            "audible": {"type":"string","minLength":1,"maxLength":140},
+            "avoid": {"type":"string","minLength":1,"maxLength":140}
+          }
+        },
+        "boundaries": {"type":"array","minItems":1,"maxItems":12,"items":{
+          "type":"object","additionalProperties":false,"required":["before_segment","kind","gap_ms"],
+          "properties":{
+            "before_segment":{"type":"integer","minimum":2},
+            "kind":{"enum":["reaction","turn","pace"]},
+            "gap_ms":{"type":"integer","minimum":40,"maximum":1500}
+          }
+        }},
         "beat": {"enum": ["calm", "rise", "turn", "climax", "release"]},
         "opening_emotion": {"type": "string", "minLength": 1, "maxLength": 80},
         "closing_emotion": {"type": "string", "minLength": 1, "maxLength": 80},

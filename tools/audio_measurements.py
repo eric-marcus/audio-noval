@@ -156,7 +156,7 @@ def pitch_profile(clip):
     import wave
     import numpy as np
 
-    pitch = []
+    pitch, levels = [], []
     with wave.open(str(clip), "rb") as wav:
         if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (16000, 1, 2):
             raise AudioError("pitch analysis requires 16 kHz mono PCM16")
@@ -165,8 +165,10 @@ def pitch_profile(clip):
             if samples.size < 640:
                 break
             samples -= samples.mean()
-            if samples.std() < 100:
+            rms = samples.std()
+            if rms < 100:
                 continue
+            levels.append(float(rms))
             ac = np.fft.irfft(np.abs(np.fft.rfft(samples, n=2048)) ** 2)[:640]
             peaks = np.flatnonzero((ac[40:247] >= ac[39:246]) & (ac[40:247] > ac[41:248])) + 40
             if peaks.size:
@@ -174,4 +176,6 @@ def pitch_profile(clip):
                 if ac[lag] >= .45 * ac[0]:
                     pitch.append(16000 / lag)
     low, mid, high = np.percentile(pitch, [10, 50, 90]).round(2).tolist() if pitch else (None,) * 3
-    return {"voiced_frames": len(pitch), "f0_median_hz": mid, "f0_p10_hz": low, "f0_p90_hz": high}
+    active_level = round(float(20 * np.log10(np.median(levels) / 32768)), 2) if levels else None
+    return {"active_rms_dbfs": active_level, "active_frames": len(levels),
+            "voiced_frames": len(pitch), "f0_median_hz": mid, "f0_p10_hz": low, "f0_p90_hz": high}

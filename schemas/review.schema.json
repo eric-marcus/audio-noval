@@ -9,6 +9,13 @@
     "plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "reviewer": {"type": "string", "minLength": 1},
     "decision": {"enum": ["approved", "needs_changes"]},
+    "performance_checks": {"type":"array","items":{
+      "type":"object","additionalProperties":false,"required":["scene","story","audibility","execution"],
+      "properties":{"scene":{"type":"string","pattern":"^sc[0-9]+$"},
+        "story":{"type":"string","minLength":1,"maxLength":240},
+        "audibility":{"type":"string","minLength":1,"maxLength":240},
+        "execution":{"type":"string","minLength":1,"maxLength":240}}
+    }},
     "issues": {
       "type": "array", "items": {
         "type": "object", "additionalProperties": false,

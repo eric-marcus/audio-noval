@@ -107,7 +107,7 @@ def accept(project, chapter, plan, plan_sha, args, result):
     review_path = local_path(project.root, value["review"])
     review_bytes = review_path.read_bytes()
     review = json.loads(review_bytes)
-    if validate_review(review, binding, run):
+    if validate_review(review, binding, run, plan):
         raise ValueError("candidate must pass full production listening review")
     targets = set(manifest["impact"]["changed_runs"] + manifest["impact"]["removed_runs"] +
                   (manifest["impact"]["postprocess_runs"] if manifest["impact"]["global_remix"] else []))
