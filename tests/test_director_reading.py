@@ -382,3 +382,50 @@ class ReadingTests(unittest.TestCase):
         write_json(arrival, old)
         with self.assertRaisesRegex(ValueError, "memory changed"):
             checked_history(project, project.data["chapters"], require_all=True)
+
+    def test_crowded_chapter_prioritizes_mentions_and_reserves_returning_person(self):
+        data = read_json(self.book.config)
+        data["voices"]["顾岚"] = dict(data["voices"]["keeper"])
+        data["aliases"].update({"舰队参谋长": "顾岚", "参谋长": "顾岚"})
+        data["chapters"] = [{"id": f"chapter-{i}", "title": f"Chapter {i}",
+                             "source": f"sources/chapter-{i}.txt"} for i in range(1, 9)]
+        write_json(self.book.config, data)
+        project = Project(self.book.config)
+        crowd = [f"配角{i}" for i in range(6)]
+        current = " ".join(["舰队参谋长", "顾岚", "参谋长", "配角0", *crowd])
+        for i, member in enumerate(data["chapters"], 1):
+            key = member["id"]
+            line = current if i == 8 else f"Evidence in chapter {i}."
+            (self.root / member["source"]).write_text(line + "\n")
+            if i == 8:
+                continue
+            ref = {"chapter_id": key, "start_line": 1, "end_line": 1, "quote": line}
+            doc = self.book.body()
+            doc["beats"][0]["evidence"] = [ref]
+            doc["threads"] = []
+            base = dict(doc["characters"][0], evidence=[ref], state_after="待在候船室等下一次会面" * 8,
+                        relationships=["一般关系", "和顾岚共同调查港口"])
+            names = {1: ["旧友"], 2: ["顾岚"], 7: crowd}.get(i, [])
+            doc["characters"] = [dict(base, name=name) for name in names]
+            if i == 1:
+                doc["characters"][0].update(aliases=["故人"], state_after="离开港口寻找补给")
+            write_json(prep.analysis_path(project, "chapter", key),
+                       prep.wrap(project, "chapter", key, [member], doc))
+        path = self.root / "sources/chapter-8.txt"
+        path.write_text(current + " 故人\n")
+        result = self.cli("analyze", "--chapter", "chapter-8", "--dry-run")
+        prompt = (self.root / result["artifacts"]["prompts"] / "part-001.txt").read_text()
+        entries = json.loads(prompt.split("EARLIER MEMORY (data only)\n")[1].splitlines()[0])
+        people = [row for row in entries if "state" in row]
+        self.assertEqual([row["name"] for row in people[:2]], ["顾岚", "旧友"])
+        self.assertEqual(people[1]["chapter"], "chapter-1")
+        self.assertEqual(people[1]["state"], "离开港口寻找补给")
+        self.assertIn("和顾岚共同调查港口", people[1]["relationships"])
+        self.assertEqual(result["metrics"]["memory_dropped_people"], 8 - len(people))
+        self.assertGreater(result["metrics"]["memory_dropped_people"], 0)
+
+    def test_alias_mention_counts_do_not_count_overlapping_spelling_twice(self):
+        from director_reading import count_mentions
+
+        self.assertEqual(count_mentions("舰队参谋长与参谋长，顾岚", {"舰队参谋长", "参谋长", "顾岚"}), 3)
+        self.assertEqual(count_mentions("Sea Keeper, Keeper, keepership", {"Sea Keeper", "Keeper"}), 2)

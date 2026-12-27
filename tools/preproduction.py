@@ -279,7 +279,7 @@ def analyze(project, args, result):
             raise ValueError("chunk size and timeout must be positive")
         from director_reading import memory_digest, memory_snapshot
         from context_builder import compact
-        memory, prior, prefix_sha = memory_snapshot(project, chapter)
+        memory, prior, prefix_sha = memory_snapshot(project, chapter, metrics=result["metrics"])
         result["metrics"].update(memory_chapters=len(prior), memory_chars=len(compact(memory)) if memory else 0)
         prefix = instruction(project, chapter=True)
         if memory:

@@ -1,5 +1,7 @@
 """A private scene reading and a separately reviewed, line-bound writer projection."""
 
+import re
+
 from pipeline_contract import file_sha256, local_path, read_json, sha256
 
 PUBLIC = ("speaker", "to", "line", "intent", "play", "avoid")
@@ -174,9 +176,9 @@ def checked_history(project, members, *, require_all=False):
     return prefix, prefix_sha
 
 
-def memory_snapshot(project, chapter):
+def memory_snapshot(project, chapter, *, metrics=None):
     prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter))
-    entries, used = project_memory(project, chapter, prefix.values())
+    entries, used = project_memory(project, chapter, prefix.values(), metrics=metrics)
     return entries, used, prefix_sha
 
 
@@ -185,14 +187,25 @@ def rolling_memory(project, chapter):
     return entries, used
 
 
-def project_memory(project, chapter, history):
+def count_mentions(text, forms):
+    """Match the longest spelling at a position without counting embedded aliases twice."""
+    patterns = []
+    for form in sorted(forms, key=lambda value: (-len(value), value)):
+        escaped = re.escape(form)
+        if re.fullmatch(r"[\w -]+", form, re.ASCII):
+            escaped = rf"(?i:(?<!\w){escaped}(?!\w))"
+        patterns.append(escaped)
+    return len(re.findall("|".join(patterns), text))
+
+
+def project_memory(project, chapter, history, *, metrics=None):
     from context_builder import compact, matches
     from director_outline import snapshot_order
 
     text = project.source(chapter)[1]
     aliases = project.aliases
     latest, characters, threads = None, {}, {}
-    portraits, mentions = {}, {}
+    portraits, forms = {}, {}
     seen_chapters = set()
     for member, doc, ref in history:
         key = member["id"]
@@ -206,10 +219,10 @@ def project_memory(project, chapter, history):
             name = aliases.get(char["name"], char["name"])
             characters.pop(name, None)
             characters[name] = (key, char, ref)
-            if name not in mentions:
-                match = next((a for a in [name, char["name"], *char["aliases"]] if matches(a, text)), None)
-                if match:
-                    mentions[name] = (match, key, ref)
+            names = forms.setdefault(name, {})
+            for form in (char["name"], *char["aliases"]):
+                if form and (form == name or aliases.get(form, name) == name):
+                    names[form] = (key, ref)
             for field, value in char.get("portrait", {}).items():
                 portraits.setdefault(name, {})[field] = (value, key, ref)
         for thread in sorted(doc["threads"], key=lambda item: max(r["end_line"] for r in item["evidence"])):
@@ -221,18 +234,32 @@ def project_memory(project, chapter, history):
                 threads[name] = (first, key, thread, ref)
         seen_chapters.add(key)
 
+    positions = {member["id"]: index for index, member in enumerate(project.data["chapters"])}
+    for alias, name in aliases.items():
+        if name in characters:
+            key, _, ref = characters[name]
+            forms[name][alias] = (key, ref)
+    mentions, scores = {}, {}
+    for name, (key, _, ref) in characters.items():
+        forms[name][name] = (key, ref)
+        matched = {form: source for form, source in forms[name].items() if matches(form, text)}
+        if matched:
+            scores[name] = count_mentions(text, matched)
+            mentions[name] = matched
+
     entries, used = [], {}
     def section(limit):
         rows = []
-        def add(key, ref, **fields):
+        def add(key, ref, *, dependencies=(), **fields):
             entry = {"chapter": key, **fields}
-            if (key not in used and len(used) >= 16
+            refs = {key: ref, **dict(dependencies)}
+            if (len(used.keys() | refs.keys()) > 16
                     or len(compact([*rows, entry])) > limit
                     or len(compact([*entries, entry])) > MEMORY_LIMIT):
                 return False
             rows.append(entry)
             entries.append(entry)
-            used[key] = ref
+            used.update(refs)
             return True
         return add
 
@@ -261,22 +288,39 @@ def project_memory(project, chapter, history):
 
     add_person = section(650)
     add_detail = section(230)
+    ranked = sorted(scores, key=lambda name: (-scores[name],
+                                               -positions[characters[name][0]], name))
+    current = positions[chapter["id"]]
+    returning = next((name for name in ranked[1:]
+                      if current - positions[characters[name][0]] - 1 >= 5), None)
+    if returning is not None:
+        ranked.remove(returning)
+        ranked.insert(1, returning)
+
     relevant = []
-    for name, (key, char, ref) in reversed(characters.items()):
-        match = mentions.get(name) or next(((alias, key, ref) for alias, target in aliases.items()
-                                            if target == name and matches(alias, text)), None)
-        if not match:
-            continue
-        alias, origin, source = match
-        fields = {"name": name, "state": char["state_after"][:55], "traits": [t[:20] for t in char["traits"][:2]]}
-        if alias != name:
-            if origin == key:
-                fields["aliases"] = [alias]
-            elif not add_person(origin, source, name=name, aliases=[alias]):
-                continue
-        if add_person(key, ref, **fields):
+    for name in ranked:
+        key, char, ref = characters[name]
+        fields = {"name": name, "state": char["state_after"][:55]}
+        relationships = char["relationships"]
+        if relationships:
+            others = (form for other, names in mentions.items() if other != name for form in names)
+            names_in_scene = tuple(others)
+            relationship = next((fact for fact in relationships
+                                 if any(matches(form, fact) for form in names_in_scene)), relationships[0])
+            if len(relationship) <= 70:
+                fields["relationships"] = [relationship]
+        alias = next((form for form in mentions[name] if form != name), None)
+        dependencies = []
+        if alias:
+            fields["aliases"] = [alias]
+            dependencies.append(mentions[name][alias])
+        if add_person(key, ref, dependencies=dependencies, **fields):
             relevant.append((key, name, char, ref))
+    if metrics is not None:
+        metrics["memory_dropped_people"] = len(ranked) - len(relevant)
     for key, name, char, ref in relevant:
+        if char["traits"]:
+            add_detail(key, ref, name=name, traits=[trait[:20] for trait in char["traits"][:2]])
         for field, (value, origin, source) in portraits.get(name, {}).items():
             if field == "address":
                 value = [a for a in value if aliases.get(a["to"], a["to"]) in mentions or matches(a["to"], text)]
@@ -286,9 +330,8 @@ def project_memory(project, chapter, history):
             else:
                 value = value[:65]
             add_detail(origin, source, name=name, portrait={field: value})
-        for field in ("relationships", "knowledge"):
-            if char.get(field) and len(char[field][0]) <= 100:
-                add_detail(key, ref, name=name, **{field: char[field][:1]})
+        if char["knowledge"] and len(char["knowledge"][0]) <= 100:
+            add_detail(key, ref, name=name, knowledge=char["knowledge"][:1])
     return entries, list(used.values())
 
 
