@@ -10,7 +10,7 @@
     "inputs": {"type": "array", "items": {"$ref": "#/$defs/input"}},
     "memory_snapshot":{"$ref":"#/$defs/input"},
     "memory_inputs": {"type":"array","uniqueItems":true,"maxItems":16,"items":{"$ref":"#/$defs/input"}},
-    "thread_inputs":{"type":"array","uniqueItems":true,"maxItems":16,"items":{"$ref":"#/$defs/input"}},
+    "thread_inputs":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/input"}},
     "thread_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
     "memory_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
     "memory_prefix_sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
@@ -47,6 +47,8 @@
       "type": "object", "additionalProperties": false, "required": ["name", "status", "note", "evidence"],
       "properties": {
         "thread_id":{"type":"string","pattern":"^t-[a-f0-9]{20}$"},
+        "triggers":{"type":"array","maxItems":4,"uniqueItems":true,
+          "items":{"type":"string","minLength":2,"maxLength":32,"pattern":"\\S"}},
         "name": {"type": "string", "minLength": 1}, "status": {"enum": ["planted", "developing", "resolved", "uncertain"]},
         "note": {"type": "string", "minLength": 1}, "evidence": {"$ref": "#/$defs/evidence"}
       }

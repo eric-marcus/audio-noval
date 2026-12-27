@@ -32,10 +32,13 @@ def accepted_thread_merges(project, inputs_sha256):
 def template(project, bible, outline, result, chapters, thread_merges=None):
     draft = file_sha256(bible_path(project))
     notes = proposals(chapters)
+    private_revisits = []
     if "interpretation" in outline:
         proposal = checked(project, outline["interpretation"])
         body = proposal["body"]
-        apply_revisits(notes, proposal.get("revisits", []))
+        revisions = proposal.get("revisits", [])
+        apply_revisits(notes, revisions)
+        private_revisits = [row for row in revisions if row["target"].get("director_only")]
     else:
         body = {"theme": "", "narration": "", "findings": [], "uncertainties": [],
                 "movements": [{"from": m["from"], "through": m["through"],
@@ -56,9 +59,9 @@ def template(project, bible, outline, result, chapters, thread_merges=None):
     path = directory(project) / f"outline-review-{draft[:16]}.json"
     if not path.exists():
         write_json(path, review)
-    if notes or any("portrait" in c for doc in chapters.values() for c in doc["characters"]):
+    if notes or private_revisits or any("portrait" in c for doc in chapters.values() for c in doc["characters"]):
         booklet = path.with_suffix(".md")
-        atomic_write(booklet, scene_book(chapters, notes).encode())
+        atomic_write(booklet, scene_book(chapters, notes, private_revisits).encode())
         result["artifacts"]["scene_book"] = relative(project, booklet)
     result["artifacts"].update(outline_review_template=relative(project, path),
                                director_evidence=bible["director_evidence"]["path"])

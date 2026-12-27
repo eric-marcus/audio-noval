@@ -538,14 +538,15 @@ class ReadingTests(unittest.TestCase):
         ref = {"path": "arrival.json", "sha256": "0"*64}
         doc["threads"] = [dict(doc["threads"][0], name=f"线索{i:02}", note="尚待核查" * 50)
                           for i in range(14)]
+        doc["threads"][11]["triggers"] = ["银钥匙"]
         history = [({"id": "arrival"}, doc, ref)]
         late = dict(self.book.body("loss"),
                     threads=[dict(doc["threads"][0], status="resolved", name="已揭示",
                                   thread_id=thread_identity("book-a", doc["threads"][0]))])
-        index, _ = thread_index("book-a", [*history, ({"id": "loss"}, late, ref)], "本章提到线索13")
+        index, _ = thread_index("book-a", [*history, ({"id": "loss"}, late, ref)], "本章提到银钥匙")
         names = [row["name"] for row in index]
         self.assertNotIn("线索00", names)
-        self.assertEqual(names[:3], ["线索01", "线索02", "线索13"])
+        self.assertEqual(names[:3], ["线索11", "线索01", "线索13"])
         self.assertLessEqual(len(compact(index)), 600)
         self.assertNotEqual(thread_identity("book-a", doc["threads"][0]), thread_identity("book-b", doc["threads"][0]))
 
@@ -603,3 +604,46 @@ class ReadingTests(unittest.TestCase):
         invalid = self.cli("analyze", "--chapter", "loss", "--accept-stale-memory",
                            "--memory-reviewer", "Director", "--memory-decision-sha256", entry["decision_sha256"], status=1)
         self.assertIn("analysis sources changed", str(invalid))
+
+    def test_open_thread_name_reuse_does_not_depend_on_index(self):
+        from director_threads import assign_thread_ids, open_threads, thread_index
+
+        base = self.book.body()["threads"][0]
+        early = assign_thread_ids("book", "arrival", [dict(base, name=f"线索{i:02}", note="待证实"*50)
+                                                       for i in range(20)])
+        history = [({"id": "arrival"}, {"threads": early}, {"path": "arrival.json", "sha256": "0"*64})]
+        index, _ = thread_index("book", history, "此处以前未点名任何线索")
+        self.assertNotIn(early[15]["thread_id"], {item["thread_id"] for item in index})
+        active = open_threads("book", history)
+        payoff = dict(base, name=early[15]["name"], status="resolved")
+        linked, = assign_thread_ids("book", "loss", [payoff], unresolved=active)
+        self.assertEqual(linked["thread_id"], early[15]["thread_id"])
+        new_name = assign_thread_ids("book", "loss", [dict(payoff, status="planted")], unresolved=active)[0]
+        self.assertNotEqual(new_name["thread_id"], early[15]["thread_id"])
+        active[early[16]["thread_id"]] = (*active[early[16]["thread_id"]][:2],
+                                         dict(early[16], name=payoff["name"]), active[early[16]["thread_id"]][3])
+        ambiguous, = assign_thread_ids("book", "loss", [payoff], unresolved=active)
+        self.assertNotIn(ambiguous["thread_id"], active)
+
+    def test_payoff_without_scene_remains_private_and_unlinked_resolution_is_counted(self):
+        from director_reading import add_revisit_targets, apply_revisits
+
+        chap = [{"id": "a"}, {"id": "b"}]
+        first = {"chapter_id": "a", "start_line": 2, "end_line": 3, "quote": "Earlier evidence"}
+        later = {"chapter_id": "b", "start_line": 5, "end_line": 6, "quote": "Later evidence"}
+        planted = {"name": "钥匙", "status": "developing", "evidence": [first]}
+        payoff = {"name": "钥匙", "status": "resolved", "thread_id": "t-" + "f"*20, "evidence": [later]}
+        rows = [{"scope": ["chapter", chapter], "kind": "threads", "id": key*20, "item": item}
+                for chapter, key, item in [("a", "a", planted), ("b", "b", payoff),
+                                           ("b", "c", dict(payoff, name="其他线索"))]]
+        metrics = {}
+        notes = add_revisit_targets([rows], [{"from": "a", "through": "b"}], chap, metrics=metrics)
+        target, = notes.values()
+        self.assertTrue(target["director_only"])
+        self.assertEqual((target["line"], target["end_line"]), (2, 3))
+        self.assertEqual(target["payoff"]["id"], "b"*20)
+        self.assertEqual(metrics["payoff_unlinked"], 1)
+        self.assertEqual(metrics["payoff_selected"], 1)
+        public = {}
+        apply_revisits(public, [{"target": target, "intent": "SECRET"}])
+        self.assertEqual(public, {})
