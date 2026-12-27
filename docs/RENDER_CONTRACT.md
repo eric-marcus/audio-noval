@@ -12,7 +12,7 @@
 | 熟人亲昵地请求对方留下 | 授权改词时可保留本句句尾「嘛」。A/C、B/D 各自两遍都选改词版 | B/D 两边用了同一 `soft`，因此两组支持本句改词。另按音色证据判断是否用 `soft` |
 | 安慰、告知坏消息 | 默认保留原词，靠上下文和自然收尾表达意图 | 两遍偏好未形成统一配方。`soft`、句首「呃」和轻扬尾音均不设为默认 |
 
-- **能力表按当前条件查。** `fast`、`soft`、`warn`、`urgent` 在原项目受测条件下可用。核对项目现行能力表中的模型、音色、语言、请求及编译版本。配有听审工具的环境可运行 `control-library --project "$project" --speaker "$speaker"` 查看。`slow`、`recover`、`long-break` 仍暂缓。未知音色、条件不匹配、项目停用或允许清单为空时用普通读法。跨项目采用前，按能力库流程核对条件和证据。见[本轮协议与证据清单](../examples/listening/round3/README.md)。
+- **能力表按当前条件查。** `fast`、`soft`、`warn`、`urgent` 在原项目受测条件下可用。核对项目现行能力表中的模型、音色、语言、请求及编译版本。用 `control-library --project "$project" --speaker "$speaker"` 查看。`slow`、`recover`、`long-break` 仍暂缓。未知音色、条件不匹配、项目停用或允许清单为空时用普通读法。跨项目采用前，按能力库流程核对条件和证据。见[本轮协议与证据清单](../examples/listening/round3/README.md)。
 - **当前新剧本每句至多一个控制。** `delivery.action` 用于整句 `warn` 或 `urgent`，`delivery.focus` 与 `delivery.effect` 用于局部 `fast` 或 `soft`。`focus` 必须在最终实读文本中原样且唯一出现。新剧本使用结构化 `delivery`，禁止把原始 Fish 标签、自由 `direction`、`intensity` 或导演备注写进朗读文本和新表演字段。旧剧本仍需检查实际编译结果和项目许可。见[场景表演规则](SCENE_DIRECTION.md)。
 - **改词单独审批。** 只有项目开启 `dialogue_particles` 且已审定文字口径时，才可按规则在同一原文行的成对引号内，对一个角色段作一次允许的语气词调整。剧本记录 `particle.line`、`particle.original` 和 `particle.reason`。复原原句核对全文有序覆盖、段落归属和原意，合成后再按最终 `text` 核对实读。旁白保持原文。已存在的停顿词需一起检查，避免叠加出重复犹豫。见[对白语气词规则](SCENE_DIRECTION.md#中文对白口语化)。
 - **场景用铺垫、转折、回应来复核。** 导演把当下意图和可演动作交给编剧。备注用于编剧与审核，Fish 请求中的文本只包含编译后的朗读文本及相应段落的控制。显式 `performance.review_span` 的三个锚点按顺序定位，转折段须有通过编译的控制，或在 `performance.delivery_exception` 记录为什么保留自然读法。控制成功与否连同转折前后段判断。见[场景锚点和实际请求](SCENE_DIRECTION.md#请求预演与质检选段)。

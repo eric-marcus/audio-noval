@@ -29,10 +29,11 @@ GEMINI_CATEGORIES = set(gemini_audio.DIMENSIONS)
 GEMINI_CLIP_LIMIT = min(gemini_audio.MAX_CLIP_SECONDS, (gemini_audio.MAX_AUDIO_BYTES - 1024) / 32000)
 
 
-def _binding(project, chapter, run_dir):
+def _binding(project, chapter, run_dir, *, archived=False):
     if not Path(run_dir).is_absolute():
         raise ValueError("machine quality requires an absolute render directory")
-    path = project.plan_path(chapter)
+    path = (local_path(project.root, Path(run_dir).resolve().relative_to(project.root) / 'plan.json')
+            if archived else project.plan_path(chapter))
     raw = path.read_bytes()
     plan, plan_sha = json.loads(raw), sha256(raw)
     project.validate_plan(plan, chapter)
@@ -68,9 +69,9 @@ def _binding(project, chapter, run_dir):
     return plan, run, binding, directory, audio
 
 
-def current_binding(project, chapter, run_dir):
+def current_binding(project, chapter, run_dir, *, archived=False):
     """Recompute a machine report's binding before consuming it."""
-    return _binding(project, chapter, run_dir)[2]
+    return _binding(project, chapter, run_dir, archived=archived)[2]
 
 
 def _issue(tier, severity, code, reason, row=None, start=None, end=None, *, retryable=False):
@@ -689,7 +690,8 @@ def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, res
     return tier
 
 
-def assess(project, chapter, run_dir, *, asr_command=None, gemini_seconds=0, focus=None, reserve_seconds=None, full_sha=None):
+def assess(project, chapter, run_dir, *, asr_command=None, gemini_seconds=0, focus=None, reserve_seconds=None,
+           full_sha=None, archived=False):
     """Assess an exact render. Only uncovered Gemini uploads incur the seconds budget."""
     try:
         valid_budget = type(gemini_seconds) in (int, float) and math.isfinite(gemini_seconds) and gemini_seconds >= 0
@@ -698,7 +700,9 @@ def assess(project, chapter, run_dir, *, asr_command=None, gemini_seconds=0, foc
     if not valid_budget:
         raise ValueError("Gemini audio budget must be a finite nonnegative number of seconds")
     local_asr.validate_command(asr_command)
-    plan, run, binding, directory, audio = _binding(project, chapter, run_dir)
+    if archived and (gemini_seconds or full_sha):
+        raise ValueError('archived comparisons are local only')
+    plan, run, binding, directory, audio = _binding(project, chapter, run_dir, archived=archived)
     rows = _run_context(plan, run)
     if full_sha is not None and full_sha != binding["audio"]["sha256"]:
         raise ValueError("full review requires the exact final audio SHA")
@@ -706,7 +710,7 @@ def assess(project, chapter, run_dir, *, asr_command=None, gemini_seconds=0, foc
         _focus_list(focus, rows, plan)
     report = _assess_mix(project, chapter["id"], audio, plan, run, rows, binding, asr_command,
                          gemini_seconds, focus, reserve_seconds, full_sha)
-    if current_binding(project, chapter, directory) != binding:
+    if current_binding(project, chapter, directory, archived=archived) != binding:
         raise ValueError("plan, render, audio or current version changed during machine quality assessment")
     return report
 

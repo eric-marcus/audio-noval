@@ -156,6 +156,12 @@ def operate(args, project, chapter, result):
         from budget_control import operate as change_budget
         return change_budget(project, args, result)
     guard(project, chapter, args.command)
+    if args.command == "chapter-comparison":
+        from chapter_comparison import operate as compare
+        return compare(project, chapter, args, result)
+    if args.command == "control-library":
+        from control_library import operate as controls
+        return controls(project, args, result)
     if args.command == "tts-benchmark":
         from s3_free_benchmark import operate as benchmark
         return benchmark(project, args, result)
@@ -621,17 +627,34 @@ def main(argv=None):
         if action == "batch-migrate":
             cmd.add_argument("--to", help="target auto-produce or director preview SHA, omit for script route")
     sub.add_parser("cost-report").add_argument("--project", required=True, type=Path)
+    compare = sub.add_parser("chapter-comparison", help="blind local review of two completed renders")
+    compare.add_argument("--project", required=True, type=Path)
+    compare.add_argument("--chapter", required=True)
+    compare.add_argument("--input", required=True)
+    mode = compare.add_mutually_exclusive_group()
+    mode.add_argument("--asr-command", help="JSON argv for trusted local ASR")
+    mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--review")
+    library = sub.add_parser("control-library", help="inspect or explicitly approve control evidence")
+    library.add_argument("--project", required=True, type=Path)
+    library.add_argument("--speaker", default="narrator")
+    library.add_argument("--action", choices=("inspect", "migrate", "import", "export", "disable", "release"), default="inspect")
+    for flag in ("input", "approved-sha256", "reviewer", "note", "control"):
+        library.add_argument("--" + flag)
     bench = sub.add_parser("tts-benchmark", help="preview, render or blind-score repeated S3 pairs")
     bench.add_argument("--project", required=True, type=Path)
     bench.add_argument("--speaker", default="narrator")
     bench.add_argument("--controls", help="comma-separated control names, default all")
     bench.add_argument("--dialogue-particles", action="store_true",
                        help="compare Chinese dialogue variants without delivery tags")
+    bench.add_argument("--dialogue-factorial", action="store_true",
+                       help="compare Chinese dialogue edits and verified cues in two takes of four versions")
     bench.add_argument("--withhold", help="with --review, exclude these cues from writer use despite winning")
     bench.add_argument("--repeats", type=int, default=2)
     bench.add_argument("--max-requests", type=int, default=0)
     mode = bench.add_mutually_exclusive_group()
     mode.add_argument("--approved-sha256")
+    mode.add_argument("--listen-only", action="store_true", help="rebuild the factorial page from cached audio")
     mode.add_argument("--measure", action="store_true", help="measure complete cached trials locally")
     mode.add_argument("--review", help="completed blind comparison sheet")
     mode.add_argument("--dry-run", action="store_true")
