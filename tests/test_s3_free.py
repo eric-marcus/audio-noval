@@ -1,10 +1,13 @@
 """S3 Pro Free prompt compiler and offline request safety tests."""
 import copy
 import io
+import http.client
 import sys
 import unittest
+import urllib.error
 import wave
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -73,6 +76,35 @@ class S3FreeTests(unittest.TestCase):
     def test_only_free_model_can_synthesize(self):
         with self.assertRaises(fish.Fatal):
             fish.synthesize("text", "voice", "zh", "s3-pro", {}, max_attempts=1)
+
+    def test_unknown_transport_is_never_retried_and_reason_is_redacted(self):
+        for failure in [urllib.error.URLError(TimeoutError("response lost")), TimeoutError("response lost"),
+                        ConnectionResetError("connection reset"), http.client.IncompleteRead(b"partial", 99),
+                        PermissionError('Network access to "https://fixture.invalid:443" was blocked by policy.')]:
+            with self.subTest(failure=type(failure).__name__), patch.object(fish, "api_key", return_value="fixture-secret"), \
+                    patch.object(fish.urllib.request, "urlopen", side_effect=failure) as calls, \
+                    patch.object(fish.time, "sleep") as sleep:
+                with self.assertRaises(fish.UnknownOutcome):
+                    fish.synthesize("synthetic text", "voice", "zh", fish.DEFAULT_MODEL, {})
+                calls.assert_called_once()
+                sleep.assert_not_called()
+        reason = fish.transport_reason(TimeoutError("lost\nBearer fixture-secret https://fixture.invalid/?key=private"),
+                                       "fixture-secret")
+        self.assertIn("lost", reason)
+        for secret in ["fixture-secret", "private", "\n"]:
+            self.assertNotIn(secret, reason)
+
+    def test_classified_503_retains_bounded_retry(self):
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b"synthetic audio"
+        with patch.object(fish, "api_key", return_value="fixture-secret"), patch.object(fish.time, "sleep") as sleep, \
+                patch.object(fish.urllib.request, "urlopen", side_effect=[
+                    urllib.error.HTTPError("http://fixture", 503, "busy", {}, io.BytesIO(b"busy")), response]) as calls:
+            audio, attempts = fish.synthesize("synthetic text", "voice", "zh", fish.DEFAULT_MODEL, {}, max_attempts=2)
+        self.assertEqual(audio, b"synthetic audio")
+        self.assertEqual(attempts, [1, 2])
+        self.assertEqual(calls.call_count, 2)
+        sleep.assert_called_once_with(1)
 
     def test_silence_is_rejected(self):
         buf = io.BytesIO()

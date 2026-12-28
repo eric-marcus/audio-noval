@@ -247,6 +247,13 @@ def render(args):
     if args.dry_run:
         fish.log("DRY RUN: nothing synthesized")
         return 0
+    # A started receipt without a terminal response also covers abrupt process
+    # or platform termination. Check the entire queue before any new dispatch.
+    receipts = cache.root / ".dispatch"
+    for request in requests["runs"]:
+        receipt_path = receipts / (request["key"] + ".json")
+        if receipt_path.exists() and json.loads(receipt_path.read_bytes())["status"] in ("started", "unknown"):
+            raise fish.UnknownOutcome("render request pending reconciliation: " + request["key"])
     original = json.loads(raw)
     reservation = None
     if is_project_plan(args, original):
@@ -304,10 +311,15 @@ def render(args):
             if reservation is not None:
                 dispatch(Ledger(project), reservation, chapter["id"], plan_sha, args.model, binding, count)
                 reservation = None
+            receipt_path = receipts / (row["key"] + ".json")
+            receipt = {"status": "started", "request": request, "model": args.model,
+                       "plan_sha256": plan_sha, "reservation": getattr(args, "render_reservation", None)}
             try:
+                write_json(receipt_path, receipt)
                 payload = request["payload"]
                 audio, attempts = fish.synthesize(payload["text"], payload["reference_id"], payload["language"],
                                                   args.model, cfg["request"], max_attempts=1)
+                write_json(receipt_path, dict(receipt, status="response_received", attempts=attempts))
                 if "payload" in row:
                     import s3_free
                     try:
@@ -321,7 +333,15 @@ def render(args):
                     raise fish.SceneError("candidate audio is invalid/too short")
                 src = candidate
                 row.update(take=int(candidate.stem.split("-")[1]), attempts=attempts)
-            except fish.SceneError as exc:
+            except fish.UnknownOutcome as exc:
+                write_json(receipt_path, dict(receipt, status="unknown", reason=str(exc)))
+                write_json(out / "failure.json", {"rework_status": "failed", "outcome": "unknown",
+                           "run_id": row["id"], "request_key": row["key"], "error": str(exc)})
+                raise
+            except (fish.SceneError, fish.Fatal) as exc:
+                write_json(receipt_path, dict(receipt, status="known_error", error=str(exc)))
+                if isinstance(exc, fish.Fatal):
+                    raise
                 row.update(rework_status="failed", error=str(exc), cached=src is not None)
                 failures.append({"run_id": row["id"], "error": str(exc)})
         if src is None:

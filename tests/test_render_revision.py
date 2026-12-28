@@ -6,11 +6,12 @@ import shutil
 import struct
 import subprocess
 import unittest
+import urllib.error
 import wave
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import fish_audiobook as fish
 import test_pipeline as fixture
@@ -143,6 +144,70 @@ class RenderRevisionTests(unittest.TestCase):
         with patch("audiobook.child", side_effect=child), synth as calls:
             result = self.cli("render", "--approved-sha256", file_sha256(self.path), *options, status=status)
         return result, calls.call_count
+
+    def http_render(self, responses, *options, status=3):
+        from director_fixture import approve_script
+        approve_script(self.project, self.chapter)
+
+        def child(command, _env=None):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = fish.main(command[2:])
+            return subprocess.CompletedProcess(command, code, output.getvalue(), "")
+
+        with patch("audiobook.child", side_effect=child), patch.object(fish, "api_key", return_value="fixture-secret"), \
+                patch.object(fish.urllib.request, "urlopen", side_effect=responses) as calls:
+            result = self.cli("render", "--approved-sha256", file_sha256(self.path), *options, status=status)
+        return result, calls.call_count
+
+    @staticmethod
+    def http_audio():
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = tone()
+        return response
+
+    def test_unknown_http_outcome_halts_and_quarantines_restart_preserving_cache(self):
+        from execution_control import Ledger
+        result, count = self.http_render([self.http_audio(), urllib.error.URLError(
+            TimeoutError("response lost after dispatch; outcome unknown")), self.http_audio()])
+        self.assertEqual(count, 2)
+        self.assertNotIn("manifest", result["artifacts"])
+        self.assertIn("unknown transport outcome", result["errors"][0])
+        cache = self.project.output / ".run-cache"
+        receipts = [read_json(p) for p in (cache / ".dispatch").glob("*.json")]
+        pending = next(r for r in receipts if r["status"] == "unknown")
+        self.assertEqual(pending["plan_sha256"], file_sha256(self.path))
+        self.assertIn("payload", pending["request"])
+        with Ledger(self.project).db() as db:
+            row = db.execute("SELECT status FROM events WHERE id=?", (pending["reservation"],)).fetchone()
+        self.assertEqual(row["status"], "unknown")
+        assets = {p: file_sha256(p) for p in cache.glob("*/take-*.wav")}
+        self.assertEqual(len(assets), 1)
+        for options in [(), ("--redo", pending["request"]["id"])]:
+            replay, calls = self.http_render([], *options)
+            self.assertEqual(calls, 0)
+            self.assertIn("pending reconciliation", replay["errors"][0])
+            self.assertNotIn("manifest", replay["artifacts"])
+        self.assertEqual(assets, {p: file_sha256(p) for p in assets})
+        self.assertFalse(list(self.path.parent.glob("renders/*/manifest.json")))
+
+    def test_started_receipt_after_platform_termination_blocks_before_dispatch(self):
+        preview = self.cli("render", "--dry-run")
+        request = read_json(self.root / preview["artifacts"]["requests"])["runs"][1]
+        receipt = self.project.output / ".run-cache/.dispatch" / (request["key"] + ".json")
+        write_json(receipt, {"status": "started", "request": request})
+        result, calls = self.http_render([])
+        self.assertEqual(calls, 0)
+        self.assertNotIn("manifest", result["artifacts"])
+        self.assertEqual(read_json(receipt)["status"], "started")
+
+    def test_known_http_error_retains_scene_failure_policy(self):
+        result, calls = self.http_render([urllib.error.HTTPError("http://fixture", 400, "bad request", {},
+                                          io.BytesIO(b"known rejection")), self.http_audio(), self.http_audio()])
+        self.assertEqual(calls, 3)
+        self.assertEqual(result["status"], "partial")
+        receipts = [read_json(p) for p in (self.project.output / ".run-cache/.dispatch").glob("*.json")]
+        self.assertEqual(sum(r["status"] == "known_error" for r in receipts), 1)
 
     def promote(self, rendered, accept=True):
         folder = self.root / rendered["artifacts"]["run_dir"]

@@ -25,6 +25,7 @@ No third-party dependencies. Requires FISH_API_KEY, ffmpeg and ffprobe.
 """
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -50,6 +51,17 @@ class Fatal(Exception):
 
 class SceneError(Exception):
     pass
+
+
+class UnknownOutcome(Fatal):
+    """Dispatch may have reached the provider; never retry automatically."""
+
+
+def transport_reason(exc, secret):
+    reason = str(exc).replace(secret, "[redacted]") if secret else str(exc)
+    reason = re.sub(r"https?://\S+", "[url]", reason)
+    reason = re.sub(r"(?i)bearer\s+\S+", "Bearer [redacted]", reason)
+    return " ".join(reason.split())[:500]
 
 
 def log(msg):
@@ -562,8 +574,9 @@ def synthesize(text, ref_ids, language, model, request_cfg, *, max_attempts=6):
         raise Fatal("only s3-pro-free is permitted")
     payload = dict(request_cfg)
     payload.update({"text": text, "reference_id": ref_ids, "language": language})
+    key = api_key()
     headers = {
-        "Authorization": f"Bearer {api_key()}",
+        "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
         "model": model,
     }
@@ -590,11 +603,8 @@ def synthesize(text, ref_ids, language, model, request_cfg, *, max_attempts=6):
                 time.sleep(2 ** (attempt - 1))
                 continue
             raise SceneError(f"HTTP {exc.code}: {detail[:300]}") from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
-            if attempt < max_attempts:
-                time.sleep(2 ** (attempt - 1))
-                continue
-            raise SceneError(f"network: {exc}") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise UnknownOutcome(f"unknown transport outcome: {transport_reason(exc, key)}") from exc
     raise SceneError("retries exhausted")
 
 
@@ -829,7 +839,7 @@ def cmd_render(args):
     from render_revision import render
     try:
         return render(args)
-    except Paused as exc:
+    except (Paused, UnknownOutcome) as exc:
         log(f"PAUSED={exc}")
         return RENDER_PAUSED
     except (ValueError, OSError) as exc:
