@@ -150,3 +150,106 @@ class ListenerProofTests(unittest.TestCase):
         self.run_step("order", "arrival", dict(draft=source, source_review=self.adjudication(source)))
         self.assertTrue(all(not c["aliases"] for c in checked(self.project, source)["body"]["characters"]))
         self.assertNotIn("小林", self.project.aliases)
+
+    def contextual(self, reply=False):
+        body = self.configure()
+        self.lines[1] = '“林青，你要走吗？”'
+        self.lines[2] = '“是的。”' if reply else '“你难道还要等下去吗？”'
+        (self.book.root / "sources/arrival.txt").write_text("\n".join(self.lines)+"\n")
+        self.project = Project(self.book.config)
+        roles = body["beats"][0]["scene"]["roles"]
+        anchor = dict(roles[0], line=2, recipient_evidence=[self.ref(2)])
+        roles.insert(0, anchor)
+        current = roles[1]
+        if reply:
+            current.update(speaker="林青", to="周宁")
+        current["recipient_evidence"] = [self.ref(3)]
+        body["beats"][0]["evidence"] = [self.ref(n) for n in range(1,5)]
+        proof = self.proof("referent")
+        proof.pop("referent")
+        proof.update(kind="dialogue_context", anchor_line=2, speaker=current["speaker"], to=current["to"])
+        return body, proof
+
+    def test_reply_and_rhetorical_continuation_need_independent_adjudication(self):
+        for reply in (False, True):
+            with self.subTest(reply=reply):
+                body, proof = self.contextual(reply)
+                source = self.source(body, [proof])
+                self.assertTrue(self.run_step("order", "arrival", dict(draft=source, source_review=self.approval(source)), 1))
+                order = self.run_step("order", "arrival", dict(draft=source, source_review=self.adjudication(source)))
+                candidate = self.run_step("review", "arrival", dict(order=order, author="director", action="unchanged"))
+                bad = self.adjudication(candidate)
+                key = next(iter(checked(self.project, candidate)["listener_targets"]))
+                bad["checks"][key][0]["decision"] = "reject"
+                self.assertTrue(self.run_step("accept", "arrival", dict(packet=candidate, review=bad), 1))
+                from pipeline_contract import write_json
+                write_json(self.book.root / "accept.json", dict(packet=candidate, review=self.adjudication(candidate)))
+                self.book.cli("analyze", "--chapter", "arrival", "--stage", "accept", "--input", "accept.json", "--force")
+                prep.load_chapter(self.project, self.project.chapter("arrival"))
+
+    def test_context_anchor_cannot_skip_competing_speech_or_invent_identity(self):
+        for bad in ("missing", "future", "outside", "competing", "not_question", "unknown"):
+            body, proof = self.contextual(reply=True)
+            if bad == "missing": del proof["anchor_line"]
+            elif bad == "future": proof["anchor_line"] = 4
+            elif bad == "outside": proof["anchor_line"] = 1
+            elif bad == "unknown": body["characters"][0]["identity_status"] = "unknown"
+            elif bad == "competing": body["beats"][0]["scene"]["roles"][0]["speaker"] = "陈云"
+            else:
+                self.lines[1] = '“林青，天气不错。”'
+                (self.book.root / "sources/arrival.txt").write_text("\n".join(self.lines)+"\n")
+                proof["source_sha256"] = sha256(self.project.source(self.project.chapter("arrival"))[0])
+                proof["evidence"][0] = self.ref(2)
+            with self.subTest(bad=bad): self.assertTrue(self.source(body, [proof], status=1))
+
+    def test_unannotated_intervening_quote_and_later_snapshot_do_not_establish_context(self):
+        from listener_proofs import attach, validate
+        body, proof = self.contextual(reply=True)
+        # Even a profile citing an earlier name cannot export its later snapshot
+        # into an earlier cue; use an honestly contemporaneous snapshot instead.
+        body["characters"][0]["as_of_line"] = 4
+        self.assertTrue(self.source(body, [proof], status=1))
+        body["characters"][0]["as_of_line"] = 1
+        self.source(body, [proof])
+        # The undeclared quote at L3 cannot disappear from the source window.
+        body["beats"][0]["scene"]["roles"] = [body["beats"][0]["scene"]["roles"][0],
+            dict(body["beats"][0]["scene"]["roles"][1], line=4, recipient_evidence=[self.ref(4)])]
+        proof.update(line=4, evidence=[self.ref(n) for n in (2,3,4)])
+        doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
+        with self.assertRaisesRegex(ValueError, "quoted source speech"):
+            validate(self.project, self.project.chapter("arrival"), attach(doc, [proof]))
+        body["beats"][0]["scene"]["roles"].append(dict(body["beats"][0]["scene"]["roles"][0], line=3))
+        doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
+        with self.assertRaisesRegex(ValueError, "intervening dialogue"):
+            validate(self.project, self.project.chapter("arrival"), attach(doc, [proof]))
+
+    def test_sixteen_distinct_hypotheses_fit_bounded_chapter_contract(self):
+        from listener_proofs import attach, validate
+        body = self.configure()
+        self.lines = [self.lines[0], self.lines[1]] + ['“蓝衣少年，你要走吗？”']*16
+        (self.book.root / "sources/arrival.txt").write_text("\n".join(self.lines)+"\n")
+        self.project = Project(self.book.config)
+        base = body["beats"][0]["scene"]["roles"][0]
+        template = copy.deepcopy(body["beats"][0])
+        body["beats"] = []
+        for i in range(4):
+            beat = copy.deepcopy(template)
+            beat["id"] = f"beat-{i}"
+            numbers = range(3+i*4, 7+i*4)
+            beat["evidence"] = [self.ref(n) for n in numbers]
+            beat["scene"]["roles"] = [dict(base, line=n, recipient_evidence=[self.ref(n)]) for n in numbers]
+            beat["spans"] = [dict(line=n, start=0, end=len(self.lines[n-1]), speaker="周宁", mode="dialogue") for n in numbers]
+            body["beats"].append(beat)
+        proofs = []
+        for n in range(3,19):
+            proof = self.proof("referent")
+            proof.update(line=n, evidence=[self.ref(n-1), self.ref(n)])
+            proofs.append(proof)
+        doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
+        roles, warnings, targets = validate(self.project, self.project.chapter("arrival"), attach(doc, proofs))
+        self.assertEqual((len(roles), len(targets)), (16,32))
+        source = self.source(body, proofs)
+        self.assertEqual(len(checked(self.project, source)["listener_targets"]), 32)
+        self.run_step("order", "arrival", dict(draft=source, source_review=self.adjudication(source)))
+        with self.assertRaises(ValueError): attach({}, proofs*9)
+        with self.assertRaises(ValueError): validate(self.project, self.project.chapter("arrival"), attach(doc, proofs+[proofs[0]]))

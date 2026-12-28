@@ -3,7 +3,7 @@ from pipeline_contract import sha256, validate_schema
 
 
 def attach(document, proofs):
-    if not isinstance(proofs, list) or len(proofs) > 8:
+    if not isinstance(proofs, list) or len(proofs) > 128:
         raise ValueError("listener_proofs must be a bounded list")
     if proofs:
         document["listener_proofs"] = proofs
@@ -58,10 +58,12 @@ def validate(project, chapter, document, continuity_identity=None):
                    and r.get("mode", "dialogue") == "dialogue" and r.get("listener_status") == "confirmed"]
         if len(matched) != 1:
             raise ValueError("contextual proof must identify one exact dialogue listener hypothesis")
+        if proof["kind"] != "dialogue_context" and "anchor_line" in proof:
+            raise ValueError("anchor_line belongs only to dialogue_context")
         if proof["kind"] == "referent":
             if not proof.get("referent") or not any(proof["referent"] in lines[n-1] for n in context if n <= line):
                 raise ValueError("referent must occur in the source context available by the cue")
-        else:
+        elif proof["kind"] == "question_response":
             if "referent" in proof or not any(c in lines[line-1] for c in "?？"):
                 raise ValueError("question_response requires an actual question, not a referent alias")
             responses = [(r["line"], r["speaker"]) for b in document["beats"]
@@ -69,6 +71,26 @@ def validate(project, chapter, document, continuity_identity=None):
                          if line < r["line"] <= max(context) and r.get("mode", "dialogue") == "dialogue"]
             if not responses or {name for n, name in responses if n == min(n for n, _ in responses)} != {target}:
                 raise ValueError("missing or competing first response; independent context cannot establish a unique hypothesis")
+        else:
+            anchor = proof.get("anchor_line")
+            if "referent" in proof or anchor not in context or not anchor < line:
+                raise ValueError("dialogue_context requires a preceding cited anchor, not an alias")
+            # The anchor is the immediately preceding declared dialogue turn. A
+            # span and role on that line must agree; neither may hide a third voice.
+            prior = [r for b in document["beats"] for r in [*b.get("spans", []), *b.get("scene", {}).get("roles", [])]
+                     if anchor <= r["line"] < line and r.get("mode", "dialogue") == "dialogue"]
+            if not prior or max(r["line"] for r in prior) != anchor:
+                raise ValueError("dialogue_context cannot skip an intervening dialogue turn")
+            if any(any(mark in lines[n-1] for mark in '\"“”「」『』') for n in range(anchor+1, line)):
+                raise ValueError("dialogue_context cannot skip quoted source speech even without an annotation")
+            voices = {r["speaker"] for r in prior}
+            continuation = voices == {speaker} and any(
+                r.get("to") == target and r.get("listener_status") == "confirmed" for r in prior) and all(
+                r.get("listener_status") != "confirmed" or r.get("to") == target for r in prior)
+            answer = voices == {target} and any(c in lines[anchor-1] for c in "?？") and all(
+                r.get("listener_status") != "confirmed" or r.get("to") == speaker for r in prior)
+            if not (continuation or answer):
+                raise ValueError("dialogue_context needs a same-listener continuation or reverse question/answer hypothesis")
         roles.add(key)
         for label, numbers in (("listener_identity", identity), ("listener_context", context)):
             check = f"{label}[{i}]@" + ",".join(map(str, sorted(numbers)))
