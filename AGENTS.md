@@ -18,7 +18,13 @@
 - 听审意见用 Review v1，绑定 plan SHA；真正渲染用 `--approved-sha256` 明确指定人工确认版本。
 - 新批准 Bible v1.2 用 `voice_catalog` 索引与逐角色文件锁音色，运行时通过 `project.voices/project.aliases` 按需读取；不要重建全角色字典。精品成品用 Listening Review v1 绑定最终音频 SHA 与 run SHA，八维完整听审后 `deliver` 导出；见 `docs/PRODUCTION_QUALITY.md`。
 - 批量前用 `pilot-select/pilot-build/pilot-approve` 按范围试制并确认实际音频风格。主 agent 只管较广情节脉络、分派和审核，不接管生产；`batch-create/run/review` 的 worker 默认每个最多 2 章、累计输入 24000 字符，完成后退出，下个任务新起进程，不续接对话历史。每波须主 agent 审核后继续；返工只传按原文窗口限定的短指令，不转发主概览。详见 `docs/BATCH_PRODUCTION.md`。
-- 修改通用代码后运行 `python -m unittest discover -s tests -v`。不要把某本书的人物或制作规则加进通用提示词。
+- 不要把某本书的人物或制作规则加进通用提示词。
+
+## 默认开发与验证策略
+
+- PR 复核、故障复现、修复验证和证据打包默认使用 [focused-regression](.agents/skills/focused-regression/SKILL.md)。先看实际差异和最小证据，先跑失败用例，再覆盖相邻受影响路径。纯配置变更只检查相关配置和可用性。
+- 仅在用户明确要求，或跨模块影响无法由定向测试覆盖、出现无法定位的系统性失败时运行全量回归。先说明必要性和覆盖缺口。提交、推送、修改通用代码本身不触发全量。报告已测范围、结果及未覆盖风险。
+- Token 用量、上下文膨胀、成本异常与优化前后比较默认使用 [codex-token-audit](.agents/skills/codex-token-audit/SKILL.md)。仅处理获授权的本地日志，先聚合后定位，避免重复读取大文件。没有可信价格和额度口径时不换算费用或 credits。
 
 完成通用功能改动后，实测并更新 change.md 的当前状态与变更记录。
 
