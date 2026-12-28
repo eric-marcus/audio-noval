@@ -139,7 +139,7 @@ def validate_analysis(project, document, scope, scope_id, chapters, inputs=None,
         from director_semantic_review import validate, verify_receipt
         validate(document, texts[scope_id], screen=screen and "semantic_review" not in document)
         if "semantic_review" in document:
-            verify_receipt(project, document)
+            verify_receipt(project, document, texts[scope_id])
 
 
 def load_chapter(project, chapter, *, check_memory=True):

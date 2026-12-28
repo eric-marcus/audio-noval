@@ -34,23 +34,36 @@ def body_document(project, chapter, body):
 
 def review_fields(project, chapter, doc):
     warnings = []
-    validate(doc, project.source(chapter)[1].splitlines(), warnings=warnings)
-    risks = ("mention_only", "indirect_address")
-    extra = ["future_terms"] if any(w.get("reason") not in risks for w in warnings) else []
-    if any(w.get("reason") == "unit_unverified" for w in warnings):
-        extra.append("numeric_units")
+    cases = project.data.get("preproduction", {}).get("address_cases", [])
+    validate(doc, project.source(chapter)[1].splitlines(), warnings=warnings, address_cases=cases)
+    extra = []
+    for i, warning in enumerate(warnings):
+        reason = warning["reason"]
+        if reason == "lexical_hint":
+            continue
+        key = {"unit_unverified": "numeric_units", "mention_only": "mention_only",
+               "indirect_address": "indirect_address"}.get(reason, "claim")
+        # Keep separate verdicts for distinct fields on the same line.
+        name = f"{key}@{warning['line']}"
+        if name in extra or key in ("numeric_units", "claim"):
+            name = f"{key}[{i}]@{warning['line']}"
+        warning["check"] = name
+        extra.append(name)
     # Route paraphrase risks to an independent reader even when lexical matches are empty.
     scopes = {
-        "negative_cues": {r["line"] for b in doc["beats"] for r in b.get("scene", {}).get("roles", [])
-                          if r.get("avoid")},
-        "voice_cutoffs": {c["as_of_line"] for c in doc["characters"] if c.get("as_of_line")},
-        "pov": {min(r["start_line"] for r in b["evidence"]) for b in doc["beats"] if "scene" in b},
+        "negative_cues": [r["line"] for b in doc["beats"] for r in b.get("scene", {}).get("roles", [])
+                          if r.get("avoid")],
+        "voice_cutoffs": [c["as_of_line"] for c in doc["characters"] if c.get("as_of_line")],
+        "pov": [min(r["start_line"] for r in b["evidence"]) for b in doc["beats"] if "scene" in b],
     }
-    for risk in risks:
-        scopes[risk] = {w["line"] for w in warnings if w.get("reason") == risk}
     for key, numbers in scopes.items():
         if numbers:
-            extra.append(key + "@" + ",".join(map(str, sorted(numbers))))
+            extra.append(key + "@" + ",".join(map(str, sorted(set(numbers)))))
+            seen = set()
+            for i, number in enumerate(numbers):
+                if number in seen:
+                    extra.append(f"{key}[{i}]@{number}")
+                seen.add(number)
     return {"checks": [*CHECKS, *extra],
             "warnings": warnings, "rubric": RUBRIC}
 
@@ -72,7 +85,7 @@ def ordered(project, chapter, request, metrics):
     doc = body_document(project, chapter, draft["body"])
     checks = review_fields(project, chapter, doc)
     check_review(request["source_review"], digest([source, draft["body"], draft["author"], checks]),
-                 draft["author"], checks["checks"], line_count=len(project.source(chapter)[1].splitlines()))
+                 draft["author"], checks["checks"], lines=project.source(chapter)[1].splitlines())
     validate_returned_ids(draft["body"]["threads"], set())
     prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter), require_all=True)
     history = prefix.values()
@@ -192,7 +205,7 @@ def run_stage(project, args, result):
         if digest(saved) != digest(data):
             raise ValueError("stale semantic packet")
         check_review(request["review"], data["target"], data["author"], data["checks"],
-                     line_count=len(project.source(chapter)[1].splitlines()))
+                     lines=project.source(chapter)[1].splitlines())
         doc = data["document"]
         doc["semantic_review"] = store(project, "semantic-reviews", {
             **request, "author": data["author"], "episodes": data["episodes"]})

@@ -181,14 +181,42 @@ def memory_digest(entries):
     return sha256(compact(entries).encode())
 
 
+def reviewed_changes(project, chapter, doc, history):
+    """Compare evidence delivered outside the two bounded projections."""
+    if "semantic_review" not in doc:
+        return []
+    from director_episodes import retrieve
+    from director_synthesis import checked
+
+    receipt = checked(project, doc["semantic_review"])
+    packet = checked(project, receipt["packet"])
+    order = checked(project, packet["request"]["order"])
+    changed = []
+    if order["request"].get("recall"):
+        current = retrieve(project, history, project.source(chapter)[1], {},
+                           anchors=order["request"].get("anchors", []))
+
+        def content(rows):
+            return [{k: v for k, v in row.items() if k != "analysis_sha256"} for row in rows]
+
+        if content(current) != content(order["episodes"]):
+            changed.append("episodes")
+    active = open_threads(project.id, history)
+    links = [(r["thread_id"], active[r["thread_id"]][1], active[r["thread_id"]][2])
+             for r in doc["threads"] if r["thread_id"] in active]
+    if links != [(r["id"], r["chapter"], r["previous"]) for r in packet["links"]]:
+        changed.append("links")
+    return changed
+
+
 def validate_memory(project, chapter, document, *, prefix=None, prefix_sha=None):
     from preproduction import analysis_path, sources
 
     if "semantic_review" in document:
         if prefix is None:
             prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter), require_all=True)
-        if prefix_sha != document.get("memory_prefix_sha256"):
-            raise ValueError("earlier chapter memory changed; reconcile reviewed chapter again")
+        if not all(k in document for k in ("memory_sha256", "thread_sha256", "memory_prefix_sha256")):
+            raise ValueError("incomplete reviewed memory")
     refs = [*document.get("memory_inputs", []), *document.get("thread_inputs", [])]
     saved = document.get("memory_sha256")
     if not refs and saved is None:
@@ -209,6 +237,12 @@ def validate_memory(project, chapter, document, *, prefix=None, prefix_sha=None)
             changed |= prefix[key][2] != ref
     if not changed:
         return
+    if "semantic_review" in document:
+        if list(prefix) != [m["id"] for m in prior_chapters(project, chapter)]:
+            raise ValueError("incomplete reviewed history")
+        fields = reviewed_changes(project, chapter, document, prefix.values())
+        if fields:
+            raise ValueError(f"earlier chapter memory changed for {chapter['id']}: {fields}; reconcile again")
     if saved is not None:
         if prefix is None:
             current, _, _, index, _, _ = memory_snapshot(project, chapter)

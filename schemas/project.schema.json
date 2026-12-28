@@ -49,6 +49,13 @@
     "preproduction": {
       "type": "object", "additionalProperties": false, "required": ["required"],
       "properties": {"required": {"type": "boolean"}, "bible": {"type": "string", "minLength": 1},
+                     "address_cases": {"type": "array", "uniqueItems": true, "items": {
+                       "type": "object", "additionalProperties": false,
+                       "required": ["chapter_id", "line", "speaker", "to", "quote"],
+                       "properties": {
+                         "chapter_id": {"$ref": "#/$defs/id"}, "line": {"type": "integer", "minimum": 1},
+                         "speaker": {"type": "string", "minLength": 1}, "to": {"type": "string", "minLength": 1},
+                         "quote": {"type": "string", "minLength": 1}}}},
                      "semantic_review_from": {"$ref":"#/$defs/id"},
                      "ranges": {"type": "array", "items": {"type": "object", "additionalProperties": false,
                        "required": ["id", "from_chapter", "to_chapter"], "properties": {

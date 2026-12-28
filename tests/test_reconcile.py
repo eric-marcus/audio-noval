@@ -152,6 +152,10 @@ class Continuity(unittest.TestCase):
         ref["quote"] = text
         self.case.file.write_text(text)
         self.assertFalse(recipient_supported(role, [ref], doc["characters"]))
+        with self.assertRaisesRegex(ValueError, "direct address"):
+            review_fields(self.project, self.chapter, doc)
+        cases = [dict(chapter_id="arrival", line=1, speaker="苏青", to="陈云", quote=text)]
+        self.project.data["preproduction"]["address_cases"] = cases
         self.assertIn("indirect_address@1", review_fields(self.project, self.chapter, doc)["checks"])
         with self.assertRaisesRegex(ValueError, "direct address"):
             validate(doc, [text])
@@ -160,7 +164,7 @@ class Continuity(unittest.TestCase):
                     text.replace("安慰道", "自言自语"), text.replace("落泪", "和柳生落泪")):
             ref["quote"] = bad
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "direct address"):
-                validate(doc, [bad], warnings=[])
+                validate(doc, [bad], warnings=[], address_cases=cases)
 
     def test_address_candidates_require_local_direction(self):
         from director_semantic_review import indirect_address
@@ -200,8 +204,10 @@ class Continuity(unittest.TestCase):
         for obj, key in [(self.role, "avoid"), (self.doc["characters"][0], "voice_profile")]:
             good = obj[key]
             obj[key] = "不要带出尖锐鼻音"
-            with self.assertRaisesRegex(ValueError, "future"):
-                self.validate()
+            self.validate()
+            from director_reconcile import review_fields
+            self.assertTrue(any(w["term"] == "尖锐鼻音" for w in
+                                review_fields(self.project, self.chapter, self.doc)["warnings"]))
             obj[key] = good
             self.validate()
 
@@ -221,7 +227,8 @@ class Continuity(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "numeric unit"):
             self.validate()
         packet = review_fields(self.project, self.chapter, self.doc)
-        for key in ("numeric_units", "negative_cues@2", "pov@1", "voice_cutoffs@1"):
+        self.assertTrue(any(k.startswith("numeric_units[") for k in packet["checks"]))
+        for key in ("negative_cues@2", "pov@1", "voice_cutoffs@1"):
             self.assertIn(key, packet["checks"])
         self.doc["summary"] = "记录为18，单位未明"
         self.validate()
@@ -229,14 +236,16 @@ class Continuity(unittest.TestCase):
     def test_review_rejects_placeholder_repetition_and_missing_risk_lines(self):
         from director_semantic_review import check_review
         keys = ("identity", "negative_cues@1,2")
-        for checks in [dict.fromkeys(keys, "x"), dict.fromkeys(keys, "L1 L2 无提前泄露"),
-                       dict(zip(keys, ("L1 身份尚未明确", "L2 无提前泄露"))),
-                       dict(zip(keys, ("L3 身份尚未明确", "L1 L2 无提前泄露")))]:
-            review = dict(target="x", reviewer="reviewer", decision="approved", checks=checks)
+        lines = ["甲进门。", "乙离开。"]
+        first, second = [dict(line=i, quote=q, decision="accept") for i, q in enumerate(lines, 1)]
+        review = dict(target="x", reviewer="reviewer", decision="approved",
+                      checks={keys[0]: [first], keys[1]: [first, second]})
+        check_review(review, "x", "writer", keys, lines=lines)
+        for bad in ("L1 L2 已核对演绎无问题", [first], [first, dict(second, quote="甲进门")],
+                    [first, dict(second, decision="reject")], [first, dict(second, line=3)]):
+            review["checks"][keys[1]] = bad
             with self.assertRaisesRegex(ValueError, "independent"):
-                check_review(review, "x", "writer", keys, line_count=2)
-        review["checks"]["identity"] = "L1 身份尚未明确"
-        check_review(review, "x", "writer", keys, line_count=2)
+                check_review(review, "x", "writer", keys, lines=lines)
 
     def test_whole_line_and_window_isolation(self):
         from director_semantic_review import attribution, validate_voices
@@ -347,14 +356,77 @@ class Ordered(unittest.TestCase):
 
     def approval(self, ref):
         packet = fixture.read_json(self.book.root / ref["path"])
+        project = fixture.Project(self.book.config)
+        name = packet["source"]["chapter"] if "source" in packet else packet["document"]["scope_id"]
+        lines = project.source(project.chapter(name))[1].splitlines()
         return {"target": packet["target"], "reviewer": "checker", "decision": "approved",
-                "checks": {k:f"synthetic {k} evidence L1" for k in packet["checks"]}}
+                "checks": {k: [dict(line=1, quote=lines[0], decision="accept")] for k in packet["checks"]}}
 
     def draft(self, chapter):
         key = self.run_step("source", chapter)["source_key"]
         ref = self.run_step("source", chapter, {"source_key": key, "author":"writer",
                                                "body":self.book.body(chapter)})
         return {"draft":ref, "source_review":self.approval(ref), "recall":True}
+
+    def test_accepted_prefix_typo_vs_changed_recall(self):
+        project = fixture.Project(self.book.config)
+        for name in ("arrival", "loss"):
+            order = self.run_step("order", name, self.draft(name))
+            action = dict(order=order, author="director", action="unchanged")
+            if name == "loss":
+                thread = dict(self.book.body(name)["threads"][0], status="uncertain")
+                action.update(action="patch", changes={"threads": [thread]})
+            ref = self.run_step("review", name, action)
+            self.run_step("accept", name, dict(packet=ref, review=self.approval(ref)))
+        # Correct text outside the cited material, then re-approve only chapter one.
+        source = self.book.root / project.chapter("arrival")["source"]
+        source.write_text(source.read_text().rstrip() + "！\n")
+        order = self.run_step("order", "arrival", self.draft("arrival"))
+        action = dict(order=order, author="director", action="unchanged")
+        ref = self.run_step("review", "arrival", action)
+        fixture.write_json(self.book.root / "correction.json", dict(packet=ref, review=self.approval(ref)))
+        self.book.cli("analyze", "--chapter", "arrival", "--stage", "accept", "--force",
+                      "--input", "correction.json")
+        chapter = project.chapter("loss")
+        prep.load_chapter(project, chapter)
+        report = self.book.cli("analyze", "--memory-impact")
+        self.assertEqual(report["metrics"]["affected_chapters"], 0)
+        with fixture.patch("director_episodes.retrieve", return_value=[]):
+            with self.assertRaisesRegex(ValueError, "episodes"):
+                prep.load_chapter(project, chapter)
+            report = self.book.cli("analyze", "--memory-impact")
+            row, = fixture.read_json(self.book.root / report["artifacts"]["memory_impact"])["chapters"]
+            self.assertIn("episodes", row["changed_fields"])
+            self.assertNotIn("decision_sha256", row)
+
+        # A change to the actual linked thread cannot be waived as stale memory.
+        from director_threads import open_threads
+        def changed_link(project_id, history):
+            active = open_threads(project_id, history)
+            for key, (start, prior, thread, old) in list(active.items()):
+                active[key] = start, prior, dict(thread, certainty="inferred"), old
+            return active
+
+        with fixture.patch("director_reading.open_threads", side_effect=changed_link):
+            with self.assertRaisesRegex(ValueError, "links"):
+                prep.load_chapter(project, chapter)
+
+        # Ordinary projection deltas still use the existing explicit acceptance path.
+        from director_reading import project_memory
+        def changed_memory(project, member, history, **kwargs):
+            rows, refs = project_memory(project, member, history, **kwargs)
+            if member["id"] == "loss":
+                rows.append(dict(chapter="arrival", state="clarified"))
+            return rows, refs
+
+        with fixture.patch("director_reading.project_memory", side_effect=changed_memory):
+            with self.assertRaisesRegex(ValueError, "memory changed"):
+                prep.load_chapter(project, chapter)
+            report = self.book.cli("analyze", "--memory-impact")
+            row, = fixture.read_json(self.book.root / report["artifacts"]["memory_impact"])["chapters"]
+            self.book.cli("analyze", "--chapter", "loss", "--accept-stale-memory",
+                          "--memory-reviewer", "Director", "--memory-decision-sha256", row["decision_sha256"])
+            prep.load_chapter(project, chapter)
 
     def test_order_rejection_replay_and_invalidation(self):
         later = self.draft("loss")

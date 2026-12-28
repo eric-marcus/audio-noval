@@ -137,7 +137,7 @@ class ContextBuilder:
                     present = span and span[0] <= end and span[1] >= start
                 if present and name in voices:
                     active.add(name)
-        from director_semantic_review import attribution, future_index, guard_text
+        from director_semantic_review import attribution, future_index, guard_text, guard_cue, identity_windows
         assignments = attribution(doc, start, end) if doc else []
         cues = visible_cues(self.scene_notes, chapter["id"], start, end, aliases, voices)
         for item in assignments:
@@ -146,8 +146,11 @@ class ContextBuilder:
                 raise ValueError("unassigned mixed-line voice")
             item["speaker"] = speaker
             active.add(speaker)
+        hints = []
         if cues:
-            first = future_index(self.project.source(chapter)[1].splitlines())
+            source_lines = self.project.source(chapter)[1].splitlines()
+            first = future_index(source_lines)
+            names = identity_windows(doc, source_lines)[0] if doc else {}
             reviewed = set()
             if doc and "semantic_review" in doc:
                 for beat in doc["beats"]:
@@ -159,7 +162,9 @@ class ContextBuilder:
                 for key in ("play", "avoid", "intent"):
                     if (cue["line"], cue["speaker"], key, cue.get(key)) in reviewed:
                         continue
-                    guard_text(first, cue.get(key, ""), cue["line"])
+                    value = cue.get(key, "")
+                    guard_cue(names, value, cue["line"])
+                    guard_text(first, value, cue["line"], hints)
         for cue in cues:
             active.add(cue["speaker"])
             if "to" in cue:
@@ -298,6 +303,8 @@ class ContextBuilder:
             "support": selected, "omitted": omitted,
             "references": references[:self.budget["max_references"]], "prompt_sha256": sha256(prompt.encode()),
         }
+        if hints:
+            packet["metrics"]["lexical_hints"] = hints
         if body_start > 1:
             packet["source"]["source_title_line"] = 1
         return prompt, packet

@@ -29,3 +29,5 @@ description: 通用正式有声书制作：支持无卷章节与真实分卷、�
 ## [长篇逐章审核](../../docs/DIRECTOR_RECONCILE.md)
 
 新增长篇章节优先从首个待审章配置 semantic_review_from。分章并行准备无前情草稿，按真实已接纳前缀顺序整合。独立检查身份、声线、认知、负向剧透、对话归属和伏笔证据。仅 accept 后进入下一章历史。避免把未确认的认识当作新伏笔。
+
+按[逐章审核](../../docs/DIRECTOR_RECONCILE.md)填写每个 checks 键的逐行结论数组（line、quote、decision）。普通词面提示仅供参考，明确身份揭示边界仍须遵守。特殊动作听话人候选仅登记在本书 preproduction.address_cases，仍需复核。早期改稿先重审变动章，再查 --memory-impact，保留未受影响的已审章节。

@@ -80,7 +80,7 @@ def differences(project, doc, memory, index):
 
 
 def report(project, args, result):
-    from director_reading import prior_chapters, project_memory
+    from director_reading import prior_chapters, project_memory, reviewed_changes
     from director_synthesis import store
     from director_threads import thread_index
     from execution_control import digest
@@ -117,7 +117,12 @@ def report(project, args, result):
                 memory, _ = project_memory(project, chapter, history)
                 index, _ = thread_index(project.id, history, source)
                 fields = differences(project, doc, memory, index)
-                if fields:
+                evidence = reviewed_changes(project, chapter, doc, history)
+                if evidence:
+                    rows.append({"chapter_id": key, "status": "reconcile_required",
+                                 "changed_fields": fields + evidence, "estimated_calls": estimated})
+                    outstanding.append(key)
+                elif fields:
                     done = accepted(project, chapter, doc, memory, index)
                     item = {"chapter_id": key, "status": "accepted" if done else "memory_changed",
                             "changed_fields": fields, "estimated_calls": 0 if done else estimated}
@@ -146,7 +151,7 @@ def report(project, args, result):
 
 
 def accept(project, chapter, args, result):
-    from director_reading import memory_snapshot
+    from director_reading import memory_snapshot, checked_history, prior_chapters, reviewed_changes
     from execution_control import digest
     from preproduction import load_chapter, relative
 
@@ -155,6 +160,10 @@ def accept(project, chapter, args, result):
         raise ValueError("accepting stale memory requires a reviewer and decision SHA from --memory-impact")
     # Check the current manuscript and every earlier dependency before authorizing.
     doc, _ = load_chapter(project, chapter, check_memory=False)
+    if "semantic_review" in doc:
+        history, _ = checked_history(project, prior_chapters(project, chapter), require_all=True)
+        if reviewed_changes(project, chapter, doc, history.values()):
+            raise ValueError("reviewed evidence changed; reconcile again")
     memory, _, _, index, _, _ = memory_snapshot(project, chapter)
     fields = differences(project, doc, memory, index)
     if not fields:

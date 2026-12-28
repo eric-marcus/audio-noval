@@ -29,6 +29,26 @@ class ContextTests(unittest.TestCase):
         write_json(self.config, data)
         return Project(self.config)
 
+    def test_writer_lexical_hints_are_advisory_but_aliases_are_not(self):
+        project = self.manual_project()
+        chapter = project.chapter("arrival")
+        (self.root / chapter["source"]).write_text("他在门口。\n林舟不知道该怎么办，周围的人很安静。那人叫小林。")
+        builder = ContextBuilder(project, load_bible=False)
+        doc = self.book.body()
+        doc["characters"] = [dict(name="林舟", aliases=["小林"],
+                                  evidence=[dict(chapter_id="arrival", start_line=2, end_line=2)])]
+        cue = dict(speaker="narrator", line=1, play="周围的人很安静")
+        builder.scene_notes = {"arrival": [cue]}
+        with patch.object(builder, "analysis", return_value=doc):
+            prompt, packet = builder.prepare(chapter, 1, 1)
+            self.assertTrue(packet["metrics"]["lexical_hints"])
+            self.assertNotIn("lexical_hint", prompt)
+            validate_schema(packet, "context")
+            for name in ("林舟", "小林"):
+                cue["avoid"] = f"不要像{name}"
+                with self.assertRaisesRegex(ValueError, "future identity"):
+                    builder.prepare(chapter, 1, 1)
+
     def test_unused_cast_and_global_summary_do_not_inflate_prompt(self):
         def configure(data):
             data["context"] = "FUTURE_GLOBAL_PLOT " * 10000
