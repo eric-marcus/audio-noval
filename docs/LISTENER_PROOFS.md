@@ -34,6 +34,16 @@ interaction 的每一条 identity/context 裁决（source_review 和最终 revie
 
 ## 两轮独立审查
 
+### 可观察听众、未知真实身份
+
+原生人物快照已允许中性描述和 `identity_status:"unknown"`。它可表达眼前某个人，不等于已知 canonical 身份。若来源足以唯一定位该当地听众，可显式使用 `kind:"observed_listener"`：to 精确匹配本章一个 unknown 身份快照的中性描述（如原文“青衣少女”），aliases 必须为空，不能在 project.aliases 中映射到其它人物；该描述必须逐字出现在 cue 及以前被 identity_evidence 引用、且被快照依据覆盖的来源行。快照全部证据和 as_of_line 都不能晚于 cue。identity_evidence 在此证明当时的可见人物，不证明真实姓名；已知 speaker 的当时身份证据仍须提供。
+
+referent 是局部窗口中实际使用的称谓/描述（如“姑娘”），不能仅为通用代词；不提供 relation/anchor_line。保留原 role 的 dialogue、confirmed 方向和非未来 recipient_evidence。数组仍绑定书、章、原始 SHA、cue、完整窗口与单项审核，不创造跨章人物 ID，不把后来出现的姓名回填到早期 to，也不将两名相似人物合并。只允许独立读者确认“当时此处所指的是这个可观察人物”；多个同样描述的人都可能时必须保持歧义。原文没有确切描述、现有中性标签包含猜测或注释时，应纠正尚未接纳的来源提议或 hold，不能给已接纳稿静默改名。
+
+每行 source 和最终 review 裁决须有原四项及 audience、embedded_speech、uncertainty 七项理由，actual_speaker 精确匹配原角色、speech_scope 为 actual，并显式设置 `listener_scope:"source_local", "canonical_listener":null`。resolved_to 是原本地描述。缺少 null 字段、填入未来姓名、全局范围、竞争对象或拒绝/歧义均不能接纳。若 speaker 本身未知，仍须保持 speaker unknown，并额外声明 speaker_status unresolved，沿用未知发话人的冲突 span/role 检查。
+
+本路径不分配声音，不改变 writer/cast/render 的发话归属、Final Bible 或其它制作检查。仅观察到听众不能授权其发话，也不能生成 alias；未来身份揭晓须独立按原生时序处理。已知实际 speaker 的准备资料只使用其原有发话归属；unknown speaker 仍在原生 attribution/voice/PRECAST 门槛 hold。审核理由必须真实来源于原文，不能把填满字段当作语义唯一性的证明。
+
 ### 未知发话人、已知听话人
 
 听话人可知不代表发话人可知。已有原生唯一姓氏/称谓规则可处理部分 unknown speaker 情形，继续使用，不必改写。超出原生规则、但原文仍支持听话人时，可显式使用 `kind:"unresolved_speaker", "speaker":"unknown", "to":"林青", "referent":"蓝衣师兄"`。不提供 anchor_line/relation。原角色必须本来就是 speaker unknown、mode dialogue、listener_status confirmed，recipient_evidence 非未来且准确；不把 mode unknown/inner、自言自语或群体对象变成已知外部听众。referent 必须是 cue 及以前完整窗口中的原样称谓/描述，不能只是通用代词，不能借未来身份或后续回应给听话人补名。identity_evidence 此时只证明 to 的当时稳定身份；没有也不需要虚构 speaker 的身份依据。

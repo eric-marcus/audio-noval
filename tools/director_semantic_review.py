@@ -66,10 +66,14 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
                     rationale_keys |= {"audience", "embedded_speech"}
                     if row.get("actual_speaker") != target["speaker"] or row.get("speech_scope") != "actual":
                         raise ValueError("interaction review must establish the actual speaker and audience, not imitated speech")
-                    if target["relation"] == "unresolved_speaker":
+                    if target["relation"] in ("unresolved_speaker", "observed_listener"):
                         rationale_keys.add("uncertainty")
-                        if row.get("speaker_status") != "unresolved":
+                        if target["speaker"] == "unknown" and row.get("speaker_status") != "unresolved":
                             raise ValueError("listener adjudication cannot resolve the unknown speaker")
+                    if target["relation"] == "observed_listener" and (
+                            row.get("listener_scope") != "source_local" or "canonical_listener" not in row
+                            or row["canonical_listener"] is not None):
+                        raise ValueError("observed listener review cannot establish a canonical identity")
                 if (row.get("resolved_to") != target["to"] or type(row.get("identity_cutoff")) is not int
                         or row.get("identity_cutoff") != target["line"]
                         or row.get("competing_targets") != [] or quote != evidence_lines[line-1]

@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #16 本地听众：原生 unknown 身份的中性人物快照可表达眼前人物，但旧证明排除此类 to。新增显式 observed_listener，仅允许当前来源逐字描述、单一 unknown 快照、空 aliases、无全局别名映射与非未来依据。两轮逐行独立审核须声明 source_local、canonical_listener null，说明真实指向与未知身份；未来名、歧义和无依据的归属不得接纳。保留原生 speaker/voice/ordered/最终审核及 #17/#18，不回填姓名、不合并人物、不配音。126 项定向合成离线测试通过；这不代表私有章节正确，实际回放和语义验收仍由 PM/QA 完成。
+
 Refs #16 未知发话人：原生角色已分离 speaker 与 to，但显式 listener_proofs 一律要求双方已知，阻止仅听话人可知的来源观察。新增 opt-in unresolved_speaker，保留 unknown dialogue，只核对已知 to 的当时身份、完整来源和称谓/描述；同 cue 冲突发话归属拒绝。两轮逐行审核须明确 actual speaker unknown、speaker_status unresolved 及 uncertainty 等理由，不能据听话人补名/配音。已接纳分析仍受原生 attribution、voice validation、PRECAST 和后续制作门槛约束。保留原生已能处理的唯一姓氏称谓路线、旧证明及 #17/#18；122 项定向合成离线测试通过，真实章节待独立 PM/QA 裁决。
 
 Refs #16 接续：复现非问句回应、请求—惊讶—答复与模仿话语实际听众不能表达的问题。新增显式 interaction 假设，response 保留已具名对话双方及完整中间发言约束，audience 以完整原文动作/互动送审，不按内部引用称呼推定真实对象。两轮每行裁决须额外核定 actual_speaker、actual speech_scope，以及 audience/embedded_speech 理由；缺项、拒绝、竞争对象继续阻止接纳。不修改旧证明与 accepted body，身份、时序及 #17/#18 门槛保留。118 项定向合成离线测试通过，真实章节由独立 PM/QA 回放与裁决。

@@ -477,3 +477,117 @@ class ListenerProofTests(unittest.TestCase):
         doc["listener_proofs"] = [proof]
         with self.assertRaises(ValueError):
             prep.validate_analysis(self.project, doc, "chapter", "arrival", [self.project.chapter("arrival")], [], screen=False)
+
+    def observed(self, *, unknown_speaker=False):
+        body = self.configure()
+        self.lines = ['周宁走入庭院。', '青衣少女站在门旁练剑。', '“姑娘，请留步。”', '她这才自称林青。']
+        (self.book.root / "sources/arrival.txt").write_text("\n".join(self.lines)+"\n")
+        self.project = Project(self.book.config)
+        base = body["characters"][0]
+        body["characters"] = [dict(base, name="周宁", as_of_line=1, evidence=[self.ref(1)]),
+            dict(base, name="青衣少女", identity_status="unknown", as_of_line=2, aliases=[], traits=[],
+                 knowledge=[], state_before="在门旁", state_after="在门旁", relationships=[],
+                 voice_profile="身份未明，不作声音归属", evidence=[self.ref(2)]),
+            dict(base, name="林青", identity_status="confirmed", as_of_line=4, evidence=[self.ref(4)])]
+        role = body["beats"][0]["scene"]["roles"][0]
+        role.update(speaker="unknown" if unknown_speaker else "周宁", to="青衣少女", recipient_evidence=[self.ref(3)])
+        body["beats"][0].update(event="门旁交谈", evidence=[self.ref(n) for n in range(1,5)],
+            scene=dict(pov="narrator", distance="近", roles=[role]),
+            spans=[dict(line=3, start=0, end=len(self.lines[2]), speaker=role["speaker"], mode="dialogue")])
+        proof = self.proof("referent")
+        proof.update(kind="observed_listener", speaker=role["speaker"], to="青衣少女", referent="姑娘",
+                     identity_evidence=[self.ref(1), self.ref(2)])
+        return body, proof
+
+    def observed_review(self, ref):
+        review = self.interaction_review(ref)
+        for key, target in checked(self.project, ref)["listener_targets"].items():
+            for row in review["checks"][key]:
+                row.update(listener_scope="source_local", canonical_listener=None)
+                row["rationale"]["uncertainty"] = "The visible local person is distinct; no later name or global identity is established by this direction"
+                if target["speaker"] == "unknown": row["speaker_status"] = "unresolved"
+        return review
+
+    def test_observed_listener_keeps_identity_unknown_despite_later_name(self):
+        for unknown_speaker in (False, True):
+            body, proof = self.observed(unknown_speaker=unknown_speaker)
+            source = self.source(body, [proof])
+            self.assertTrue(self.run_step("order", "arrival", dict(draft=source, source_review=self.adjudication(source)), 1))
+            order = self.run_step("order", "arrival", dict(draft=source, source_review=self.observed_review(source)))
+            candidate = self.run_step("review", "arrival", dict(order=order, author="director", action="unchanged"))
+            for bad in ("canonical", "missing_canonical", "scope", "uncertainty", "competing", "rejected", "ambiguous"):
+                review = self.observed_review(candidate)
+                key = next(iter(checked(self.project, candidate)["listener_targets"]))
+                row = review["checks"][key][0]
+                if bad == "canonical": row["canonical_listener"] = "林青"
+                elif bad == "missing_canonical": del row["canonical_listener"]
+                elif bad == "scope": row["listener_scope"] = "global"
+                elif bad == "uncertainty": del row["rationale"]["uncertainty"]
+                elif bad == "competing": row["competing_targets"] = ["另一位少女"]
+                elif bad == "rejected": row["decision"] = "reject"
+                else: row["decision"] = "ambiguous"
+                self.assertTrue(self.run_step("accept", "arrival", dict(packet=candidate, review=review), 1))
+            from pipeline_contract import write_json
+            write_json(self.book.root / "accept.json", dict(packet=candidate, review=self.observed_review(candidate)))
+            self.book.cli("analyze", "--chapter", "arrival", "--stage", "accept", "--input", "accept.json", "--force")
+            doc, _ = prep.load_chapter(self.project, self.project.chapter("arrival"))
+            self.assertEqual(doc["beats"], body["beats"])
+            self.assertEqual(doc["characters"], body["characters"])
+            self.assertEqual(doc["characters"][1]["identity_status"], "unknown")
+            self.assertEqual(doc["characters"][1]["aliases"], [])
+            # A listener observation cannot authorize speaking as that person.
+            from director_semantic_review import validate_voices
+            plan = {"scenes": [{"segments": [{"speaker":"青衣少女", "text":"姑娘，请留步。"}]}]}
+            with self.assertRaises(ValueError): validate_voices(doc, "\n".join(self.lines), plan, {})
+            if not unknown_speaker:
+                from precast import chapter_skeleton
+                skeleton, _ = chapter_skeleton(self.project, self.project.chapter("arrival"), None)
+                self.assertNotIn("青衣少女", {s["speaker"] for s in skeleton["source_segments"]})
+
+    def test_observed_listener_cannot_bind_names_aliases_future_or_uncited_people(self):
+        for bad in ("future_name", "alias", "late_snapshot", "uncited_description", "duplicate", "generic", "future_evidence",
+                    "stale", "missing_referent", "future_speaker", "no_proof", "old_kind"):
+            body, proof = self.observed()
+            if bad == "future_name":
+                proof["to"] = "林青"
+                body["beats"][0]["scene"]["roles"][0]["to"] = "林青"
+            elif bad == "alias": body["characters"][1]["aliases"] = ["林青"]
+            elif bad == "late_snapshot": body["characters"][1]["as_of_line"] = 4
+            elif bad == "uncited_description":
+                body["characters"][1]["name"] = proof["to"] = "门边女孩"
+                body["beats"][0]["scene"]["roles"][0]["to"] = "门边女孩"
+            elif bad == "duplicate": body["characters"].append(copy.deepcopy(body["characters"][1]))
+            elif bad == "generic": proof["to"] = "她"
+            elif bad == "future_evidence": proof["identity_evidence"] = [self.ref(4)]
+            elif bad == "stale": proof["source_sha256"] = "f"*64
+            elif bad == "missing_referent": proof["referent"] = "不存在的称谓"
+            elif bad == "future_speaker": proof["speaker"] = "林青"
+            elif bad == "old_kind": proof["kind"] = "referent"
+            with self.subTest(bad=bad): self.assertTrue(self.source(body, [] if bad == "no_proof" else [proof], status=1))
+        body, proof = self.observed()
+        doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
+        doc["listener_proofs"] = [proof]
+        with self.assertRaises(ValueError):
+            prep.validate_analysis(self.project, doc, "chapter", "arrival", [self.project.chapter("arrival")], [], screen=False)
+
+    def test_competing_observed_people_must_not_receive_independent_approval(self):
+        body, proof = self.observed()
+        self.lines[1] = '两名青衣少女站在门旁练剑。'
+        (self.book.root / "sources/arrival.txt").write_text("\n".join(self.lines)+"\n")
+        proof.update(source_sha256=sha256(self.project.source(self.project.chapter("arrival"))[0]),
+                     evidence=[self.ref(2), self.ref(3)], identity_evidence=[self.ref(1),self.ref(2)])
+        body["characters"][1]["evidence"] = [self.ref(2)]
+        body["beats"][0]["evidence"] = [self.ref(n) for n in range(1,5)]
+        source = self.source(body, [proof])
+        review = self.observed_review(source)
+        key = next(iter(checked(self.project, source)["listener_targets"]))
+        review["checks"][key][0].update(decision="ambiguous", competing_targets=["另一名青衣少女"])
+        self.assertTrue(self.run_step("order", "arrival", dict(draft=source, source_review=review), 1))
+
+    def test_observed_descriptor_cannot_be_a_global_canonical_alias(self):
+        from listener_proofs import attach, validate
+        body, proof = self.observed()
+        self.project.aliases["青衣少女"] = "林青"
+        doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
+        with self.assertRaisesRegex(ValueError, "no aliases or future binding"):
+            validate(self.project, self.project.chapter("arrival"), attach(doc, [proof]))
