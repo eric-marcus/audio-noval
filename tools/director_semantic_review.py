@@ -31,7 +31,7 @@ def required(project, chapter):
     return ids.index(chapter["id"]) >= ids.index(first)
 
 
-def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False):
+def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, source_lines=None):
     if (not isinstance(review, dict) or review.get("target") != key
             or review.get("decision") != "approved" or not isinstance(author, str) or not author.strip()
             or not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip()
@@ -41,6 +41,7 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False):
         raise ValueError("missing, stale or rejected independent semantic review")
 
     for name in checks:
+        evidence_lines = (source_lines or {}).get(name, lines)
         rows = review["checks"][name]
         if legacy and isinstance(rows, str) and rows.strip():
             continue
@@ -52,9 +53,9 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False):
             if not isinstance(row, dict) or row.get("decision") != "accept":
                 raise ValueError(f"missing or rejected independent verdict for {name}")
             line, quote = row.get("line"), row.get("quote")
-            if (type(line) is not int or not 1 <= line <= len(lines) or
+            if (type(line) is not int or not 1 <= line <= len(evidence_lines) or
                     not isinstance(quote, str) or not any(c.isalnum() for c in quote)
-                    or quote not in lines[line-1]):
+                    or quote not in evidence_lines[line-1]):
                 raise ValueError(f"invalid independent source quote for {name}")
             cited.add(line)
         if not required_lines <= cited:
@@ -193,12 +194,15 @@ def guard_cue(names, text, line):
             raise ValueError(f"writer cue future identity L{line} before L{boundary}")
 
 
-def consistency(doc, lines, first, warnings):
+def consistency(doc, lines, first, warnings, continuity_identity=None):
     """Keep focal identity, speaker identity and their evidence windows separate."""
     names, mentions, unknown = identity_windows(doc, lines)
 
     def check(text, line, path):
         for name, boundary in names.items():
+            if (continuity_identity == (name, line) and text == name
+                    and path.rsplit(".", 1)[-1] in ("name", "speaker")):
+                continue
             if line < boundary and (text == name or (len(name) >= 2 and name in text)):
                 # A name in the source can be discussed before the character appears.
                 # Do not advance the actor/voice boundary or infer an alias from it.
@@ -348,7 +352,7 @@ def adjacent_address(doc, role, refs, lines, cases):
     return None
 
 
-def validate(doc, lines, *, screen=True, warnings=None, address_cases=()):
+def validate(doc, lines, *, screen=True, warnings=None, address_cases=(), continuity_identity=None):
     first = future_index(lines) if screen else {}
     present = {"narrator": 0, "unknown": 0}
     for char in doc["characters"]:
@@ -356,7 +360,7 @@ def validate(doc, lines, *, screen=True, warnings=None, address_cases=()):
         seen = min(ref["end_line"] for ref in char["evidence"])
         present[name] = min(present.get(name, seen), seen)
     if screen:
-        consistency(doc, lines, first, warnings)
+        consistency(doc, lines, first, warnings, continuity_identity)
     ends = {}
     for beat in doc["beats"]:
         for span in beat.get("spans", []):
@@ -420,8 +424,15 @@ def verify_receipt(project, doc, lines):
     packet = checked(project, receipt["packet"])
     body = {k: v for k, v in doc.items() if k != "semantic_review"}
     target = digest([body, packet["request"], receipt["episodes"], packet["rubric"]])
+    source_lines = None
+    if "speaker_continuity" in doc:
+        from speaker_continuity import validate as validate_continuity
+        source_lines = validate_continuity(project, project.chapter(doc["scope_id"]), doc["speaker_continuity"], doc)
+        required = {*source_lines, f"speaker_continuity@{doc['speaker_continuity']['current_evidence']['start_line']}"}
+        if not required <= set(packet["checks"]):
+            raise ValueError("missing independent speaker continuity review")
     check_review(receipt["review"], target, receipt["author"], packet["checks"],
-                 lines=lines, legacy=packet["rubric"] != RUBRIC)
+                 lines=lines, legacy=not source_lines and packet["rubric"] != RUBRIC, source_lines=source_lines)
     if packet.get("target") != target or packet.get("author") != receipt["author"]:
         raise ValueError("stale semantic receipt")
 

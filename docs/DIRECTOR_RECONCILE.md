@@ -2,6 +2,20 @@
 
 在项目的 `preproduction` 中设置 `"semantic_review_from": "实际起始章ID"`，从该章起强制使用下列流程。起点之前的成果仍按原契约读取。此设置参与 Bible 签名，已定稿项目切换前应做好版本安排。没有该设置时允许旧版制作，已由新版接纳的章节仍须走新版替换。测试和回放只使用临时项目。
 
+## 开篇引语的已接纳前章发话人
+
+source 仍只引用当前章；角色快照的 evidence 和 as_of_line 规则不变。不能把前章引文塞进当前快照。需要纠正开篇重复引语的发话人时，在完成 order 后的 review 请求顶层附加 `speaker_continuity`（不放入 body/changes），并通过 patch/replace 同时更新当前角色快照、role 和 span。当前快照仍引用当前引语；不继承未经当前证据支持的新别名、知识或音色。
+
+证明对象字段：speaker 为明确姓名；analysis 为紧邻已接纳前章原生分析的 `{path,sha256}`；source 为该分析 sources 中的 `{chapter_id,path,sha256}`；prior_evidence 为前章原始单行引文列表；current_evidence 为当前原始单行引文。示例结构（哈希与引文需从实际合成测试资料取得）：
+
+```json
+{"speaker":"keeper","analysis":{"path":"artifacts/preproduction/chapters/arrival.json","sha256":"<accepted analysis SHA256>"},"source":{"chapter_id":"arrival","path":"sources/arrival.txt","sha256":"<source SHA256>"},"prior_evidence":[{"chapter_id":"arrival","start_line":1,"end_line":1,"quote":"The keeper speaks."},{"chapter_id":"arrival","start_line":2,"end_line":2,"quote":"“Wait here."}],"current_evidence":{"chapter_id":"loss","start_line":1,"end_line":1,"quote":"“Wait here.”"}}
+```
+
+只支持当前开篇第一非空白朗读行（可跳过已配置静默标题），与前章末尾 12 行内一个明确归属的独立引语重复；引用前章至多 6 行。完整引语正文须相同（只允许外层引号/行首尾空白差异），不能靠代词或后来当前行确认身份。前章必须已由分阶段独立审核接纳，原生分析、来源及哈希必须仍匹配。前章已接纳 role/span 必须唯一指向具名 speaker；当前 listener_status 保持 unknown，不推定听话人。
+
+新 review 包包含 `prior_speaker[前章ID]@前章行号列表` 与 `speaker_continuity@当前行`。前者逐行引用前章原文，后者引用当前原文；两者均须新独立审核接受，不能复用 source 审核或由同一作者批准。前章证明与候选完整文档共同绑定 review target，accept 和后续 load 都会重验。字面重复只提名复核，不证明文学语义上的连续性；不相关或含歧义的复述须由独立审核拒绝。直接导入无独立回执的证明会被拦截，其他当前章/未来信息门槛不变。
+
 ## 本地客户端交接
 
 每次使用 `python tools/audiobook.py analyze --project 路径 --chapter 章节ID --stage 阶段`。输入路径相对项目根目录。下表中 ref 指上一步返回的完整 `metrics.packet` 对象，包含 path 和 sha256。先读取对应文件，再生成独立的输入 JSON。不要修改原包。
@@ -11,7 +25,7 @@
 | source | 加 `--dry-run` | 导出只含本章的提示和 metrics.source_key，无模型调用 |
 | source | `--input draft.json`，含 source_key、author、body | 校验无历史 ID 的分析正文，输出原文审核包 |
 | order | `--input order.json`，含 draft（source ref）、source_review，可选 recall 和 anchors | 只读取已经接纳的完整前缀，输出记忆、伏笔索引、原文及草稿 |
-| review | `--input decision.json`，含 order（order ref）、author、action、可选 changes | 校验整合结果，产生含历史匹配证据 links 的待审包 |
+| review | `--input decision.json`，含 order（order ref）、author、action、可选 changes 和 speaker_continuity | 校验整合结果，产生含历史匹配证据 links 的待审包 |
 | accept | `--input accept.json`，含 packet（review ref）和 review | 独占项目锁重放当前章，核验前缀、来源及审核，原子发布单章 |
 
 仅 source 阶段省略输入且未指定 dry-run 时会通过既有模型账本请求一次初稿。每章用单独进程，可并行不同章，遵守已有额度和并发限制。单章超过 chunk-chars 默认 8000 字符时先导出再由外部编排。按原文、提示、路由和采样配置复用成功草稿。强制重做会产生新请求。外部客户端负责自己的预算、派发与独立审核，CLI 不会自动发起审核、重试或调用音频服务。所有包仅保存在书项目内。

@@ -137,6 +137,8 @@ def validate_analysis(project, document, scope, scope_id, chapters, inputs=None,
 
     if scope == "chapter":
         from director_semantic_review import validate, verify_receipt
+        if "speaker_continuity" in document and "semantic_review" not in document:
+            raise ValueError("speaker continuity requires accepted ordered independent review")
         validate(document, texts[scope_id], screen=screen and "semantic_review" not in document)
         if "semantic_review" in document:
             verify_receipt(project, document, texts[scope_id])

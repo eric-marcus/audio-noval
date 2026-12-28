@@ -35,7 +35,14 @@ def body_document(project, chapter, body):
 def review_fields(project, chapter, doc):
     warnings = []
     cases = project.data.get("preproduction", {}).get("address_cases", [])
-    validate(doc, project.source(chapter)[1].splitlines(), warnings=warnings, address_cases=cases)
+    prior_checks, continuity_identity = {}, None
+    if "speaker_continuity" in doc:
+        from speaker_continuity import validate as validate_continuity
+        proof = doc["speaker_continuity"]
+        prior_checks = validate_continuity(project, chapter, proof, doc)
+        continuity_identity = proof["speaker"], proof["current_evidence"]["start_line"]
+    validate(doc, project.source(chapter)[1].splitlines(), warnings=warnings, address_cases=cases,
+             continuity_identity=continuity_identity)
     extra = []
     for i, warning in enumerate(warnings):
         reason = warning["reason"]
@@ -65,6 +72,13 @@ def review_fields(project, chapter, doc):
                 if number in seen:
                     extra.append(f"{key}[{i}]@{number}")
                 seen.add(number)
+    if "speaker_continuity" in doc:
+        proof = doc["speaker_continuity"]
+        extra.extend(prior_checks)
+        extra.append(f"speaker_continuity@{proof['current_evidence']['start_line']}")
+        warnings.append({"reason": "speaker_continuity", "line": proof["current_evidence"]["start_line"],
+                         "verify": "independently verify the prior accepted speaker, exact repeated quote and current speech; reject ambiguous continuity",
+                         "proof": proof})
     return {"checks": [*CHECKS, *extra],
             "warnings": warnings, "rubric": RUBRIC}
 
@@ -115,6 +129,11 @@ def candidate(project, chapter, request, metrics):
         raise ValueError("expected unchanged, patch or replace with matching changes")
     body = {**({} if action == "replace" else order["body"]), **changes}
     doc = body_document(project, chapter, body)
+    if "speaker_continuity" in request:
+        from speaker_continuity import validate as validate_continuity
+        proof = request["speaker_continuity"]
+        validate_continuity(project, chapter, proof, doc)
+        doc["speaker_continuity"] = proof
     index = order["thread_index"]
     validate_returned_ids(doc["threads"], {r["thread_id"] for r in index})
     doc["threads"] = assign_thread_ids(project.id, chapter["id"], doc["threads"],
@@ -205,8 +224,12 @@ def run_stage(project, args, result):
         data = candidate(project, chapter, saved["request"], metrics)
         if digest(saved) != digest(data):
             raise ValueError("stale semantic packet")
+        source_lines = None
+        if "speaker_continuity" in data["document"]:
+            from speaker_continuity import validate as validate_continuity
+            source_lines = validate_continuity(project, chapter, data["document"]["speaker_continuity"], data["document"])
         check_review(request["review"], data["target"], data["author"], data["checks"],
-                     lines=project.source(chapter)[1].splitlines())
+                     lines=project.source(chapter)[1].splitlines(), source_lines=source_lines)
         doc = data["document"]
         doc["semantic_review"] = store(project, "semantic-reviews", {
             **request, "author": data["author"], "episodes": data["episodes"]})
