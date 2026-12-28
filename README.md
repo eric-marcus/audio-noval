@@ -122,6 +122,8 @@ python tools/audiobook.py qc --project books/my-book/project.json --chapter chap
 `--timeout` 控制单次模型调用超时。初编可加 `--resume-chunks` 复用相同提示下已校验的分块；已有稿返工用 `patch-plan` 绑定 SHA 和编辑白名单。渲染保留 run/take 素材缓存与独立位置选择；已有批准基线后，`--redo 'sc01#2'` 或 `--select 'sc01#2=1'` 同时需要 `--scope 'sc01#2'`。新候选完整听审后经 `revision-accept` 显式晋升才能交付；支持批准快照和祖先回滚，详见[多轮打磨](docs/REVISIONS.md)。
 通用编剧现按原文行分块，`--chunk-chars` 为硬上限，保留原始空白和重复内容；单行超限会要求明确拆行或调整预算。上下文只取当前角色、相关规则和有时间位置的状态，不注入整章/全书摘要。默认完整提示最多 12,000 字符、补充资料最多 3,000 字符；配置、检查及回查见 [CONTEXT.md](docs/CONTEXT.md)。
 
+可显式使用[实验性离线 PRECAST](docs/PRECAST.md)从已独立接纳的导演章节导出逐字骨架和可选意图任务。它不调用模型、不发布计划，也不替代现有编剧、Final Bible、选角或渲染审批；意图补丁须独立审核。
+
 剧本审查使用 [review schema](schemas/review.schema.json)：记录当前 plan SHA、reviewer、决定及带位置的问题。问题类别固定为 `voice_drift/emotion/pronunciation/pacing/missing_text/speaker/other`。提交后存为独立回执，不自动改稿或花费额度。`approved` 不能含 `open` 问题。成品另用 [Listening Review](schemas/listening-review.schema.json)，通过 `quality-template/listen-review/quality/deliver` 绑定最终音频、run 和八维完整听审，重录或换 take 后须重新确认。
 
 ```json

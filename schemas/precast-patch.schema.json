@@ -1,0 +1,24 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object","additionalProperties":false,
+  "required":["packet_sha256","author","origin","ledger","scenes"],
+  "properties":{
+    "packet_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "author":{"type":"string","minLength":1,"maxLength":120,"pattern":"\\S"},
+    "origin":{"enum":["manual","model"]},
+    "raw_model":{"type":"object","additionalProperties":false,"required":["path","sha256"],
+      "properties":{"path":{"type":"string","minLength":1},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}},
+    "ledger":{"oneOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["path","sha256"],
+      "properties":{"path":{"type":"string","minLength":1},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}}]},
+    "scenes":{"type":"array","maxItems":6,"items":{"type":"object","additionalProperties":false,
+      "required":["scene_id","opening_emotion","closing_emotion","intent"],
+      "properties":{"scene_id":{"type":"string","pattern":"^[A-Za-z0-9_-]+/sc[0-9]+$"},
+        "opening_emotion":{"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"},
+        "closing_emotion":{"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"},
+        "intent":{"type":"object","additionalProperties":false,"required":["task","goal","audible","avoid"],
+          "properties":{"task":{"type":"string","minLength":1,"maxLength":48,"pattern":"\\S"},
+            "goal":{"type":"string","minLength":1,"maxLength":140,"pattern":"\\S"},
+            "audible":{"type":"string","minLength":1,"maxLength":140,"pattern":"\\S"},
+            "avoid":{"type":"string","minLength":1,"maxLength":140,"pattern":"\\S"}}}}}}
+  }
+}
