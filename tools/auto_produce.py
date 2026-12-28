@@ -21,7 +21,7 @@ def digest(value):
     return sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode())
 
 
-def render(project, chapter, plan_sha, *, redo=None, select=None, scope=None, reserve=None):
+def render(project, chapter, plan_sha, *, redo=None, select=None, scope=None, reserve=None, persist=True):
     from audiobook import operate as run_command
 
     def preflight(result, runs):
@@ -36,7 +36,7 @@ def render(project, chapter, plan_sha, *, redo=None, select=None, scope=None, re
     options = SimpleNamespace(command="render", chapter=chapter["id"], approved_sha256=plan_sha,
                               dry_run=reserve is None, select=select, redo=redo, scope=scope,
                               baseline_version=None, legacy_manifest=None, global_remix=False,
-                              batch_preflight=preflight)
+                              batch_preflight=preflight, read_only_preview=not persist)
     result = {"status": "ok", "metrics": {}, "artifacts": {}, "errors": []}
     run_command(options, project, chapter, result)
     if result["status"] not in ("dry_run", "ok"):
@@ -92,14 +92,14 @@ def preview(project, args, asr, result):
         guard(project, chapter, "render")
         path = project.plan_path(chapter)
         plan_sha = file_sha256(path)
-        dry = render(project, chapter, plan_sha)
+        dry = render(project, chapter, plan_sha, persist=not getattr(args, "read_only_preview", False))
         metrics = dry["metrics"]
         # Cache availability changes during a job. Bind actual requests, not cache hit counts.
         contract["chapters"].append({"chapter_id": identity, "plan_sha256": plan_sha,
                                      "director_approval": metrics["director_approval"],
                                      "baseline": metrics["baseline"], "requests": dry["keys"],
                                      "locked": metrics.get("audition_selections", [])})
-        previews.append({"chapter_id": identity, "requests": dry["artifacts"]["requests"],
+        previews.append({"chapter_id": identity, "requests": dry["artifacts"].get("requests"),
                          "to_synthesize": metrics["to_synthesize"],
                          "focus": dry["focus"]})
         if extra_percent:
@@ -114,8 +114,9 @@ def preview(project, args, asr, result):
         result["metrics"].update(extra_take_percent=extra_percent, max_extra_takes=max_takes)
     key = sha256((json.dumps(contract, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
     folder = project.output / "auto-production" / key
-    write_json(folder / "contract.json", contract)
-    result["artifacts"]["contract"] = relative(project, folder / "contract.json")
+    if not getattr(args, "read_only_preview", False):
+        write_json(folder / "contract.json", contract)
+        result["artifacts"]["contract"] = relative(project, folder / "contract.json")
     result["metrics"].update(batch_sha256=key, preview=previews)
     return contract, key, folder
 

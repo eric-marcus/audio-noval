@@ -85,6 +85,7 @@ def provider_quote(provider):
     raise Paused("provider_" + provider + ": missing, stale or insufficient authorization")
 
 
+READ_ONLY = ContextVar("read_only_ledger", default=False)
 CURRENT_BATCH = ContextVar("approved_batch", default=None)
 
 
@@ -117,6 +118,9 @@ def chapter_limit(duration):
 class Ledger:
     def __init__(self, project):
         self.path = project.output / ".execution" / "ledger.sqlite3"
+        self.read_only = READ_ONLY.get()
+        if self.read_only:
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS events(
@@ -348,7 +352,8 @@ class Ledger:
 
     @contextmanager
     def db(self):
-        db = sqlite3.connect(self.path, timeout=15)
+        db = (sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=15)
+              if self.read_only else sqlite3.connect(self.path, timeout=15))
         db.row_factory = sqlite3.Row
         try:
             with db:

@@ -160,6 +160,9 @@ def checkpoint_dir(project, chapter, args, source_sha, prepared):
 
 def operate(args, project, chapter, result):
     from source_ingest import guard
+    if args.command == "run-chapter":
+        from chapter_flow import operate as run_chapter
+        return run_chapter(project, args, result)
     if args.command in ("split-source", "set-workflow"):
         from source_ingest import set_workflow, split
         (split if args.command == "split-source" else set_workflow)(project, args, result)
@@ -480,9 +483,11 @@ def operate(args, project, chapter, result):
         from render_revision import request_list
         requests = plan_path.parent / "previews" / (uuid.uuid4().hex + ".json")
         request_document = request_list(_runs, _cfg, model, _plan, impact, plan_sha256=plan_sha)
-        write_json(requests, request_document)
-        result["artifacts"]["requests"] = output_artifact(project, requests)
-        if "delivery_trace" in request_document:
+        preview_only = getattr(args, "read_only_preview", False)
+        if not preview_only:
+            write_json(requests, request_document)
+            result["artifacts"]["requests"] = output_artifact(project, requests)
+        if not preview_only and "delivery_trace" in request_document:
             from delivery_trace import review_markdown
 
             trace = requests.with_suffix(".delivery-trace.md")
@@ -746,6 +751,8 @@ def main(argv=None):
                 cmd.add_argument("--max-audio-seconds", type=float, default=60)
             else:
                 cmd.add_argument("--scores", required=True)
+    from chapter_flow import options
+    options(sub.add_parser("run-chapter", help="inspect, prepare or resume an approved chapter batch"))
     for name in ("machine-qc", "auto-produce"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--project", required=True, type=Path)
@@ -955,8 +962,12 @@ def main(argv=None):
     result = {"schema_version": "1.0", "operation": args.command, "status": "ok", "project_id": None,
               "chapter_id": getattr(args, "chapter", None), "artifacts": {}, "metrics": {}, "errors": []}
     project = None
+    inspect_flow = args.command == "run-chapter" and args.action == "status"
     try:
-        if args.command == "listening-baseline":
+        if inspect_flow:
+            project = Project(args.project)
+            operate(args, project, None, result)
+        elif args.command == "listening-baseline":
             from listening_baseline import report
             result["metrics"].update(requests=0, baseline=report())
         elif args.command in ("init", "init-book"):
@@ -979,7 +990,7 @@ def main(argv=None):
                         mode = fcntl.LOCK_EX
                     # Cancellation uses only the ledger write lock so an active coordinator
                     # cannot prevent the operator from freezing subsequent dispatches.
-                    if args.command != "batch-cancel":
+                    if args.command != "batch-cancel" and not (args.command == "run-chapter" and args.action == "cancel"):
                         acquire_lock(lock, mode, args, result, "project")
                     if chapter:
                         chapter_lock = stack.enter_context((project.output / ".locks" / f"{args.chapter}.lock").open("a"))
@@ -1000,7 +1011,9 @@ def main(argv=None):
     except Exception as exc:  # noqa: BLE001 -- CLI boundary always returns a structured error.
         result["status"] = "error"
         result["errors"].append(str(exc))
-    if project:
+    if project and inspect_flow:
+        result["project_id"] = project.id
+    if project and not inspect_flow:
         result["project_id"] = project.id
         receipt = project.output / "results" / f"{args.command}-{uuid.uuid4().hex}.json"
         result["artifacts"]["result"] = output_artifact(project, receipt)

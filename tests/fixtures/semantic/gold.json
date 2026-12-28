@@ -1,0 +1,12 @@
+[
+{"id": "t01", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "known", "sets": [["r1"]]}}},
+{"id": "t02", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "known", "sets": [["r1"]]}}},
+{"id": "t03", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "known", "sets": [["r1"]]}}},
+{"id": "t04", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "known", "sets": [["r1"]]}}},
+{"id": "t05", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "known", "sets": [["r1"]]}}},
+{"id": "t06", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "known", "sets": [["r1"]]}}},
+{"id": "t07", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "unknown"}}},
+{"id": "t08", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "unknown"}}},
+{"id": "t09", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "unknown"}}},
+{"id": "t10", "book": "demo", "genre": "fiction", "split": "development", "sample": "challenge", "gold": {"listener": {"state": "unknown"}}}
+]

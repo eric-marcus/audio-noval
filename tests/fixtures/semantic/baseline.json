@@ -1,0 +1,11 @@
+[
+{"id": "t01", "first": {"listener": {"state": "known", "ids": ["r1"]}}, "final": {"listener": {"state": "known", "ids": ["r1"]}}, "review": {"listener": "reject"}},
+{"id": "t02", "first": {"listener": {"state": "known", "ids": ["r1"]}}, "final": {"listener": {"state": "known", "ids": ["r1"]}}, "review": {"listener": "accept"}},
+{"id": "t03", "first": {"listener": {"state": "known", "ids": ["r1"]}}, "final": {"listener": {"state": "known", "ids": ["r1"]}}, "review": {"listener": "accept"}},
+{"id": "t04", "first": {"listener": {"state": "known", "ids": ["r1"]}}, "final": {"listener": {"state": "known", "ids": ["r1"]}}, "review": {"listener": "accept"}},
+{"id": "t05", "first": {"listener": {"state": "unknown"}}, "final": {"listener": {"state": "known", "ids": ["r1"]}}, "review": {"listener": "reject"}},
+{"id": "t06", "first": {"listener": {"state": "known", "ids": ["r2"]}}, "final": {"listener": {"state": "known", "ids": ["r2"]}}, "review": {"listener": "accept"}},
+{"id": "t07", "first": {"listener": {"state": "unknown"}}, "final": {"listener": {"state": "unknown"}}, "review": {"listener": "accept"}},
+{"id": "t08", "first": {"listener": {"state": "unknown"}}, "final": {"listener": {"state": "unknown"}}, "review": {"listener": "accept"}},
+{"id": "t09", "first": {"listener": {"state": "known", "ids": ["r1"]}}, "final": {"listener": {"state": "known", "ids": ["r1"]}}, "review": {"listener": "accept"}}
+]
