@@ -77,3 +77,14 @@ quote 须是该行完整原文；identity_cutoff 必须是 cue 原行号，resol
 observed_listener 可保留同一中性描述的多个 unknown 快照。按 as_of_line（缺省证据最后行）选 cue 前最新版本，identity_evidence 须覆盖该版本的原文描述；更晚版本保留但不能证明早期身份。重复时间点或任一版本的已知身份/别名冲突仍 hold。多个版本是否真为同一当地人物仍须独立读者核定；同描述的不同人物不能伪装成时间序列。
 
 混合行可在证明中提供 speech_span：{start:0,end:12,quote:"精确台词切片"}，使用原始行的零基 Unicode 半开区间，必须严格匹配已有的一个 dialogue span 及其 speaker。每条 source/final identity/context 审核行都须回填完全相同的 speech_span，同时 quote 仍引用完整原始行。两项不能互换。没有 span 的旧证明仍保留整行冲突保护；有 span 只限定该项裁决，不把另一段的 unknown 发话人变为已知，不放宽原生全行覆盖或 cue/span 一致性。相同 line/speaker/to 的重复角色仍保守 hold；本接口不自动拆段或改写原稿。发话归属未决仍禁止进入声音制作。
+
+
+### 因果事件、群体与转述
+
+若原文只有敲门等可观察事件，未逐字给出“敲门者”一类人物标签，observed_listener 可额外提供 observation（完整单行 chapter_id/start_line/end_line/quote）。该行须在 cue 及以前，同时列入 identity_evidence 与完整 evidence 窗口，并被所选 unknown 快照依据覆盖。标签只能是对事件参与者的中性来源描述，不是姓名或跨章 ID。保留空 aliases、无全局映射、source_local 与 canonical_listener null 等限制。代码不从敲门声判断人数或具体对象，不能凭后续回答回填身份；没有可证的唯一互动关系就保持歧义。
+
+每条 source/final 裁决除原七项理由外，须增加 observation 理由，并重复精确 observation 对象，独立解释事件为何支持当前回应方向、为何排除其它参与者及哪些事实仍未知。仅有声音不等于已知人物，填写字段也不等于完成真实语义审查。
+
+未知 speaker 对已知对象发话可沿用 unresolved_speaker；前文有群体时，审查必须核对完整窗口。原生 listener_status unknown 并省略 to/recipient_evidence 是真正歧义的正确表达，不应为继续生产而伪称 confirmed。
+
+mode reported 表示转述，不自动把历史引用中的受话人作为当前外部听众。若无当前听众，使用 listener_status none、省略 to/recipient_evidence，在有原文证据的 event/surface 等内容字段保留历史称呼/被劝告对象；保留原文及 reported 模式，不添加现在的 dialogue 或虚构声音。已存在的实际受话人信息不应删除，而应放在准确的来源时境里。若确有当前听众，其方向仍须按独立来源规则审核。以上转述表示无需放宽验证器。

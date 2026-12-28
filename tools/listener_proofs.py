@@ -39,6 +39,9 @@ def validate(project, chapter, document, continuity_identity=None):
                 or speaker == target or (speaker.casefold() in pronouns and not (unresolved and speaker == "unknown"))
                 or (unresolved and speaker != "unknown") or target.casefold() in pronouns):
             raise ValueError("stale, duplicate or mismatched contextual listener proof")
+        observation = proof.get("observation")
+        if observation is not None and not observed:
+            raise ValueError("event observation belongs only to observed_listener")
         identity = [cited(r) for r in proof["identity_evidence"]]
         context = [cited(r) for r in proof["evidence"]]
         preceding = next((n for n in range(line-1, 0, -1) if lines[n-1].strip()), line)
@@ -48,6 +51,9 @@ def validate(project, chapter, document, continuity_identity=None):
                 or max(context)-min(context) >= 16 or max(context) > line+8
                 or sorted(context) != [n for n in range(min(context), max(context)+1) if lines[n-1].strip()]):
             raise ValueError("context must be a complete bounded window; identity evidence cannot be future")
+        if observation is not None and (cited(observation) > line or cited(observation) not in identity
+                or cited(observation) not in context):
+            raise ValueError("observation must be complete cited nonfuture source evidence")
         for name in ((target,) if unresolved else (speaker, target)):
             if observed and name == target:
                 local = [c for c in document["characters"] if c["name"] == target]
@@ -58,7 +64,7 @@ def validate(project, chapter, document, continuity_identity=None):
                         or any(c.get("identity_status") != "unknown" or c["aliases"] for c in local)
                         or project.aliases.get(target, target) != target
                         or any(r["end_line"] > line for r in chosen["evidence"])
-                        or not any(target in lines[n-1] and any(r["start_line"] <= n <= r["end_line"]
+                        or not any((target in lines[n-1] if observation is None else n == observation["start_line"]) and any(r["start_line"] <= n <= r["end_line"]
                                    for r in chosen["evidence"]) for n in identity)):
                     raise ValueError("observed listener needs unambiguous source-time unknown snapshots, no aliases or future binding")
                 continue
@@ -142,6 +148,8 @@ def validate(project, chapter, document, continuity_identity=None):
         for label, numbers in (("listener_identity", identity), ("listener_context", context)):
             check = f"{label}[{i}]@" + ",".join(map(str, sorted(numbers)))
             targets[check] = dict(to=target, line=line)
+            if observation is not None:
+                targets[check]["observation"] = observation
             if span is not None:
                 targets[check]["speech_span"] = span
             if proof["kind"] == "interaction":

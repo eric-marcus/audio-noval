@@ -650,3 +650,48 @@ class ListenerProofTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'unresolved'): attribution(doc)
         bad=copy.deepcopy(first);bad['speech_span']=other['speech_span']
         self.assertTrue(self.source(body,[bad,other],status=1))
+
+    def test_event_grounded_listener_without_literal_label(self):
+        body,proof=self.observed()
+        self.lines[1]='门外响起敲门声。'
+        self.lines[2]='“请进。”'
+        (self.book.root/'sources/arrival.txt').write_text('\n'.join(self.lines)+'\n')
+        body['characters'][1].update(name='敲门者',evidence=[self.ref(2)])
+        body['beats'][0]['scene']['roles'][0].update(to='敲门者',recipient_evidence=[self.ref(2),self.ref(3)])
+        body['beats'][0]['spans'][0]['end']=len(self.lines[2])
+        body['beats'][0]['evidence']=[self.ref(n) for n in range(1,5)]
+        proof.update(to='敲门者',referent='敲门声',observation=self.ref(2),identity_evidence=[self.ref(1),self.ref(2)],
+            evidence=[self.ref(2),self.ref(3)],source_sha256=sha256(self.project.source(self.project.chapter('arrival'))[0]))
+        source=self.source(body,[proof])
+        def review(ref):
+            result=self.observed_review(ref)
+            for key,target in checked(self.project,ref)['listener_targets'].items():
+                for row in result['checks'][key]:
+                    row['observation']=target['observation']
+                    row['rationale']['observation']='The knock establishes a local causal participant only; no later answer supplies identity'
+            return result
+        self.assertTrue(self.run_step('order','arrival',dict(draft=source,source_review=self.observed_review(source)),1))
+        refused=review(source)
+        key=next(iter(checked(self.project,source)['listener_targets']))
+        refused['checks'][key][0].update(decision='ambiguous',competing_targets=['另一位来客'])
+        self.assertTrue(self.run_step('order','arrival',dict(draft=source,source_review=refused),1))
+        order=self.run_step('order','arrival',dict(draft=source,source_review=review(source)))
+        candidate=self.run_step('review','arrival',dict(order=order,author='director',action='unchanged'))
+        self.run_step('accept','arrival',dict(packet=candidate,review=review(candidate)))
+        doc,_=prep.load_chapter(self.project,self.project.chapter('arrival'))
+        self.assertEqual(doc['characters'],body['characters'])
+        bad=copy.deepcopy(proof);bad['observation']=self.ref(4)
+        self.assertTrue(self.source(body,[bad],status=1))
+
+    def test_reported_historical_address_is_content_not_current_listener(self):
+        body=self.configure()
+        self.lines[2]='周宁想起林青曾说：“回去吧。”'
+        (self.book.root/'sources/arrival.txt').write_text('\n'.join(self.lines)+'\n')
+        role=body['beats'][0]['scene']['roles'][0]
+        role.update(mode='reported',listener_status='none',surface='回忆林青早前对周宁的劝告')
+        role.pop('to');role.pop('recipient_evidence')
+        cut=self.lines[2].index('“')
+        body['beats'][0]['spans'][:0]=[dict(line=3,start=0,end=cut,speaker='narrator',mode='narration'),
+            dict(line=3,start=cut,end=len(self.lines[2]),speaker='周宁',mode='reported')]
+        body['beats'][0]['evidence']=[self.ref(n) for n in range(1,5)]
+        self.source(body,[])

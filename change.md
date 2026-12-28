@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #16：保留原生群体歧义与 reported/no-current-listener 表示，历史受话信息保存在来源内容，不伪作当前听众。observed_listener 可显式引用非未来 observation 事件行，允许中性因果参与者标签；source/final 每行审核须精确绑定事件并增加理由。未知身份、空 aliases、本地范围和禁止未来回填规则不变；不从声音推定人名、人数或配音，真实唯一性仍由独立语义审核裁决。
+
 Refs #16：observed_listener 按 cue 前最新时间版本核定，保留所有后续 unknown 快照；重复时间点、别名/身份冲突仍 hold。可选 speech_span 精确绑定原始 dialogue 切片，source/final 每行独立裁决须分别绑定；不再将同一物理行的其它独立台词混为本项发话归属。保留原生 span 一致性、unknown voice 及 #17/#18 门槛，真实语义仍由 PM/QA 回放。
 
 Refs #16 本地听众：原生 unknown 身份的中性人物快照可表达眼前人物，但旧证明排除此类 to。新增显式 observed_listener，仅允许当前来源逐字描述、单一 unknown 快照、空 aliases、无全局别名映射与非未来依据。两轮逐行独立审核须声明 source_local、canonical_listener null，说明真实指向与未知身份；未来名、歧义和无依据的归属不得接纳。保留原生 speaker/voice/ordered/最终审核及 #17/#18，不回填姓名、不合并人物、不配音。126 项定向合成离线测试通过；这不代表私有章节正确，实际回放和语义验收仍由 PM/QA 完成。

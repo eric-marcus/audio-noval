@@ -64,6 +64,10 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
                     raise ValueError("independent review must adjudicate the exact speech_span")
                 rationale = row.get("rationale")
                 rationale_keys = {"identity", "referent", "dialogue", "epistemic"}
+                if "observation" in target:
+                    rationale_keys.add("observation")
+                    if row.get("observation") != target["observation"]:
+                        raise ValueError("independent review must adjudicate the exact causal observation")
                 if "relation" in target:
                     rationale_keys |= {"audience", "embedded_speech"}
                     if row.get("actual_speaker") != target["speaker"] or row.get("speech_scope") != "actual":
