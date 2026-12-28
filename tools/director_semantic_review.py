@@ -305,6 +305,45 @@ def book_address(doc, role, refs, lines, cases):
     return None
 
 
+def adjacent_address(doc, role, refs, lines, cases):
+    """Nominate only a fully cited immediate relation, never confirm it."""
+    line, speaker, target = role["line"], role["speaker"], role["to"]
+    if not 2 <= line <= len(lines) or speaker == target:
+        return None
+    pair = lines[line-2:line]
+    visible = {c["name"] for c in doc["characters"] if c.get("identity_status") != "unknown"
+               and any(r["end_line"] <= line-1 for r in c["evidence"])}
+    if not {speaker, target} <= visible:
+        return None
+    if not all(any(r["start_line"] == r["end_line"] == n and r["quote"] == lines[n-1]
+                   for r in refs) for n in (line-1, line)):
+        return None
+    # Full lines, not cropped excerpts: no intervening line, third participant,
+    # later reply, plural addressee or narrative speaker switch can supply this.
+    others = {name for c in doc["characters"] if c["name"] not in (speaker, target)
+              for name in [c["name"], *c.get("aliases", [])] if name}
+    if any(name in text for name in others for text in pair):
+        return None
+    if any(r["line"] in (line-1, line) and r["speaker"] not in (speaker, "unknown", "narrator")
+           for beat in doc["beats"] for r in beat.get("scene", {}).get("roles", [])):
+        return None
+    if not re.fullmatch(r'[“「『"]你(?!们)[^“”「」『』"\n]{1,100}[”」』"]', pair[1]):
+        return None
+    s, t = re.escape(speaker), re.escape(target)
+    gesture = re.fullmatch(rf'{s}把[^。！？“”「」『』"]{{1,20}}(?:递到|推到|放在){t}面前。', pair[0])
+    directed = re.fullmatch(rf'{s}(?:对|向){t}(?:轻声|低声)?(?:说道|问道|说|问)[：:]'
+                            rf'[“「『"][^“”「」『』"\n]+[”」』"]', pair[0])
+    if gesture or directed:
+        return "verify prior named direction and current second-person speech separately"
+    case = dict(chapter_id=doc["scope_id"], line=line, speaker=speaker, to=target,
+                quote=pair[1], prior_quote=pair[0])
+    direction = re.search(rf'(?:望向|看向|转向|递给|交给|走到){t}'
+                          rf'|(?:向|朝|对){t}[^。！？“”]{{0,8}}(?:示意|点头|招手|说道|问道)', pair[0])
+    if speaker in pair[0] and direction and case in cases:
+        return "book-specific adjacent candidate: verify actor, gesture, referent and current listener"
+    return None
+
+
 def validate(doc, lines, *, screen=True, warnings=None, address_cases=()):
     first = future_index(lines) if screen else {}
     present = {"narrator": 0, "unknown": 0}
@@ -341,12 +380,17 @@ def validate(doc, lines, *, screen=True, warnings=None, address_cases=()):
                     raise ValueError("invalid recipient evidence or future recipient")
             if screen and listener == "confirmed" and not recipient_supported(role, refs, doc["characters"]):
                 basis = indirect_address(role, refs, doc["characters"])
+                review_lines = [role["line"]]
                 if not basis and address_cases:
                     basis = book_address(doc, role, refs, lines, address_cases)
+                if not basis:
+                    basis = adjacent_address(doc, role, refs, lines, address_cases)
+                    review_lines = [role["line"]-1, role["line"]]
                 if warnings is None or not basis:
                     raise ValueError(f"recipient lacks direct address evidence L{role['line']}; use unknown")
                 warnings.append({"path": beat["id"] + ".to", "line": role["line"], "term": role["to"],
-                                 "reason": "indirect_address", "verify": basis})
+                                 "reason": "indirect_address", "verify": basis,
+                                 **({"evidence_lines": review_lines} if len(review_lines) > 1 else {})})
     if any(end != len(lines[line-1]) for line, end in ends.items()):
         raise ValueError("mixed line spans must cover the full source line")
 

@@ -44,9 +44,10 @@ def review_fields(project, chapter, doc):
         key = {"unit_unverified": "numeric_units", "mention_only": "mention_only",
                "indirect_address": "indirect_address"}.get(reason, "claim")
         # Keep separate verdicts for distinct fields on the same line.
-        name = f"{key}@{warning['line']}"
+        numbers = ",".join(str(n) for n in warning.get("evidence_lines", [warning["line"]]))
+        name = f"{key}@{numbers}"
         if name in extra or key in ("numeric_units", "claim"):
-            name = f"{key}[{i}]@{warning['line']}"
+            name = f"{key}[{i}]@{numbers}"
         warning["check"] = name
         extra.append(name)
     # Route paraphrase risks to an independent reader even when lexical matches are empty.

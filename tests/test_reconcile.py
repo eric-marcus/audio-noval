@@ -181,6 +181,104 @@ class Continuity(unittest.TestCase):
                      "林小云走进房间。“你来了吗？”", "苏青向少女展示照片。“你认识吗？”"):
             self.assertIsNone(indirect_address(role, [dict(ref, quote=text)], chars))
 
+    @staticmethod
+    def adjacent_fixture(prior="周宁把地图递到林青面前。", current="“你能认出这条路吗？”"):
+        lines = ["林青走进屋，周宁拿起地图。", prior, current]
+        def ref(n):
+            return dict(chapter_id="arrival", start_line=n, end_line=n, quote=lines[n-1])
+        role = dict(line=3, speaker="周宁", to="林青", listener_status="confirmed",
+                    recipient_evidence=[ref(2), ref(3)])
+        doc = dict(scope_id="arrival", characters=[dict(name=n, aliases=[], evidence=[ref(1)])
+                                                  for n in ("周宁", "林青")],
+                   beats=[dict(id="b", evidence=[ref(2), ref(3)], event="问路", emotion="平静",
+                               scene=dict(roles=[role]))])
+        return lines, doc, role
+
+    def test_adjacent_listener_requires_independent_verdict_on_both_lines(self):
+        from director_semantic_review import validate, check_review
+        from director_reconcile import review_fields
+        for prior in ("周宁把地图递到林青面前。", "周宁对林青说道：“我见过这条路。”"):
+            with self.subTest(prior=prior):
+                lines, doc, role = self.adjacent_fixture(prior)
+                warnings = []
+                validate(doc, lines, warnings=warnings)
+                warning, = [w for w in warnings if w["reason"] == "indirect_address"]
+                self.assertEqual(warning["line"], 3)
+                self.assertEqual(warning["evidence_lines"], [2, 3])
+                with self.assertRaisesRegex(ValueError, "direct address"):
+                    validate(doc, lines)
+                self.case.file.write_text("\n".join(lines))
+                fields = review_fields(self.project, self.chapter, doc)
+                key = "indirect_address@2,3"
+                self.assertIn(key, fields["checks"])
+                review = dict(target="fixture", decision="approved", reviewer="reader",
+                              checks={key: [dict(line=3, quote=lines[2], decision="accept")]})
+                with self.assertRaisesRegex(ValueError, "required lines"):
+                    check_review(review, "fixture", "writer", [key], lines=lines)
+                review["checks"][key].insert(0, dict(line=2, quote=lines[1], decision="accept"))
+                check_review(review, "fixture", "writer", [key], lines=lines)
+
+    def test_adjacent_listener_rejects_unrelated_interrupted_and_ambiguous_sources(self):
+        from director_semantic_review import validate
+        for prior, current in [
+            ("林青走进屋，周宁拿起地图。", "“你能认出这条路吗？”"),
+            ("周宁把地图递到林青面前。陈云说道：“等等。”", "“你能认出这条路吗？”"),
+            ("陈云对林青说道：“我知道。”", "“你能认出这条路吗？”"),
+            ("周宁把地图递到林青面前。", "陈云问：“你能认出这条路吗？”"),
+            ("周宁把地图递到林青面前。", "“你们能认出这条路吗？”"),
+            ("周宁把地图递到林青面前。", "“他能认出这条路吗？”"),
+        ]:
+            with self.subTest(prior=prior, current=current):
+                lines, doc, role = self.adjacent_fixture(prior, current)
+                doc["characters"].append(dict(name="陈云", aliases=[], evidence=doc["characters"][0]["evidence"]))
+                with self.assertRaisesRegex(ValueError, "direct address"):
+                    validate(doc, lines, warnings=[])
+        for mutation in ("missing_prior", "cropped_prior", "future", "alias", "unknown", "other_role", "gap"):
+            lines, doc, role = self.adjacent_fixture()
+            if mutation == "missing_prior":
+                role["recipient_evidence"].pop(0)
+            elif mutation == "cropped_prior":
+                role["recipient_evidence"][0]["quote"] = "递到林青面前。"
+            elif mutation == "future":
+                doc["characters"][1]["evidence"][0] = dict(chapter_id="arrival", start_line=3, end_line=3,
+                                                         quote=lines[2])
+            elif mutation == "alias":
+                doc["characters"].append(dict(name="陈云", aliases=["地图"], evidence=doc["characters"][0]["evidence"]))
+            elif mutation == "other_role":
+                doc["beats"][0]["scene"]["roles"].append(dict(line=2, speaker="林青"))
+            elif mutation == "gap":
+                lines.insert(2, "“等等。”")
+                role["line"] = 4
+                role["recipient_evidence"][-1].update(start_line=4, end_line=4)
+            else:
+                doc["characters"][1]["identity_status"] = "unknown"
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                validate(doc, lines, warnings=[])
+
+    def test_book_scoped_adjacent_case_pins_both_full_lines(self):
+        from director_semantic_review import validate
+        from director_reconcile import review_fields
+        from pipeline_contract import validate_schema
+        lines, doc, role = self.adjacent_fixture("周宁举起地图，朝林青示意。")
+        case = dict(chapter_id="arrival", line=3, speaker="周宁", to="林青",
+                    quote=lines[2], prior_quote=lines[1])
+        with self.assertRaisesRegex(ValueError, "direct address"):
+            validate(doc, lines, warnings=[])
+        self.project.data["preproduction"]["address_cases"] = [case]
+        validate_schema(self.project.data, "project")
+        self.case.file.write_text("\n".join(lines))
+        self.assertIn("indirect_address@2,3", review_fields(self.project, self.chapter, doc)["checks"])
+        with self.assertRaisesRegex(ValueError, "direct address"):
+            validate(doc, lines, address_cases=[case])
+        for key, value in [("prior_quote", lines[1]+" "), ("quote", lines[2]+" "),
+                           ("chapter_id", "other"), ("line", 2), ("speaker", "林青"), ("to", "陈云")]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "direct address"):
+                validate(doc, lines, warnings=[], address_cases=[dict(case, **{key: value})])
+        lines, doc, role = self.adjacent_fixture("林青走进屋，周宁拿起地图。")
+        case.update(prior_quote=lines[1])
+        with self.assertRaisesRegex(ValueError, "direct address"):
+            validate(doc, lines, warnings=[], address_cases=[case])
+
     def test_uncertain_continuation_and_distinct_plants(self):
         row = self.case.book.body()["threads"][0]
         old = {"old": (None, "before", row, {})}
