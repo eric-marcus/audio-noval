@@ -12,9 +12,17 @@ python tools/precast.py validate --project books/demo/project.json --packet arti
 
 每批按原文顺序最多两章；可选任务最多六场、12,000 字符。prepare 返回 packet、tasks 路径及 packet_sha256。packet 留在本地，保留完整原文视图、原始字节 SHA、BOM 长度、导演文件 SHA、项目配置 SHA、标题政策、角色/模式和 Unicode/UTF-8 位置。tasks 不含整章原文或段落 text，仅含既有 event/emotion/tension/cues、场景 ID、固定 turn_line/段号/哈希及复核要求；只有它适合交给经授权的模型执行器。
 
-无引号且无归属的行按旁白原文保留；引语必须有明确整行角色或完整 span。unknown、重叠/重复/缺口 span、不能唯一归属的引语拒绝。保留原始标点和空白，仅原配置指定的静默标题不进入段落。byte_start/end 对应原始 UTF-8 字节（含 BOM），char_start/end 对应去 BOM 的原文视图；行内 start/end 为 Unicode 代码点。
+无引号且无归属的行按旁白原文保留；引语必须有明确整行角色或完整 span。unknown、重叠/重复/缺口 span、不能唯一归属的引语拒绝。有效原生行首 narrator/narration 纯空白 span 单独保存为 formatting，保留原文、角色和精确偏移，不发为纯空白 TTS 段、不修改接纳稿。非行首或非旁白纯空白 span 仍需 native 审查。保留原始标点和空白，仅原配置指定的静默标题不进入朗读范围。byte_start/end 对应原始 UTF-8 字节（含 BOM），char_start/end 对应去 BOM 的原文视图；行内 start/end 为 Unicode 代码点。
 
-默认一 native beat 一场；范围须按原文顺序覆盖正文。可显式 `--grouping groups.json` 合并连续 beat，例如 `{"ch01":[["b01","b02"],["b03"]]}`。不能遗漏、重复或重排。`--scenes ch01/sc0001,ch01/sc0003` 选择有固定锚点的任务子集；`--skeleton-only` 不输出模型任务。
+默认一 native beat 一场；语义范围按原文顺序排列，完整来源另行核对。可显式 `--grouping groups.json` 合并连续 beat，例如 `{"ch01":[["b01","b02"],["b03"]]}`。不能遗漏、重复或重排。`--scenes ch01/sc0001,ch01/sc0003` 选择有固定锚点的任务子集；`--skeleton-only` 不输出模型任务。
+
+原生范围和完整来源覆盖分开：chapter.source_segments 是按原文排列的完整非空白朗读段；formatting 保存单独的行首空白；scenes[].segments 仅包含原生 beat/group 范围内的语义段。范围外已识别的闭章/作者元数据仍保存在 source_segments，并在 coverage_only 标记 editorial，绝不当作回应。读取准备资料时不能只拼 scenes 而丢掉 coverage_only。
+
+真正未覆盖的叙述行默认报出行号并暂停。核实后可显式 `--coverage coverage.json`，格式如 `{"ch01":[{"line":25,"quote":"此处是含原缩进的完整单行原文"}]}`。只能逐行登记尚未分配的原文，全文须精确匹配；不允许覆盖角色、模式、场景或锚点。重复、错误、缺项或多项拒绝。登记后该段只标记 explicit coverage，不扩大 scene.source_range，不能补作该场 response。
+
+共享边界的重叠 beat 需显式合并连续分组；不会自动重写原生分析。分组也不能跨越真正未覆盖的正文来扩大语义范围：须保留独立分组并登记来源覆盖，或继续 hold。旧 packet 的摘要会随新表示变化，需重新 prepare 和独立审核，不复用旧意图批准。
+
+有对应问题的章节可组合使用：`python tools/precast.py prepare --project books/demo/project.json --chapters ch01 --grouping groups.json --coverage coverage.json --skeleton-only`。没有重叠或叙述缺口时无需这两份额外输入；单独闭章行会自动以 editorial 来源覆盖保留。
 
 Python 按原生 turn_line 及明确 cue/span 选择唯一 pivot，不取该行第一个旁白 span。setup 是此前首个有效段，response 是完整后转折正文窗口的末个有效段。独立章/卷结束标记、作者感言标题后的元数据不作锚点，原文字段和段落仍保留。无唯一 pivot/setup/response 时写 abstain，不猜回应。只保留 native tension，不编造 tension_start/end 或艺术 beat 类型。
 

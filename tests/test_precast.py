@@ -16,11 +16,13 @@ class PrecastTests(unittest.TestCase):
     run_step = staged.SpeakerContinuityTests.run_step
     approval = staged.SpeakerContinuityTests.approval
 
-    def fixture(self, *, response=True, bom=False):
+    def fixture(self, *, response=True, bom=False, indentation=False, closure_covered=True, gap=False, overlap=False):
         lines = ["第十八章　试探", "", "周宁把地图放到林青面前。", "周宁问：“你看清🌙了吗？”"]
         if response:
             lines.append("林青点了点头。")
         lines.append("（本章完）")
+        if indentation:
+            lines[3] = "    “你看清🌙了吗？”"
         self.lines = lines
         (self.book.root / "sources/arrival.txt").write_bytes((b"\xef\xbb\xbf" if bom else b"") + ("\r\n".join(lines)+"\r\n").encode())
         config = read_json(self.book.config)
@@ -29,6 +31,10 @@ class PrecastTests(unittest.TestCase):
         project = Project(self.book.config)
         body = self.book.body("arrival")
         refs = [dict(chapter_id="arrival", start_line=n, end_line=n, quote=lines[n-1]) for n in range(3, len(lines)+1)]
+        if not closure_covered:
+            refs.pop()
+        if gap:
+            refs = [r for r in refs if r["start_line"] != 5]
         base = body["characters"][0]
         body["characters"] = [dict(base, name=n, as_of_line=3, evidence=[refs[0]]) for n in ("周宁", "林青")]
         body["threads"] = []
@@ -40,6 +46,13 @@ class PrecastTests(unittest.TestCase):
                      play="平稳发问", avoid="不假定答案")]), spans=[
                 dict(line=4, start=0, end=cut, speaker="narrator", mode="narration"),
                 dict(line=4, start=cut, end=len(lines[3]), speaker="周宁", mode="dialogue")])
+        if overlap:
+            last = copy.deepcopy(body["beats"][0])
+            last.update(id="closing", event="回应后收尾", evidence=[r for r in refs if r["start_line"] >= 5])
+            last.pop("scene")
+            last.pop("spans")
+            body["beats"][0]["evidence"] = [r for r in refs if r["start_line"] <= 5]
+            body["beats"].append(last)
         key = self.run_step("source", "arrival")["source_key"]
         draft = self.run_step("source", "arrival", dict(source_key=key, author="writer", body=body))
         order = self.run_step("order", "arrival", dict(draft=draft, source_review=self.approval(draft)))
@@ -137,7 +150,7 @@ class PrecastTests(unittest.TestCase):
             elif kind == "duplicate_role":
                 del beat["spans"]
                 beat["scene"]["roles"] *= 2
-            else: beat["evidence"].pop()
+            else: beat["evidence"].pop(0)
             with self.subTest(kind=kind), patch.object(precast, "load_chapter", return_value=(bad, ref)), self.assertRaises(ValueError):
                 precast.prepare(project, ["arrival"])
         for groups in ([["missing"]], [[doc["beats"][0]["id"]], [doc["beats"][0]["id"]]]):
@@ -221,3 +234,88 @@ class PrecastTests(unittest.TestCase):
         exported = cli("export", "--packet", result["packet"], "--candidate", candidate["output"], "--review", "review.json")
         self.assertEqual(exported["status"], "reviewed_preparation_only")
         self.assertFalse(project.plan_path(project.chapter("arrival")).exists())
+
+    def test_leading_formatting_and_uncovered_closure_preserve_native_bytes(self):
+        import precast
+        from preproduction import analysis_path
+        project = self.fixture(indentation=True, closure_covered=False, bom=True)
+        native = analysis_path(project, "chapter", "arrival")
+        before = native.read_bytes()
+        packet = precast.prepare(project, ["arrival"])
+        chapter = packet["chapters"][0]
+        self.assertEqual(native.read_bytes(), before)
+        formatting, = chapter["formatting"]
+        self.assertEqual(formatting["text"], "    ")
+        self.assertEqual(formatting["source_span"]["start"], 0)
+        self.assertEqual(formatting["source_span"]["end"], 4)
+        self.assertTrue(all(s["text"].strip() for s in chapter["source_segments"]))
+        pieces = sorted(chapter["source_segments"]+chapter["formatting"], key=lambda s: s["source_span"]["char_start"])
+        self.assertEqual("".join(s["text"] for s in pieces), "".join(self.lines[2:]))
+        raw = project.source(project.chapter("arrival"))[0]
+        for s in pieces:
+            pos = s["source_span"]
+            self.assertEqual(raw[pos["byte_start"]:pos["byte_end"]].decode(), s["text"])
+        self.assertEqual(chapter["scenes"][0]["source_range"]["end_line"], 5)
+        self.assertEqual(chapter["coverage_only"][0]["kind"], "editorial")
+        self.assertEqual(packet["tasks"][0]["structure"]["review_span"]["response_segment"], 3)
+
+    def test_narrative_coverage_requires_exact_map_and_cannot_supply_response(self):
+        import precast
+        project = self.fixture(indentation=True, closure_covered=False, gap=True)
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            precast.prepare(project, ["arrival"])
+        mapping = {"arrival": [dict(line=5, quote=self.lines[4])]}
+        packet = precast.prepare(project, ["arrival"], coverage=mapping)
+        chapter = packet["chapters"][0]
+        self.assertEqual(chapter["scenes"][0]["source_range"]["end_line"], 4)
+        self.assertEqual({r["kind"] for r in chapter["coverage_only"]}, {"explicit", "editorial"})
+        self.assertEqual(packet["tasks"], [])
+        self.assertEqual(len(chapter["source_segments"]), 4)
+        write_json(project.root / "coverage.json", mapping)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = precast.main(["prepare", "--project", str(self.book.config), "--chapters", "arrival",
+                                 "--coverage", "coverage.json", "--skeleton-only"])
+        self.assertEqual(code, 0, output.getvalue())
+        saved = read_json(project.root / json.loads(output.getvalue())["packet"])
+        precast.validate_packet(project, saved)
+        self.assertEqual(saved["coverage"], mapping)
+        for entries in ([dict(line=5, quote="wrong")], mapping["arrival"]*2,
+                        [dict(line=4, quote=self.lines[3])], [dict(line=5, quote=self.lines[4], scene_id="sc0001")]):
+            with self.assertRaises(ValueError):
+                precast.prepare(project, ["arrival"], coverage={"arrival":entries})
+
+    def test_shared_boundary_needs_explicit_grouping_not_native_repair(self):
+        import precast
+        from preproduction import analysis_path, load_chapter
+        project = self.fixture(overlap=True)
+        doc, _ = load_chapter(project, project.chapter("arrival"))
+        native = analysis_path(project, "chapter", "arrival")
+        before = native.read_bytes()
+        with self.assertRaisesRegex(ValueError, "group"):
+            precast.prepare(project, ["arrival"])
+        packet = precast.prepare(project, ["arrival"], grouping={"arrival":[[b["id"] for b in doc["beats"]]]})
+        self.assertEqual(native.read_bytes(), before)
+        self.assertEqual(len(packet["chapters"][0]["scenes"]), 1)
+
+    def test_grouping_cannot_absorb_a_genuine_semantic_gap(self):
+        import precast
+        from preproduction import load_chapter
+        project = self.fixture(gap=True, overlap=True)
+        doc, _ = load_chapter(project, project.chapter("arrival"))
+        coverage = {"arrival":[dict(line=5, quote=self.lines[4])]}
+        packet = precast.prepare(project, ["arrival"], coverage=coverage)
+        self.assertEqual(packet["tasks"], [])
+        with self.assertRaisesRegex(ValueError, "semantic gap"):
+            precast.prepare(project, ["arrival"], coverage=coverage,
+                            grouping={"arrival":[[b["id"] for b in doc["beats"]]]})
+
+    def test_leading_formatting_must_still_be_native_narration(self):
+        import precast
+        from preproduction import load_chapter
+        project = self.fixture(indentation=True)
+        doc, ref = load_chapter(project, project.chapter("arrival"))
+        changed = copy.deepcopy(doc)
+        changed["beats"][0]["spans"][0].update(speaker="周宁", mode="dialogue")
+        with patch.object(precast, "load_chapter", return_value=(changed, ref)), self.assertRaisesRegex(ValueError, "whitespace"):
+            precast.prepare(project, ["arrival"])

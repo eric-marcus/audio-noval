@@ -22,7 +22,7 @@ def editorial(text):
         r"[（(]?(?:本章完|章完|本卷完|全文完|全书完|全書完|未完待续|未完待續|Endofchapter|作者的话|作者的話|附记|附記)[）)]?", text, re.I))
 
 
-def chapter_skeleton(project, chapter, grouping):
+def chapter_skeleton(project, chapter, grouping, coverage=()):
     doc, analysis = load_chapter(project, chapter)
     if "semantic_review" not in doc:
         raise ValueError("PRECAST requires independently accepted staged director analysis")
@@ -42,7 +42,7 @@ def chapter_skeleton(project, chapter, grouping):
         for row in beat.get("scene", {}).get("roles", []):
             roles.setdefault(row["line"], []).append(row)
     known = {"narrator", *(c["name"] for c in doc["characters"] if c.get("identity_status") != "unknown")}
-    segments = []
+    segments, formatting = [], []
     for n, text in enumerate(lines, 1):
         if n < start or not text.strip():
             continue
@@ -68,12 +68,16 @@ def chapter_skeleton(project, chapter, grouping):
             if row["speaker"] not in known or row.get("mode") not in MODES:
                 raise ValueError(f"unknown speaker or mode L{n}")
             value = text[lo:hi]
-            if not value.strip():
-                raise ValueError("whitespace-only spans require explicit native repair")
             char_base, byte_base = offsets[n-1]
-            segments.append(dict(id=f"L{n}:{lo}-{hi}", speaker=row["speaker"], mode=row["mode"], text=value,
+            record = dict(id=f"L{n}:{lo}-{hi}", speaker=row["speaker"], mode=row["mode"], text=value,
                 source_span=dict(line=n, start=lo, end=hi, char_start=char_base+lo, char_end=char_base+hi,
-                                 byte_start=byte_base+len(text[:lo].encode()), byte_end=byte_base+len(text[:hi].encode()))))
+                                 byte_start=byte_base+len(text[:lo].encode()), byte_end=byte_base+len(text[:hi].encode())))
+            if not value.strip():
+                if (row["speaker"], row["mode"]) != ("narrator", "narration") or not text[:hi].isspace():
+                    raise ValueError("nonleading or nonnarration whitespace span requires native review")
+                formatting.append(dict(record, kind="leading_indentation"))
+            else:
+                segments.append(record)
         if end != len(text):
             raise ValueError(f"spans do not cover punctuation and Unicode at L{n}")
     beats = {b["id"]: b for b in doc["beats"]}
@@ -85,10 +89,15 @@ def chapter_skeleton(project, chapter, grouping):
     metadata = next((n for n in range(start, len(lines)+1) if editorial(lines[n-1])), len(lines)+1)
     for number, group in enumerate(groups, 1):
         native = [beats[key] for key in group]
+        native_ranges = [(max(start, min(r["start_line"] for r in b["evidence"])),
+                          max(r["end_line"] for r in b["evidence"])) for b in native]
         lo = max(start, min(r["start_line"] for b in native for r in b["evidence"]))
         hi = max(r["end_line"] for b in native for r in b["evidence"])
         if lo <= last:
             raise ValueError("scene ranges overlap or are out of source order; explicitly group related beats")
+        if len(native) > 1 and any(lo <= s["source_span"]["line"] <= hi and not any(
+                a <= s["source_span"]["line"] <= b for a, b in native_ranges) for s in segments):
+            raise ValueError("grouping crosses a native semantic gap; keep separate groups and supply exact coverage or hold")
         selected = [s for s in segments if lo <= s["source_span"]["line"] <= hi]
         if not selected:
             raise ValueError("native beat group has no narrative segments")
@@ -130,18 +139,35 @@ def chapter_skeleton(project, chapter, grouping):
             else:
                 reason = "native turn_line has no unique cue-aligned segment"
         scene["abstain"] = reason
-    if [s for scene in scenes for s in scene["segments"]] != segments:
-        raise ValueError("native scene ranges omit narrative lines or punctuation")
-    projection = {"scenes": [dict(id=s["id"], source_range=s["source_range"],
-        segments=[dict(speaker=project.aliases.get(r["speaker"], r["speaker"]), text=r["text"]) for r in s["segments"]]) for s in scenes]}
+    covered = {s["id"] for scene in scenes for s in scene["segments"]}
+    outside = [s for s in segments if s["id"] not in covered]
+    missing = {s["source_span"]["line"] for s in outside if s["source_span"]["line"] < metadata}
+    if not isinstance(coverage, (list, tuple)):
+        raise ValueError("coverage must be a list of exact unassigned source lines")
+    supplied = set()
+    for row in coverage:
+        if (not isinstance(row, dict) or set(row) != {"line", "quote"} or type(row["line"]) is not int
+                or row["line"] in supplied or row["line"] not in missing
+                or row["quote"] != lines[row["line"]-1]):
+            raise ValueError("coverage map must cite each unassigned narrative line exactly once without semantic overrides")
+        supplied.add(row["line"])
+    if supplied != missing:
+        raise ValueError(f"unassigned narrative coverage lines {sorted(missing-supplied)}; supply exact --coverage or hold")
+    coverage_only = [dict(segment_id=s["id"], line=s["source_span"]["line"],
+                          kind="editorial" if s["source_span"]["line"] >= metadata else "explicit") for s in outside]
+    # Coverage-only text never enters native scene ranges or setup/pivot/response.
+    # The complete source-ordered TTS view still passes native attribution checks.
+    projection = {"scenes": [dict(id="sc0001", segments=[
+        dict(speaker=project.aliases.get(r["speaker"], r["speaker"]), text=r["text"]) for r in segments])]}
     Draft202012Validator(read_json(SCHEMAS / "plan.schema.json")["properties"]["scenes"]).validate(projection["scenes"])
     validate_voices(doc, source, projection, project.aliases, source_title_line=chapter.get("source_title_line"))
     return dict(chapter_id=chapter["id"], source=dict(path=chapter["source"], sha256=sha256(raw)),
                 analysis=analysis, source_title_line=chapter.get("source_title_line"), source_text=source,
-                bom_bytes=3 if raw.startswith(b"\xef\xbb\xbf") else 0, scenes=scenes), tasks
+                bom_bytes=3 if raw.startswith(b"\xef\xbb\xbf") else 0, scenes=scenes,
+                source_segments=segments, formatting=formatting, coverage_only=coverage_only), tasks
 
 
-def prepare(project, chapter_ids, *, grouping=None, selection=None):
+def prepare(project, chapter_ids, *, grouping=None, selection=None, coverage=None):
     if not 1 <= len(chapter_ids) <= 2 or len(set(chapter_ids)) != len(chapter_ids):
         raise ValueError("PRECAST batches require one or two distinct chapters")
     positions = {c["id"]: i for i, c in enumerate(project.data["chapters"])}
@@ -152,9 +178,12 @@ def prepare(project, chapter_ids, *, grouping=None, selection=None):
     grouping = grouping or {}
     if set(grouping) - set(chapter_ids):
         raise ValueError("grouping is outside the chapter batch")
+    coverage = {} if coverage is None else coverage
+    if not isinstance(coverage, dict) or set(coverage) - set(chapter_ids):
+        raise ValueError("coverage must map only the requested chapters")
     chapters, tasks = [], []
     for key in chapter_ids:
-        chapter, work = chapter_skeleton(project, project.chapter(key), grouping.get(key))
+        chapter, work = chapter_skeleton(project, project.chapter(key), grouping.get(key), coverage.get(key, []))
         chapters.append(chapter)
         tasks.extend(work)
     eligible = [t["scene_id"] for t in tasks]
@@ -166,12 +195,13 @@ def prepare(project, chapter_ids, *, grouping=None, selection=None):
     if len(compact(tasks)) > 12000:
         raise ValueError("intent task exceeds bounded input; select fewer scenes")
     return dict(version="precast/1", status="unreviewed_preparation", project_id=project.id, project_sha256=digest(project.data),
-                chapter_ids=chapter_ids, grouping=grouping, selection=selection, chapters=chapters,
+                chapter_ids=chapter_ids, grouping=grouping, selection=selection, coverage=coverage, chapters=chapters,
                 allowed_scene_ids=[t["scene_id"] for t in tasks], tasks=tasks)
 
 
 def validate_packet(project, packet):
-    if packet != prepare(Project(project.path), packet["chapter_ids"], grouping=packet["grouping"], selection=packet["selection"]):
+    if packet != prepare(Project(project.path), packet["chapter_ids"], grouping=packet["grouping"], selection=packet["selection"],
+                         coverage=packet.get("coverage")):
         raise ValueError("stale or altered PRECAST source, native analysis, heading policy or structure")
 
 
@@ -284,6 +314,7 @@ def main(argv=None):
     parser.add_argument("--project", required=True)
     parser.add_argument("--chapters", help="one or two comma-separated chapter IDs")
     parser.add_argument("--grouping", help="project-relative JSON mapping chapter IDs to consecutive beat groups")
+    parser.add_argument("--coverage", help="project-relative JSON mapping chapters to exact unassigned narrative {line,quote} records")
     parser.add_argument("--scenes", help="comma-separated exact chapter/scNNNN task allowlist")
     parser.add_argument("--skeleton-only", action="store_true", help="export no optional model tasks")
     for flag in ("packet", "response", "candidate", "review"):
@@ -302,7 +333,8 @@ def main(argv=None):
             if args.skeleton_only and args.scenes is not None:
                 raise ValueError("choose --skeleton-only or --scenes")
             value = prepare(project, args.chapters.split(","), grouping=read("grouping") if args.grouping else None,
-                            selection=[] if args.skeleton_only else args.scenes.split(",") if args.scenes else None)
+                            selection=[] if args.skeleton_only else args.scenes.split(",") if args.scenes else None,
+                            coverage=read("coverage") if args.coverage else None)
             output = store(project, "packets", value)
             tasks = store(project, "tasks", dict(packet_sha256=digest(value), allowed_scene_ids=value["allowed_scene_ids"],
                 task_sha256=digest(value["tasks"]),
