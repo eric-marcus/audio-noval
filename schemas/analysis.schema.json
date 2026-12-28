@@ -14,7 +14,7 @@
       "required":["project_id","chapter_id","source_sha256","line","speaker","to","kind","identity_evidence","evidence"],
       "properties":{"project_id":{"type":"string"},"chapter_id":{"type":"string"},
         "source_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"line":{"$ref":"#/$defs/line"},
-        "speaker":{"$ref":"#/$defs/short"},"to":{"$ref":"#/$defs/short"},"kind":{"enum":["referent","question_response","dialogue_context","interaction"]},
+        "speaker":{"$ref":"#/$defs/short"},"to":{"$ref":"#/$defs/short"},"kind":{"enum":["referent","question_response","dialogue_context","interaction","unresolved_speaker"]},
         "relation":{"enum":["response","audience"]},
         "anchor_line":{"$ref":"#/$defs/line"},
         "referent":{"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"},

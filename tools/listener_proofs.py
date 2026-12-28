@@ -31,10 +31,12 @@ def validate(project, chapter, document, continuity_identity=None):
     for i, proof in enumerate(proofs):
         line, speaker, target = proof["line"], proof["speaker"], proof["to"]
         key = line, speaker, target
+        unresolved = proof["kind"] == "unresolved_speaker"
         pronouns = {"unknown", "narrator", "he", "she", "they", "it", "you", "i", "他", "她", "你", "我", "他们", "她们"}
         if (proof["project_id"] != project.id or proof["chapter_id"] != chapter["id"]
                 or proof["source_sha256"] != sha256(raw) or key in roles or not 1 <= line <= len(lines)
-                or speaker == target or speaker.casefold() in pronouns or target.casefold() in pronouns):
+                or speaker == target or (speaker.casefold() in pronouns and not (unresolved and speaker == "unknown"))
+                or (unresolved and speaker != "unknown") or target.casefold() in pronouns):
             raise ValueError("stale, duplicate or mismatched contextual listener proof")
         identity = [cited(r) for r in proof["identity_evidence"]]
         context = [cited(r) for r in proof["evidence"]]
@@ -45,7 +47,7 @@ def validate(project, chapter, document, continuity_identity=None):
                 or max(context)-min(context) >= 16 or max(context) > line+8
                 or sorted(context) != [n for n in range(min(context), max(context)+1) if lines[n-1].strip()]):
             raise ValueError("context must be a complete bounded window; identity evidence cannot be future")
-        for name in (speaker, target):
+        for name in ((target,) if unresolved else (speaker, target)):
             known = [c for c in document["characters"] if c["name"] == name and c.get("identity_status") != "unknown"
                      and c.get("as_of_line", min(r["end_line"] for r in c["evidence"])) <= line
                      and any(r["end_line"] <= line and any(r["start_line"] <= n <= r["end_line"] for n in identity)
@@ -58,12 +60,17 @@ def validate(project, chapter, document, continuity_identity=None):
                    and r.get("mode", "dialogue") == "dialogue" and r.get("listener_status") == "confirmed"]
         if len(matched) != 1:
             raise ValueError("contextual proof must identify one exact dialogue listener hypothesis")
+        if unresolved and any(r["speaker"] != "unknown" or r.get("mode", "dialogue") != "dialogue"
+                for b in document["beats"] for r in [*b.get("spans", []), *b.get("scene", {}).get("roles", [])]
+                if r["line"] == line and r.get("mode", "dialogue") != "narration"):
+            raise ValueError("unresolved speaker proof cannot conceal a named or conflicting speech attribution")
         if proof["kind"] not in ("dialogue_context", "interaction") and "anchor_line" in proof:
             raise ValueError("anchor_line belongs only to dialogue_context or interaction")
         if proof["kind"] != "interaction" and "relation" in proof:
             raise ValueError("relation belongs only to interaction")
-        if proof["kind"] == "referent":
-            if not proof.get("referent") or not any(proof["referent"] in lines[n-1] for n in context if n <= line):
+        if proof["kind"] in ("referent", "unresolved_speaker"):
+            if (not proof.get("referent") or (unresolved and proof["referent"].casefold() in pronouns)
+                    or not any(proof["referent"] in lines[n-1] for n in context if n <= line)):
                 raise ValueError("referent must occur in the source context available by the cue")
         elif proof["kind"] == "question_response":
             if "referent" in proof or not any(c in lines[line-1] for c in "?？"):
@@ -116,11 +123,15 @@ def validate(project, chapter, document, continuity_identity=None):
             targets[check] = dict(to=target, line=line)
             if proof["kind"] == "interaction":
                 targets[check].update(speaker=speaker, relation=proof["relation"])
+            if unresolved:
+                targets[check].update(speaker="unknown", relation="unresolved_speaker")
             warnings.append(dict(reason=label, check=check, line=line, evidence_lines=sorted(numbers), proof=proof,
                 known_persons=sorted({c["name"] for c in document["characters"] if c.get("identity_status") != "unknown"
                     and c.get("as_of_line", min(r["end_line"] for r in c["evidence"])) <= line
                     and (boundaries.get(c["name"], line+1) <= line or continuity_identity == (c["name"], line))}),
                 verify="Hypothesis only: adjudicate stable prior identity, descriptive referent, every competing person and actual dialogue; later evidence is review context only" + (
                     "; separately establish actual_speaker and actual audience, explain response/direction and distinguish quoted, imitated or hypothetical speech; reject ungrounded or ambiguous direction"
-                    if proof["kind"] == "interaction" else "")))
+                    if proof["kind"] == "interaction" else
+                    "; speaker remains unresolved: adjudicate the known listener only, preserve unknown attribution and reject any identity/voice inference"
+                    if unresolved else "")))
     return roles, warnings, targets

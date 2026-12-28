@@ -66,6 +66,10 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
                     rationale_keys |= {"audience", "embedded_speech"}
                     if row.get("actual_speaker") != target["speaker"] or row.get("speech_scope") != "actual":
                         raise ValueError("interaction review must establish the actual speaker and audience, not imitated speech")
+                    if target["relation"] == "unresolved_speaker":
+                        rationale_keys.add("uncertainty")
+                        if row.get("speaker_status") != "unresolved":
+                            raise ValueError("listener adjudication cannot resolve the unknown speaker")
                 if (row.get("resolved_to") != target["to"] or type(row.get("identity_cutoff")) is not int
                         or row.get("identity_cutoff") != target["line"]
                         or row.get("competing_targets") != [] or quote != evidence_lines[line-1]

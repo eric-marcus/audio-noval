@@ -8,7 +8,7 @@
 {"project_id":"harbor-demo","chapter_id":"arrival","source_sha256":"<original UTF-8 bytes SHA256>","line":3,"speaker":"周宁","to":"林青","kind":"referent","referent":"蓝衣少年","identity_evidence":[{"chapter_id":"arrival","start_line":1,"end_line":1,"quote":"周宁与林青坐在桌前，林青穿着蓝衣。"}],"evidence":[{"chapter_id":"arrival","start_line":2,"end_line":2,"quote":"周宁看向蓝衣少年。"},{"chapter_id":"arrival","start_line":3,"end_line":3,"quote":"“你要走吗？”"}]}
 ```
 
-数组每项绑定项目、章、原始来源字节 SHA、当前行、精确 canonical speaker/to，以及两类完整单行原文证据（保留缩进，不含换行）。identity_evidence 至多六行，须位于当前 cue 或更早，并覆盖当前角色快照已有身份依据。双方须已按原生规则具名稳定可知，不能把通用代词当 canonical ID、不能用当前后文或未见/unknown 身份补名。已经验证的 #17 speaker_continuity 仍只在其原有限定处生效，不扩展到新听话人身份。
+数组每项绑定项目、章、原始来源字节 SHA、当前行、精确 canonical speaker/to，以及两类完整单行原文证据（保留缩进，不含换行）。identity_evidence 至多六行，须位于当前 cue 或更早，并覆盖当前角色快照已有身份依据。除下述 unresolved_speaker 的显式未知发话人外，双方须已按原生规则具名稳定可知，不能把通用代词当 canonical ID、不能用当前后文或未见/unknown 身份补名。已经验证的 #17 speaker_continuity 仍只在其原有限定处生效，不扩展到新听话人身份。
 
 每章最多 128 项不同 cue/speaker/to 假设；这是资源上限，不是自动认可或审核预算。原 8 项上限不足以表示整章的多个待审听话人。每项仍分别产生两类逐行必审项，不能以抽样或全章一次 accept 代替。缺少证明的其它角色仍须满足原生规则。
 
@@ -33,6 +33,16 @@ interaction 的每一条 identity/context 裁决（source_review 和最终 revie
 这条路径没有给代码增加文学语义识别能力：完整来源包可以提名，但不能证明人物关系；真正的独立语义审核仍须有依据地裁决。若独立读者无法分清真实说话人/听众，或只有人名共现、无支持的指向猜测，应拒绝或保持歧义。不能为了通过而自动填写这些字段。本功能不拆改 accepted body、不把引述内人物添加为实际 speaker，也不创造 aliases。
 
 ## 两轮独立审查
+
+### 未知发话人、已知听话人
+
+听话人可知不代表发话人可知。已有原生唯一姓氏/称谓规则可处理部分 unknown speaker 情形，继续使用，不必改写。超出原生规则、但原文仍支持听话人时，可显式使用 `kind:"unresolved_speaker", "speaker":"unknown", "to":"林青", "referent":"蓝衣师兄"`。不提供 anchor_line/relation。原角色必须本来就是 speaker unknown、mode dialogue、listener_status confirmed，recipient_evidence 非未来且准确；不把 mode unknown/inner、自言自语或群体对象变成已知外部听众。referent 必须是 cue 及以前完整窗口中的原样称谓/描述，不能只是通用代词，不能借未来身份或后续回应给听话人补名。identity_evidence 此时只证明 to 的当时稳定身份；没有也不需要虚构 speaker 的身份依据。
+
+该 cue 的所有非旁白 span/role 必须仍为 unknown dialogue；不允许同一行藏入已知发话人或冲突模式。复杂混合发话行若不能在此粒度明确绑定，保守 hold。该机制不自动建立匿名角色、别名或声音。缺少证明或无独立回执的直接导入仍沿原生规则处理。
+
+两轮每条 identity/context 裁决都须保留原四项理由，并增加 audience、embedded_speech、uncertainty 三项理由；明确已知听众的依据、排除竞争对象，区分内部引用，并说明为什么发话人仍然未明且不能据此命名/配音。同时要求 `actual_speaker:"unknown", "speech_scope":"actual", "speaker_status":"unresolved"`；resolved_to 只能是所提已知听话人。缺字段、补造发话人、歧义、竞争对象或拒绝裁决不能通过。title/gesture 的语义唯一性仍由真正独立读者判断，字符串出现不等于语义认证。
+
+source/order/最终 review/accept/load 可保存这一经过双重审核的来源观察，但不把分析已接纳误当成可编剧/可发声。原生 attribution、writer voice validation、PRECAST、cast/render 入口保持原规则：unknown speaker 仍会 hold，不能分配 unknown 音色或替换成 narrator。若后续有当时可用的新依据，须按原有 reconciliation/最终独立审核重新提出发话归属；听话人证明本身不提供此依据。
 
 source/order/review/accept 仍按[逐章审核](DIRECTOR_RECONCILE.md)走。登记证明只产生假设包，不发布 confirmed 状态。新增动态必审项：
 

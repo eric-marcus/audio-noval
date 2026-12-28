@@ -370,3 +370,110 @@ class ListenerProofTests(unittest.TestCase):
             doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "grounded interlocutor"):
                 validate(self.project, self.project.chapter("arrival"), attach(doc, [proof]))
+
+    def unresolved(self):
+        body = self.configure()
+        self.lines[1] = '林青站在门旁。'
+        self.lines[2] = '“蓝衣师兄，请留步。”'
+        (self.book.root / "sources/arrival.txt").write_text("\n".join(self.lines)+"\n")
+        self.project = Project(self.book.config)
+        body["beats"][0]["event"] = "交谈，发话人未明"
+        body["beats"][0]["evidence"] = [self.ref(n) for n in range(1,5)]
+        body["beats"][0]["scene"]["roles"][0].update(speaker="unknown", recipient_evidence=[self.ref(3)])
+        proof = self.proof("referent")
+        proof.update(kind="unresolved_speaker", speaker="unknown", referent="蓝衣师兄")
+        return body, proof
+
+    def unresolved_review(self, ref):
+        review = self.interaction_review(ref)
+        for rows in review["checks"].values():
+            for row in rows:
+                if "actual_speaker" in row:
+                    row["speaker_status"] = "unresolved"
+                    row["rationale"]["uncertainty"] = "The source does not identify this speaker; the intended listener alone is established"
+        return review
+
+    def test_unresolved_speaker_known_listener_can_be_reviewed_without_voice_assignment(self):
+        body, proof = self.unresolved()
+        source = self.source(body, [proof])
+        self.assertTrue(self.run_step("order", "arrival", dict(draft=source, source_review=self.adjudication(source)), 1))
+        order = self.run_step("order", "arrival", dict(draft=source, source_review=self.unresolved_review(source)))
+        candidate = self.run_step("review", "arrival", dict(order=order, author="director", action="unchanged"))
+        for bad in ("speaker", "status", "missing", "rejected", "ambiguous", "competing", "same_author"):
+            review = self.unresolved_review(candidate)
+            key = next(iter(checked(self.project, candidate)["listener_targets"]))
+            row = review["checks"][key][0]
+            if bad == "speaker": row["actual_speaker"] = "周宁"
+            elif bad == "status": row["speaker_status"] = "confirmed"
+            elif bad == "missing": del row["rationale"]["uncertainty"]
+            elif bad == "rejected": row["decision"] = "reject"
+            elif bad == "ambiguous": row["decision"] = "ambiguous"
+            elif bad == "competing": row["competing_targets"] = ["陈云"]
+            else: review["reviewer"] = "director"
+            self.assertTrue(self.run_step("accept", "arrival", dict(packet=candidate, review=review), 1))
+        self.run_step("accept", "arrival", dict(packet=candidate, review=self.unresolved_review(candidate)))
+        doc, _ = prep.load_chapter(self.project, self.project.chapter("arrival"))
+        self.assertEqual(doc["beats"], body["beats"])
+        self.assertEqual(doc["characters"], body["characters"])
+        self.assertEqual(doc["beats"][0]["scene"]["roles"][0]["speaker"], "unknown")
+        from director_semantic_review import attribution, validate_voices
+        from precast import chapter_skeleton
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            attribution(doc)
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            validate_voices(doc, "\n".join(self.lines), {"scenes": []}, {})
+        with self.assertRaisesRegex(ValueError, "unknown speaker"):
+            chapter_skeleton(self.project, self.project.chapter("arrival"), {})
+
+    def test_unresolved_speaker_directed_and_descriptive_listener_candidates(self):
+        for description in (False, True):
+            body, proof = self.unresolved()
+            self.lines[1] = '门外有人朝蓝衣少年喊道。' if description else '门外有人对林青说道。'
+            self.lines[2] = '“请留步。”'
+            (self.book.root / "sources/arrival.txt").write_text("\n".join(self.lines)+"\n")
+            proof.update(referent="蓝衣少年" if description else "林青",
+                source_sha256=sha256(self.project.source(self.project.chapter("arrival"))[0]),
+                evidence=[self.ref(2), self.ref(3)])
+            body["beats"][0]["evidence"] = [self.ref(n) for n in range(1,5)]
+            body["beats"][0]["scene"]["roles"][0]["recipient_evidence"] = [self.ref(2), self.ref(3)]
+            source = self.source(body, [proof])
+            review = self.unresolved_review(source)
+            key = next(iter(checked(self.project, source)["listener_targets"]))
+            rejected = copy.deepcopy(review)
+            rejected["checks"][key][0]["decision"] = "reject"
+            self.assertTrue(self.run_step("order", "arrival", dict(draft=source, source_review=rejected), 1))
+            self.run_step("order", "arrival", dict(draft=source, source_review=review))
+
+    def test_existing_unique_surname_title_still_supports_unknown_speaker(self):
+        body, _ = self.unresolved()
+        self.lines[2] = '“林师兄，请留步。”'
+        (self.book.root / "sources/arrival.txt").write_text("\n".join(self.lines)+"\n")
+        body["beats"][0]["evidence"] = [self.ref(n) for n in range(1,5)]
+        body["beats"][0]["scene"]["roles"][0]["recipient_evidence"] = [self.ref(3)]
+        source = self.source(body, [])
+        self.assertNotIn("listener_targets", checked(self.project, source))
+
+    def test_unknown_speaker_proof_does_not_admit_unsupported_target_or_misleading_attribution(self):
+        for bad in ("unknown_target", "future_target", "pronoun_target", "missing_referent", "generic_referent", "stale",
+                    "invented_speaker", "named_span", "unknown_mode", "future_evidence", "no_proof", "old_kind"):
+            body, proof = self.unresolved()
+            if bad == "unknown_target": body["characters"][1]["identity_status"] = "unknown"
+            elif bad == "future_target": body["characters"][1]["as_of_line"] = 4
+            elif bad == "pronoun_target": proof["to"] = "他"
+            elif bad == "missing_referent": proof["referent"] = "无此称呼"
+            elif bad == "generic_referent": proof["referent"] = "你"
+            elif bad == "stale": proof["source_sha256"] = "f"*64
+            elif bad == "invented_speaker": proof["speaker"] = "蒙面人"
+            elif bad == "named_span": body["beats"][0]["spans"].append(dict(line=3, start=0, end=len(self.lines[2]), speaker="周宁", mode="dialogue"))
+            elif bad == "unknown_mode": body["beats"][0]["scene"]["roles"][0]["mode"] = "unknown"
+            elif bad == "future_evidence": proof["identity_evidence"] = [self.ref(4)]
+            elif bad == "old_kind": proof["kind"] = "referent"
+            with self.subTest(bad=bad):
+                error = self.source(body, [] if bad == "no_proof" else [proof], status=1)
+                self.assertTrue(error)
+                if bad == "no_proof": self.assertIn("recipient lacks direct address evidence", error)
+        body, proof = self.unresolved()
+        doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
+        doc["listener_proofs"] = [proof]
+        with self.assertRaises(ValueError):
+            prep.validate_analysis(self.project, doc, "chapter", "arrival", [self.project.chapter("arrival")], [], screen=False)
