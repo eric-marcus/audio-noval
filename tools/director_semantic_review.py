@@ -31,7 +31,7 @@ def required(project, chapter):
     return ids.index(chapter["id"]) >= ids.index(first)
 
 
-def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, source_lines=None):
+def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, source_lines=None, listener_targets=None):
     if (not isinstance(review, dict) or review.get("target") != key
             or review.get("decision") != "approved" or not isinstance(author, str) or not author.strip()
             or not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip()
@@ -43,7 +43,8 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
     for name in checks:
         evidence_lines = (source_lines or {}).get(name, lines)
         rows = review["checks"][name]
-        if legacy and isinstance(rows, str) and rows.strip():
+        target = (listener_targets or {}).get(name)
+        if legacy and not target and isinstance(rows, str) and rows.strip():
             continue
         required_lines = {int(n) for n in name.partition("@")[2].split(",")} if "@" in name else set()
         if not isinstance(rows, list) or not rows:
@@ -58,6 +59,15 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
                     or quote not in evidence_lines[line-1]):
                 raise ValueError(f"invalid independent source quote for {name}")
             cited.add(line)
+            if target:
+                rationale = row.get("rationale")
+                if (row.get("resolved_to") != target["to"] or type(row.get("identity_cutoff")) is not int
+                        or row.get("identity_cutoff") != target["line"]
+                        or row.get("competing_targets") != [] or quote != evidence_lines[line-1]
+                        or not isinstance(rationale, dict) or set(rationale) != {"identity", "referent", "dialogue", "epistemic"}
+                        or any(not isinstance(v, str) or not v.strip() or not v.isprintable() or len(v) > 500
+                               for v in rationale.values())):
+                    raise ValueError("missing or ambiguous independent contextual listener adjudication")
         if not required_lines <= cited:
             raise ValueError(f"missing independent verdict at required lines for {name}")
     if not legacy and set(review["checks"]) != set(checks):
@@ -352,7 +362,7 @@ def adjacent_address(doc, role, refs, lines, cases):
     return None
 
 
-def validate(doc, lines, *, screen=True, warnings=None, address_cases=(), continuity_identity=None):
+def validate(doc, lines, *, screen=True, warnings=None, address_cases=(), continuity_identity=None, contextual_listeners=()):
     first = future_index(lines) if screen else {}
     present = {"narrator": 0, "unknown": 0}
     for char in doc["characters"]:
@@ -387,6 +397,8 @@ def validate(doc, lines, *, screen=True, warnings=None, address_cases=(), contin
                         or ref["quote"] not in "\n".join(lines[lo-1:hi])):
                     raise ValueError("invalid recipient evidence or future recipient")
             if screen and listener == "confirmed" and not recipient_supported(role, refs, doc["characters"]):
+                if warnings is not None and (role["line"], role["speaker"], role.get("to")) in contextual_listeners:
+                    continue  # Explicit proof was checked by staged review_fields; no direct-import exception.
                 basis = indirect_address(role, refs, doc["characters"])
                 review_lines = [role["line"]]
                 if not basis and address_cases:
@@ -425,14 +437,23 @@ def verify_receipt(project, doc, lines):
     body = {k: v for k, v in doc.items() if k != "semantic_review"}
     target = digest([body, packet["request"], receipt["episodes"], packet["rubric"]])
     source_lines = None
+    listener_targets = None
+    continuity_identity = None
     if "speaker_continuity" in doc:
         from speaker_continuity import validate as validate_continuity
         source_lines = validate_continuity(project, project.chapter(doc["scope_id"]), doc["speaker_continuity"], doc)
+        continuity_identity = doc["speaker_continuity"]["speaker"], doc["speaker_continuity"]["current_evidence"]["start_line"]
         required = {*source_lines, f"speaker_continuity@{doc['speaker_continuity']['current_evidence']['start_line']}"}
         if not required <= set(packet["checks"]):
             raise ValueError("missing independent speaker continuity review")
+    if "listener_proofs" in doc:
+        from listener_proofs import validate as validate_listeners
+        _, _, listener_targets = validate_listeners(project, project.chapter(doc["scope_id"]), doc, continuity_identity)
+        if not set(listener_targets) <= set(packet["checks"]) or packet.get("listener_targets") != listener_targets:
+            raise ValueError("missing independent contextual listener checks")
     check_review(receipt["review"], target, receipt["author"], packet["checks"],
-                 lines=lines, legacy=not source_lines and packet["rubric"] != RUBRIC, source_lines=source_lines)
+                 lines=lines, legacy=not source_lines and not listener_targets and packet["rubric"] != RUBRIC,
+                 source_lines=source_lines, listener_targets=listener_targets)
     if packet.get("target") != target or packet.get("author") != receipt["author"]:
         raise ValueError("stale semantic receipt")
 

@@ -1,0 +1,34 @@
+# 上下文听话人：显式假设和独立裁决
+
+仅在原生身份/时序已成立，但直接称呼规则不足时使用。此接口不建立全局昵称/描述别名，不推定新角色，不自动确认听话人。现有 direct、same-line、adjacent 和本书 address_cases 规则不变；无显式证明仍按原规则拦截，不为通过而降为 unknown。
+
+在 `analyze --stage source --input draft.json` 的输入**顶层**添加 listener_proofs（不放进 body）。也可在 ordered 的 `--stage review` 请求顶层添加/替换该数组；缺省继承 source/order 包的证明，显式 [] 仅移除证明，不能绕过正常听话人检查。
+
+```json
+{"project_id":"harbor-demo","chapter_id":"arrival","source_sha256":"<original UTF-8 bytes SHA256>","line":3,"speaker":"周宁","to":"林青","kind":"referent","referent":"蓝衣少年","identity_evidence":[{"chapter_id":"arrival","start_line":1,"end_line":1,"quote":"周宁与林青坐在桌前，林青穿着蓝衣。"}],"evidence":[{"chapter_id":"arrival","start_line":2,"end_line":2,"quote":"周宁看向蓝衣少年。"},{"chapter_id":"arrival","start_line":3,"end_line":3,"quote":"“你要走吗？”"}]}
+```
+
+数组每项绑定项目、章、原始来源字节 SHA、当前行、精确 canonical speaker/to，以及两类完整单行原文证据（保留缩进，不含换行）。identity_evidence 至多六行，须位于当前 cue 或更早，并覆盖当前角色快照已有身份依据。双方须已按原生规则具名稳定可知，不能把通用代词当 canonical ID、不能用当前后文或未见/unknown 身份补名。已经验证的 #17 speaker_continuity 仍只在其原有限定处生效，不扩展到新听话人身份。
+
+evidence 是完整局部窗口：含当前行和至少上一非空白行，跨度最多 16 个原始行，不能跳过窗口里的任何非空白行；未来最多到 cue+8。referent 必须在 cue 及以前窗口中原样出现。它只是让独立读者裁决描述/昵称与既知人物的关系，不把字符串写入 aliases。
+
+`kind:"question_response"` 则不提供 referent，cue 须确为问句；完整窗口须包含后续明确对白。候选分析中首个后续对白行必须唯一归属 to；缺失回应、unknown 或竞争回答者先拦截。后文可用于独立对话裁决，**不得**放进 role.recipient_evidence，也不能证明 cue 时尚不可知的身份。recipient_evidence、人物知识、声音、别名和其它 native 时间规则继续执行。
+
+## 两轮独立审查
+
+source/order/review/accept 仍按[逐章审核](DIRECTOR_RECONCILE.md)走。登记证明只产生假设包，不发布 confirmed 状态。新增动态必审项：
+
+- listener_identity[i]@身份行号列表：核对 cue 前身份依据。
+- listener_context[i]@上下文行号列表：逐行裁决指代、所有竞争人选及实际问答。
+
+包中的 listener_targets 给出每项精确 to 和 cue 行号。source_review 和最终 review 都必须由不同于该阶段 proposer/author 的 reviewer 给出新裁决；普通 accept 文本、旧审核或缺项不够。每个必审行在原有 line/quote/decision 之外还必须包含：
+
+```json
+{"line":2,"quote":"周宁看向蓝衣少年。","decision":"accept","resolved_to":"林青","identity_cutoff":3,"competing_targets":[],"rationale":{"identity":"说明 cue 前已知身份，不能借后文补名","referent":"对照完整来源解释描述，并排除每个真实竞争者","dialogue":"解释实际发话/回应为何支持该听话人","epistemic":"后续回答只用于审查，不代表当时人物/读者已知未来身份或事实"}}
+```
+
+quote 须是该行完整原文；identity_cutoff 必须是 cue 原行号，resolved_to 必须匹配所提身份。竞争者仍未排除时列在 competing_targets 并拒绝/保持歧义；非空 competing_targets、ambiguous/reject、错行/错目标/裁剪引文、缺理由或同一作者均不能通过。代码不声称能自动判定文学语义的唯一指代：两个蓝衣人物都合理时，独立审核必须如实标记歧义，不得伪造空竞争列表。
+
+证明与分析、source/order 引用及 review target 一同哈希绑定；accept 会重放，load 会重验书/章/来源、身份及裁决。过期来源、后见身份或直接导入无独立回执的 listener_proofs 都拒绝。该机制不改变原文或自动重写角色，只允许有来源且被独立裁决的原提议继续；不触发模型或渲染。
+
+离线测试：`PYTHONPATH=tests:tools python -m unittest test_listener_proofs test_reconcile test_speaker_continuity test_precast`。全部为临时合成输入，技术通过不代替真实章节的独立语义裁决。

@@ -87,6 +87,8 @@ def wrap(project, scope, scope_id, chapters, body, inputs=None):
 
 def validate_analysis(project, document, scope, scope_id, chapters, inputs=None, *, check_memory=True, screen=True):
     validate_schema(document, "analysis")
+    if "listener_proofs" in document and scope != "chapter":
+        raise ValueError("contextual listener proofs are chapter-scoped only")
     if (document["project_id"], document["scope"], document["scope_id"]) != (project.id, scope, scope_id):
         raise ValueError("analysis identity does not match requested scope")
     if document["sources"] != sources(project, chapters):
@@ -139,6 +141,8 @@ def validate_analysis(project, document, scope, scope_id, chapters, inputs=None,
         from director_semantic_review import validate, verify_receipt
         if "speaker_continuity" in document and "semantic_review" not in document:
             raise ValueError("speaker continuity requires accepted ordered independent review")
+        if "listener_proofs" in document and "semantic_review" not in document:
+            raise ValueError("contextual listeners require accepted staged independent review")
         validate(document, texts[scope_id], screen=screen and "semantic_review" not in document)
         if "semantic_review" in document:
             verify_receipt(project, document, texts[scope_id])
