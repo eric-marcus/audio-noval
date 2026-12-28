@@ -253,3 +253,120 @@ class ListenerProofTests(unittest.TestCase):
         self.run_step("order", "arrival", dict(draft=source, source_review=self.adjudication(source)))
         with self.assertRaises(ValueError): attach({}, proofs*9)
         with self.assertRaises(ValueError): validate(self.project, self.project.chapter("arrival"), attach(doc, proofs+[proofs[0]]))
+
+    def interaction(self, case):
+        body, proof = self.contextual(reply=True)
+        self.lines = [self.lines[0], '“林青，请把门关上。”', '“好的。”', '“我这就去。”']
+        roles = body["beats"][0]["scene"]["roles"]
+        roles[2].update(speaker="林青")
+        cue = 3
+        if case == "startled":
+            self.lines[2] = '“啊！”'
+            cue = 4
+            roles[1].pop("to")
+            roles[1].pop("recipient_evidence")
+            roles[1]["listener_status"] = "unknown"
+            roles[2].update(to="周宁", listener_status="confirmed", recipient_evidence=[self.ref(4)])
+        elif case == "introduction":
+            self.lines[1] = '“林青，我叫周宁。”'
+            self.lines[2] = '“我记住你的名字了。”'
+        elif case == "audience":
+            self.lines[1] = '周宁指着林青。'
+            self.lines[2] = '“你可以学着说：‘老师，我不去。’”'
+            self.lines[3] = '林青愣住了。'
+            roles[:] = [dict(roles[0], line=3, speaker="周宁", to="林青", recipient_evidence=[self.ref(3)])]
+        (self.book.root / "sources/arrival.txt").write_text("\n".join(self.lines)+"\n")
+        self.project = Project(self.book.config)
+        beat = body["beats"][0]
+        beat["event"] = "交谈"
+        beat["evidence"] = [self.ref(n) for n in range(1,5)]
+        beat["spans"] = [dict(line=n, start=0, end=len(self.lines[n-1]), speaker=(
+            "narrator" if case == "audience" and n != 3 else "周宁" if n == 2 or case == "audience" else "林青"),
+            mode="narration" if case == "audience" and n != 3 else "dialogue") for n in range(2,5)]
+        # Update exact raw recipient refs after editing source lines.
+        for role in roles:
+            if role.get("listener_status") == "confirmed": role["recipient_evidence"] = [self.ref(role["line"])]
+        current = next(r for r in roles if r["line"] == cue)
+        proof.update(kind="interaction", relation="audience" if case == "audience" else "response", anchor_line=2,
+            line=cue, speaker=current["speaker"], to=current["to"],
+            source_sha256=sha256(self.project.source(self.project.chapter("arrival"))[0]),
+            evidence=[self.ref(n) for n in range(2,5)])
+        return body, proof
+
+    def interaction_review(self, ref):
+        review = self.adjudication(ref)
+        for key, target in checked(self.project, ref)["listener_targets"].items():
+            for row in review["checks"][key]:
+                row.update(actual_speaker=target["speaker"], speech_scope="actual")
+                row["rationale"].update(audience="The actual directed interaction identifies the present listener",
+                    embedded_speech="Any imitated address belongs to the demonstration, not a new actual speaker or audience")
+        return review
+
+    def test_nonquestion_responses_and_imitated_speech_need_actual_direction_review(self):
+        for case in ("request", "startled", "introduction", "audience"):
+            with self.subTest(case=case):
+                body, proof = self.interaction(case)
+                source = self.source(body, [proof])
+                self.assertTrue(self.run_step("order", "arrival", dict(draft=source, source_review=self.adjudication(source)), 1))
+                order = self.run_step("order", "arrival", dict(draft=source, source_review=self.interaction_review(source)))
+                candidate = self.run_step("review", "arrival", dict(order=order, author="director", action="unchanged"))
+                for bad in ("missing", "embedded", "speaker", "ambiguous", "rejected", "same_author", "competing"):
+                    review = self.interaction_review(candidate)
+                    key = next(iter(checked(self.project, candidate)["listener_targets"]))
+                    row = review["checks"][key][0]
+                    if bad == "missing": del row["rationale"]["embedded_speech"]
+                    elif bad == "embedded": row["speech_scope"] = "imitated"
+                    elif bad == "speaker": row["actual_speaker"] = "老师"
+                    elif bad == "ambiguous": row["decision"] = "ambiguous"
+                    elif bad == "rejected": row["decision"] = "reject"
+                    elif bad == "same_author": review["reviewer"] = "director"
+                    else: row["competing_targets"] = ["老师"]
+                    self.assertTrue(self.run_step("accept", "arrival", dict(packet=candidate, review=review), 1))
+                from pipeline_contract import write_json
+                write_json(self.book.root / "accept.json", dict(packet=candidate, review=self.interaction_review(candidate)))
+                self.book.cli("analyze", "--chapter", "arrival", "--stage", "accept", "--input", "accept.json", "--force")
+                doc, _ = prep.load_chapter(self.project, self.project.chapter("arrival"))
+                self.assertEqual(doc["listener_proofs"], [proof])
+                self.assertEqual(doc["beats"], body["beats"])
+
+    def test_interaction_evidence_and_identity_are_not_replaced_by_direction_verdict(self):
+        for bad in ("stale", "future_identity", "unknown", "pronoun", "missing_relation", "future_anchor", "cropped",
+                    "future_recipient", "missing_proof", "invented_speaker"):
+            body, proof = self.interaction("audience")
+            if bad == "stale": proof["source_sha256"] = "a"*64
+            elif bad == "future_identity": body["characters"][1]["as_of_line"] = 4
+            elif bad == "unknown": body["characters"][1]["identity_status"] = "unknown"
+            elif bad == "pronoun": proof["to"] = "她"
+            elif bad == "missing_relation": del proof["relation"]
+            elif bad == "future_anchor": proof["anchor_line"] = 4
+            elif bad == "cropped": proof["evidence"][0]["quote"] = "指着林青"
+            elif bad == "future_recipient": body["beats"][0]["scene"]["roles"][0]["recipient_evidence"] = [self.ref(4)]
+            elif bad == "invented_speaker": proof["speaker"] = "老师"
+            with self.subTest(bad=bad): self.assertTrue(self.source(body, [] if bad == "missing_proof" else [proof], status=1))
+        body, proof = self.interaction("audience")
+        doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
+        doc["listener_proofs"] = [proof]
+        with self.assertRaises(ValueError):
+            prep.validate_analysis(self.project, doc, "chapter", "arrival", [self.project.chapter("arrival")], [], screen=False)
+        source = self.source(body, [proof])
+        review = self.interaction_review(source)
+        key = next(iter(checked(self.project, source)["listener_targets"]))
+        review["checks"][key][0]["competing_targets"] = ["老师"]
+        self.assertTrue(self.run_step("order", "arrival", dict(draft=source, source_review=review), 1))
+
+    def test_response_interaction_cannot_hide_third_voice_or_unannotated_speech(self):
+        from listener_proofs import attach, validate
+        for bad in ("third_voice", "hidden_quote", "wrong_anchor_recipient", "missing_anchor_voice"):
+            body, proof = self.interaction("startled")
+            roles = body["beats"][0]["scene"]["roles"]
+            if bad == "third_voice": roles[1]["speaker"] = "陈云"
+            elif bad == "wrong_anchor_recipient": roles[0]["to"] = "陈云"
+            elif bad == "missing_anchor_voice":
+                roles[0]["mode"] = "reported"
+                body["beats"][0]["spans"][0]["mode"] = "reported"
+            else:
+                roles.pop(1)
+                body["beats"][0]["spans"].pop(1)
+            doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "grounded interlocutor"):
+                validate(self.project, self.project.chapter("arrival"), attach(doc, [proof]))

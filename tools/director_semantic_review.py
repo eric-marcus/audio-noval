@@ -61,10 +61,15 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
             cited.add(line)
             if target:
                 rationale = row.get("rationale")
+                rationale_keys = {"identity", "referent", "dialogue", "epistemic"}
+                if "relation" in target:
+                    rationale_keys |= {"audience", "embedded_speech"}
+                    if row.get("actual_speaker") != target["speaker"] or row.get("speech_scope") != "actual":
+                        raise ValueError("interaction review must establish the actual speaker and audience, not imitated speech")
                 if (row.get("resolved_to") != target["to"] or type(row.get("identity_cutoff")) is not int
                         or row.get("identity_cutoff") != target["line"]
                         or row.get("competing_targets") != [] or quote != evidence_lines[line-1]
-                        or not isinstance(rationale, dict) or set(rationale) != {"identity", "referent", "dialogue", "epistemic"}
+                        or not isinstance(rationale, dict) or set(rationale) != rationale_keys
                         or any(not isinstance(v, str) or not v.strip() or not v.isprintable() or len(v) > 500
                                for v in rationale.values())):
                     raise ValueError("missing or ambiguous independent contextual listener adjudication")

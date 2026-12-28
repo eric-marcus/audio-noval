@@ -58,8 +58,10 @@ def validate(project, chapter, document, continuity_identity=None):
                    and r.get("mode", "dialogue") == "dialogue" and r.get("listener_status") == "confirmed"]
         if len(matched) != 1:
             raise ValueError("contextual proof must identify one exact dialogue listener hypothesis")
-        if proof["kind"] != "dialogue_context" and "anchor_line" in proof:
-            raise ValueError("anchor_line belongs only to dialogue_context")
+        if proof["kind"] not in ("dialogue_context", "interaction") and "anchor_line" in proof:
+            raise ValueError("anchor_line belongs only to dialogue_context or interaction")
+        if proof["kind"] != "interaction" and "relation" in proof:
+            raise ValueError("relation belongs only to interaction")
         if proof["kind"] == "referent":
             if not proof.get("referent") or not any(proof["referent"] in lines[n-1] for n in context if n <= line):
                 raise ValueError("referent must occur in the source context available by the cue")
@@ -71,7 +73,7 @@ def validate(project, chapter, document, continuity_identity=None):
                          if line < r["line"] <= max(context) and r.get("mode", "dialogue") == "dialogue"]
             if not responses or {name for n, name in responses if n == min(n for n, _ in responses)} != {target}:
                 raise ValueError("missing or competing first response; independent context cannot establish a unique hypothesis")
-        else:
+        elif proof["kind"] == "dialogue_context":
             anchor = proof.get("anchor_line")
             if "referent" in proof or anchor not in context or not anchor < line:
                 raise ValueError("dialogue_context requires a preceding cited anchor, not an alias")
@@ -91,13 +93,34 @@ def validate(project, chapter, document, continuity_identity=None):
                 r.get("listener_status") != "confirmed" or r.get("to") == speaker for r in prior)
             if not (continuation or answer):
                 raise ValueError("dialogue_context needs a same-listener continuation or reverse question/answer hypothesis")
+        else:
+            anchor = proof.get("anchor_line")
+            if "referent" in proof or "relation" not in proof or anchor not in context or not anchor < line:
+                raise ValueError("interaction requires a relation and an exact preceding source anchor")
+            if proof["relation"] == "response":
+                prior = [r for b in document["beats"] for r in [*b.get("spans", []), *b.get("scene", {}).get("roles", [])]
+                         if anchor <= r["line"] < line and r.get("mode", "dialogue") == "dialogue"]
+                at_anchor = [r for r in prior if r["line"] == anchor]
+                if (not at_anchor or {r["speaker"] for r in at_anchor} != {target}
+                        or any(r.get("listener_status") == "confirmed" and r.get("to") != speaker for r in at_anchor)
+                        or any(r["speaker"] not in (speaker, target) for r in prior)
+                        or any(any(mark in lines[n-1] for mark in '\"“”「」『』')
+                               and not any(r["line"] == n for r in prior) for n in range(anchor+1, line))):
+                    raise ValueError("response interaction needs a grounded interlocutor anchor without hidden or competing speech")
+            # Audience direction is a semantic claim, not a name/gesture regex.
+            # Exact source evidence nominates it; both reviews must explicitly
+            # distinguish the real audience from any quoted/imitated audience.
         roles.add(key)
         for label, numbers in (("listener_identity", identity), ("listener_context", context)):
             check = f"{label}[{i}]@" + ",".join(map(str, sorted(numbers)))
             targets[check] = dict(to=target, line=line)
+            if proof["kind"] == "interaction":
+                targets[check].update(speaker=speaker, relation=proof["relation"])
             warnings.append(dict(reason=label, check=check, line=line, evidence_lines=sorted(numbers), proof=proof,
                 known_persons=sorted({c["name"] for c in document["characters"] if c.get("identity_status") != "unknown"
                     and c.get("as_of_line", min(r["end_line"] for r in c["evidence"])) <= line
                     and (boundaries.get(c["name"], line+1) <= line or continuity_identity == (c["name"], line))}),
-                verify="Hypothesis only: adjudicate stable prior identity, descriptive referent, every competing person and actual dialogue; later evidence is review context only"))
+                verify="Hypothesis only: adjudicate stable prior identity, descriptive referent, every competing person and actual dialogue; later evidence is review context only" + (
+                    "; separately establish actual_speaker and actual audience, explain response/direction and distinguish quoted, imitated or hypothetical speech; reject ungrounded or ambiguous direction"
+                    if proof["kind"] == "interaction" else "")))
     return roles, warnings, targets
