@@ -93,8 +93,21 @@ def recipient_supported(role, refs, characters):
     return False
 
 
+def _comfort_gesture(text, speaker, target, visible):
+    """Nominate a single same-sentence action chain for pronoun review."""
+    if speaker not in visible or len(speaker) < 2:
+        return False
+    clause = r'[^。！？；“”「」『』"\n]'
+    match = re.search(
+        rf'(?:看见|看見|见|見){re.escape(target)}{clause}{{1,20}}?，{clause}{{0,8}}?'
+        rf'{re.escape(speaker)}(?:走到|来到|來到|靠近)(?P<who>[他她])身[旁边邊]，'
+        rf'{clause}{{0,16}}?(?:扶|搂|摟|握|拍)(?:住|着|著|了)?(?P=who)的?(?:肩膀?|手|背)'
+        rf'{clause}{{0,20}}?安慰(?:说道|說道|道|说|說)[：:][“「『"]', text)
+    return bool(match) and not any(n in match.group() for n in visible - {speaker, target})
+
+
 def indirect_address(role, refs, characters):
-    """Only nominate a relation for review. Neither cue proves the addressee."""
+    """Only nominate a relation for independent review."""
     target, line = role["to"], role["line"]
     visible = {c["name"] for c in characters if c.get("identity_status") != "unknown"
                and any(r["end_line"] <= line for r in c["evidence"])}
@@ -105,9 +118,23 @@ def indirect_address(role, refs, characters):
             continue
         text = ref["quote"]
         if (sum(n.startswith(target[0]) for n in visible) == 1 and
-                re.search(rf'(?:^|[“「『"])(?:那个[，,])?{re.escape(target[0])}(?:师兄|师姐|师弟|师妹|先生|女士|老师)[，,！!？?]', text)):
+                re.search(rf'(?:^|[“「『"])(?:(?:那个|我的天|天哪|天啊|哎呀)[，,])?{re.escape(target[0])}(?:师兄|师姐|师弟|师妹|先生|女士|老师)[，,！!？?]', text)):
             return "verify surname and title against prior evidence"
+        if (len(target) == 3 and re.fullmatch(r"[一-鿿]+", target)
+                and sum(n.endswith(target[1:]) for n in visible) == 1
+                and re.search(rf'[“「『"]{re.escape(target[1:])}[，,！!？?]你', text)):
+            return "verify unique shortened vocative against prior evidence"
+        if _comfort_gesture(text, role["speaker"], target, visible):
+            return "verify the named speaker, pronoun referent, contact and following comfort speech"
         name = re.escape(target)
+        if role["speaker"] in visible:
+            gaze = re.search(
+                rf'(?:望向|看向|转向)了?{name}[，,](?:深吸一口气后|随即|随后|轻声)?'
+                rf'(?:说到|说道|道|问道)[：:][“「『"][^”」』"\n]{{0,40}}?你'
+                rf'|{re.escape(role["speaker"])}(?:一抬头|抬头|转身)?[，,]?看到{name}'
+                rf'(?:[一-鿿]{{1,5}}地)?(?:站|坐|蹲)在那里。[“「『"]你[^”」』"。！？]{{1,60}}[？?]', text)
+            if gaze and not any(n in gaze.group() for n in visible - {role["speaker"], target}):
+                return "verify gaze target and second-person speech against speaker evidence"
         if re.search(rf'(?:放在|推到|递到){name}面前[。！][“「『"]'
                      rf'|拿过{name}的[^。！？“]{{1,40}}推到[他她]的面前[。！][“「『"]', text):
             return "verify recipient of gesture and following speech separately"
@@ -136,6 +163,8 @@ def check_units(text, line, path, lines, warnings):
 def consistency(doc, lines, first, warnings):
     """Keep focal identity, speaker identity and their evidence windows separate."""
     names = {}
+    canonical = {c["name"] for c in doc["characters"]
+                 if c.get("identity_status") != "unknown" and not _UNNAMED.search(c["name"])}
     unknown = []
     for char in doc["characters"]:
         refs = char["evidence"]
@@ -147,11 +176,13 @@ def consistency(doc, lines, first, warnings):
                 unknown.extend((r["start_line"], r["end_line"]) for r in refs)
             continue
         for name in [char["name"], *char.get("aliases", [])]:
+            # An alias cannot establish another profile's canonical identity.
+            if name != char["name"] and name in canonical:
+                continue
             if name not in ("unknown", "narrator"):
                 names[name] = min(names.get(name, at), min(r["end_line"] for r in refs))
 
     # An anonymous mention is not evidence for a later explicit name.
-    canonical = {c["name"] for c in doc["characters"]}
     mentions = {}
     for name in names:
         literal = next((i for i, line in enumerate(lines, 1) if name in line), None)
@@ -169,7 +200,7 @@ def consistency(doc, lines, first, warnings):
                                         "event", "surface", "knows", "obstacle"}
                 binding = re.search(r"蒙面|面具|身份|化名|真名|正是|就是|实为|原来是|视角|音色|扮作|冒充|揭晓|发话人", text)
                 if (warnings is not None and descriptive and not binding and text != name
-                        and name in canonical and not _SPEECH.match(text.partition(name)[2])
+                        and not any(_SPEECH.match(text[m.end():]) for m in re.finditer(re.escape(name), text))
                         and mentions.get(name, boundary) <= line):
                     warnings.append({"path": path, "line": line, "term": name, "later": boundary,
                                      "mention_line": mentions[name], "reason": "mention_only"})

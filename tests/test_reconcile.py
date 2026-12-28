@@ -90,6 +90,34 @@ class Continuity(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "future identity"):
                 validate(doc, lines, warnings=[])
 
+    def test_literal_title_is_not_an_identity_binding(self):
+        from director_reconcile import review_fields
+        from director_semantic_review import validate
+        lines = ["小林提到周掌柜手艺好。", "周掌柜名叫周云，也叫周老板。"]
+        self.case.file.write_text("\n".join(lines))
+        early = dict(name="小林", as_of_line=1, knowledge=["听说周掌柜手艺好"],
+                     evidence=[dict(end_line=1)])
+        later = dict(name="周云", aliases=["周掌柜", "周老板"], evidence=[dict(end_line=2)])
+        beat = dict(id="b", evidence=[dict(start_line=1, end_line=1)],
+                    event="谈论手艺", emotion="平静", scene={})
+        doc = dict(characters=[early, later], beats=[beat])
+        fields = review_fields(self.project, self.chapter, doc)
+        self.assertIn("mention_only@1", fields["checks"])
+        self.assertEqual(fields["warnings"][0]["term"], "周掌柜")
+        with self.assertRaisesRegex(ValueError, "future identity"):
+            validate(doc, lines)
+        for claim in ("周云手艺好", "周老板手艺好", "周掌柜就是店主", "谈及周掌柜后周掌柜说好"):
+            with self.subTest(claim=claim), self.assertRaisesRegex(ValueError, "future identity"):
+                validate(dict(doc, characters=[dict(early, knowledge=[claim]), later]), lines, warnings=[])
+        for key, value in (("aliases", ["周云"]), ("voice_profile", "像周掌柜")):
+            with self.assertRaisesRegex(ValueError, "future identity"):
+                validate(dict(doc, characters=[dict(early, **{key: value}), later]), lines, warnings=[])
+        for scene in [dict(pov="周掌柜"), dict(roles=[dict(line=1, speaker="周掌柜")]),
+                      dict(roles=[dict(line=1, speaker="小林", play="模仿周掌柜")])]:
+            beat["scene"] = scene
+            with self.assertRaisesRegex(ValueError, "future identity"):
+                validate(doc, lines, warnings=[])
+
     def test_indirect_listener_requires_review_and_unique_title(self):
         from director_semantic_review import validate
         from director_reconcile import review_fields
@@ -110,6 +138,44 @@ class Continuity(unittest.TestCase):
             ref["quote"] = text
             with self.assertRaisesRegex(ValueError, "direct address"):
                 validate(doc, [text], warnings=[])
+
+    def test_named_comfort_requires_review_of_the_whole_gesture(self):
+        from director_semantic_review import validate, recipient_supported
+        from director_reconcile import review_fields
+        ref = dict(start_line=1, end_line=1, chapter_id="arrival")
+        role = dict(line=1, speaker="苏青", to="陈云", listener_status="confirmed",
+                    recipient_evidence=[ref])
+        doc = dict(scope_id="arrival", characters=[dict(name=n, aliases=[], evidence=[ref])
+                                                  for n in ("苏青", "陈云", "柳生")],
+                   beats=[dict(id="b", evidence=[ref], event="安抚", emotion="平静", scene=dict(roles=[role]))])
+        text = "见陈云落泪，苏青走到她身旁，扶住她的肩，轻声安慰道：“别怕。”"
+        ref["quote"] = text
+        self.case.file.write_text(text)
+        self.assertFalse(recipient_supported(role, [ref], doc["characters"]))
+        self.assertIn("indirect_address@1", review_fields(self.project, self.chapter, doc)["checks"])
+        with self.assertRaisesRegex(ValueError, "direct address"):
+            validate(doc, [text])
+        for bad in (text.replace("苏青", "柳生"), text.replace("她身旁", "柳生身旁"),
+                    text.replace("她的肩", "他的肩"), text.replace("扶住她的肩，", ""),
+                    text.replace("安慰道", "自言自语"), text.replace("落泪", "和柳生落泪")):
+            ref["quote"] = bad
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "direct address"):
+                validate(doc, [bad], warnings=[])
+
+    def test_address_candidates_require_local_direction(self):
+        from director_semantic_review import indirect_address
+        role = dict(line=2, speaker="苏青", to="林小云")
+        ref = dict(start_line=2, end_line=2)
+        chars = [dict(name=n, evidence=[ref]) for n in ("苏青", "林小云")]
+        for text in ("“小云，你去哪？”", "“天哪，林师姐，真的是你！”",
+                     "她看向林小云，轻声问道：“下雨了。你有伞吗？”",
+                     "苏青转身，看到林小云坐在那里。“你还好吗？”"):
+            self.assertTrue(indirect_address(role, [dict(ref, quote=text)], chars))
+            self.assertIsNone(indirect_address(role, [dict(ref, quote=text, start_line=1)], chars))
+        chars.append(dict(name="陈小云", evidence=[ref]))
+        for text in ("“小云，你去哪？”", "苏青看向林小云。“下雨了。”",
+                     "林小云走进房间。“你来了吗？”", "苏青向少女展示照片。“你认识吗？”"):
+            self.assertIsNone(indirect_address(role, [dict(ref, quote=text)], chars))
 
     def test_uncertain_continuation_and_distinct_plants(self):
         row = self.case.book.body()["threads"][0]
