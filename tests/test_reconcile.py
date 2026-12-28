@@ -279,6 +279,63 @@ class Continuity(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "direct address"):
             validate(doc, lines, warnings=[], address_cases=[case])
 
+    def test_adjacent_paragraph_formatting_keeps_raw_evidence_and_actual_lines(self):
+        from director_semantic_review import validate, check_review
+        from director_reconcile import review_fields
+        for offset, blanks in [(0, [""]), (105, [""]), (0, [" \t", ""]), (0, [])]:
+            with self.subTest(offset=offset, blanks=blanks):
+                lines = [""] * offset + ["    林青走进屋，周宁拿起地图。", "    周宁把地图递到林青面前。"]
+                prior = len(lines)
+                lines += blanks + ['    “你能认出这条路吗？”']
+                current = len(lines)
+                def ref(n):
+                    return dict(chapter_id="arrival", start_line=n, end_line=n, quote=lines[n-1])
+                role = dict(line=current, speaker="周宁", to="林青", listener_status="confirmed",
+                            recipient_evidence=[ref(prior), ref(current)])
+                doc = dict(scope_id="arrival", characters=[dict(name=n, aliases=[], evidence=[ref(offset+1)])
+                                                          for n in ("周宁", "林青")],
+                           beats=[dict(id="b", evidence=[ref(prior), ref(current)], event="问路", emotion="平静",
+                                       scene=dict(roles=[role]))])
+                warnings = []
+                validate(doc, lines, warnings=warnings)
+                self.assertEqual(warnings[0]["evidence_lines"], [prior, current])
+                with self.assertRaisesRegex(ValueError, "direct address"):
+                    validate(doc, lines)
+                self.case.file.write_text("\n".join(lines))
+                key = f"indirect_address@{prior},{current}"
+                self.assertIn(key, review_fields(self.project, self.chapter, doc)["checks"])
+                review = dict(target="fixture", decision="approved", reviewer="reader", checks={key: [
+                    dict(line=current, quote=lines[current-1], decision="accept")]})
+                with self.assertRaisesRegex(ValueError, "required lines"):
+                    check_review(review, "fixture", "writer", [key], lines=lines)
+                review["checks"][key].append(dict(line=prior, quote=lines[prior-1], decision="accept"))
+                check_review(review, "fixture", "writer", [key], lines=lines)
+                for cited in role["recipient_evidence"]:
+                    raw = cited["quote"]
+                    cited["quote"] = raw.strip()
+                    with self.assertRaisesRegex(ValueError, "direct address"):
+                        validate(doc, lines, warnings=[])
+                    cited["quote"] = raw
+                # Unusual wording still needs an exact book-scoped record.
+                lines[prior-1] = "    周宁举起地图，朝林青示意。"
+                role["recipient_evidence"][0]["quote"] = lines[prior-1]
+                case = dict(chapter_id="arrival", line=current, speaker="周宁", to="林青",
+                            prior_quote=lines[prior-1], quote=lines[current-1])
+                validate(doc, lines, warnings=[], address_cases=[case])
+                for field in ("prior_quote", "quote"):
+                    with self.assertRaisesRegex(ValueError, "direct address"):
+                        validate(doc, lines, warnings=[], address_cases=[dict(case, **{field: case[field].strip()})])
+                # Never skip actual text or another speaker to reach the cited gesture.
+                for text in ('    “等等。”', "    别处传来脚步声。"):
+                    lines.insert(current-1, text)
+                    role["line"] = current+1
+                    role["recipient_evidence"][-1].update(start_line=current+1, end_line=current+1)
+                    with self.assertRaisesRegex(ValueError, "direct address"):
+                        validate(doc, lines, warnings=[], address_cases=[dict(case, line=current+1)])
+                    lines.pop(current-1)
+                    role["line"] = current
+                    role["recipient_evidence"][-1].update(start_line=current, end_line=current)
+
     def test_uncertain_continuation_and_distinct_plants(self):
         row = self.case.book.body()["threads"][0]
         old = {"old": (None, "before", row, {})}
