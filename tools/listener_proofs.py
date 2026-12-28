@@ -51,13 +51,16 @@ def validate(project, chapter, document, continuity_identity=None):
         for name in ((target,) if unresolved else (speaker, target)):
             if observed and name == target:
                 local = [c for c in document["characters"] if c["name"] == target]
-                if (len(local) != 1 or local[0].get("identity_status") != "unknown" or local[0]["aliases"]
+                times = [c.get("as_of_line", max(r["end_line"] for r in c["evidence"])) for c in local]
+                eligible = [c for c, at in zip(local, times) if at <= line]
+                chosen = max(eligible, key=lambda c: c.get("as_of_line", max(r["end_line"] for r in c["evidence"]))) if eligible else None
+                if (not chosen or len(times) != len(set(times))
+                        or any(c.get("identity_status") != "unknown" or c["aliases"] for c in local)
                         or project.aliases.get(target, target) != target
-                        or local[0].get("as_of_line", max(r["end_line"] for r in local[0]["evidence"])) > line
-                        or any(r["end_line"] > line for r in local[0]["evidence"])
+                        or any(r["end_line"] > line for r in chosen["evidence"])
                         or not any(target in lines[n-1] and any(r["start_line"] <= n <= r["end_line"]
-                                   for r in local[0]["evidence"]) for n in identity)):
-                    raise ValueError("observed listener needs one source-local unknown-identity snapshot, no aliases or future binding")
+                                   for r in chosen["evidence"]) for n in identity)):
+                    raise ValueError("observed listener needs unambiguous source-time unknown snapshots, no aliases or future binding")
                 continue
             known = [c for c in document["characters"] if c["name"] == name and c.get("identity_status") != "unknown"
                      and c.get("as_of_line", min(r["end_line"] for r in c["evidence"])) <= line
@@ -71,7 +74,14 @@ def validate(project, chapter, document, continuity_identity=None):
                    and r.get("mode", "dialogue") == "dialogue" and r.get("listener_status") == "confirmed"]
         if len(matched) != 1:
             raise ValueError("contextual proof must identify one exact dialogue listener hypothesis")
-        if unresolved and any(r["speaker"] != "unknown" or r.get("mode", "dialogue") != "dialogue"
+        span = proof.get("speech_span")
+        if span is not None:
+            lo, hi = span["start"], span["end"]
+            exact = [r for b in document["beats"] for r in b.get("spans", []) if r["line"] == line
+                     and r["start"] == lo and r["end"] == hi and r["speaker"] == speaker and r.get("mode") == "dialogue"]
+            if (not 0 <= lo < hi <= len(lines[line-1]) or span["quote"] != lines[line-1][lo:hi] or len(exact) != 1):
+                raise ValueError("speech_span must bind one exact raw native dialogue span and speaker")
+        if unresolved and span is None and any(r["speaker"] != "unknown" or r.get("mode", "dialogue") != "dialogue"
                 for b in document["beats"] for r in [*b.get("spans", []), *b.get("scene", {}).get("roles", [])]
                 if r["line"] == line and r.get("mode", "dialogue") != "narration"):
             raise ValueError("unresolved speaker proof cannot conceal a named or conflicting speech attribution")
@@ -132,6 +142,8 @@ def validate(project, chapter, document, continuity_identity=None):
         for label, numbers in (("listener_identity", identity), ("listener_context", context)):
             check = f"{label}[{i}]@" + ",".join(map(str, sorted(numbers)))
             targets[check] = dict(to=target, line=line)
+            if span is not None:
+                targets[check]["speech_span"] = span
             if proof["kind"] == "interaction":
                 targets[check].update(speaker=speaker, relation=proof["relation"])
             if unresolved:

@@ -70,3 +70,10 @@ quote 须是该行完整原文；identity_cutoff 必须是 cue 原行号，resol
 证明与分析、source/order 引用及 review target 一同哈希绑定；accept 会重放，load 会重验书/章/来源、身份及裁决。过期来源、后见身份或直接导入无独立回执的 listener_proofs 都拒绝。该机制不改变原文或自动重写角色，只允许有来源且被独立裁决的原提议继续；不触发模型或渲染。
 
 离线测试：`PYTHONPATH=tests:tools python -m unittest test_listener_proofs test_reconcile test_speaker_continuity test_precast`。全部为临时合成输入，技术通过不代替真实章节的独立语义裁决。
+
+
+### 时间版本与同一行的独立台词
+
+observed_listener 可保留同一中性描述的多个 unknown 快照。按 as_of_line（缺省证据最后行）选 cue 前最新版本，identity_evidence 须覆盖该版本的原文描述；更晚版本保留但不能证明早期身份。重复时间点或任一版本的已知身份/别名冲突仍 hold。多个版本是否真为同一当地人物仍须独立读者核定；同描述的不同人物不能伪装成时间序列。
+
+混合行可在证明中提供 speech_span：{start:0,end:12,quote:"精确台词切片"}，使用原始行的零基 Unicode 半开区间，必须严格匹配已有的一个 dialogue span 及其 speaker。每条 source/final identity/context 审核行都须回填完全相同的 speech_span，同时 quote 仍引用完整原始行。两项不能互换。没有 span 的旧证明仍保留整行冲突保护；有 span 只限定该项裁决，不把另一段的 unknown 发话人变为已知，不放宽原生全行覆盖或 cue/span 一致性。相同 line/speaker/to 的重复角色仍保守 hold；本接口不自动拆段或改写原稿。发话归属未决仍禁止进入声音制作。

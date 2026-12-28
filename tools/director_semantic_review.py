@@ -60,6 +60,8 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
                 raise ValueError(f"invalid independent source quote for {name}")
             cited.add(line)
             if target:
+                if "speech_span" in target and row.get("speech_span") != target["speech_span"]:
+                    raise ValueError("independent review must adjudicate the exact speech_span")
                 rationale = row.get("rationale")
                 rationale_keys = {"identity", "referent", "dialogue", "epistemic"}
                 if "relation" in target:

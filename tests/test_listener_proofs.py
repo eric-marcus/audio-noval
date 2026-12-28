@@ -591,3 +591,62 @@ class ListenerProofTests(unittest.TestCase):
         doc = prep.wrap(self.project, "chapter", "arrival", [self.project.chapter("arrival")], body)
         with self.assertRaisesRegex(ValueError, "no aliases or future binding"):
             validate(self.project, self.project.chapter("arrival"), attach(doc, [proof]))
+
+    def test_observed_time_versions_preserve_later_evidence(self):
+        body, proof = self.observed()
+        later = copy.deepcopy(body['characters'][1])
+        later.update(as_of_line=4, evidence=[self.ref(4)], state_after='仍未确认身份')
+        body['characters'].append(later)
+        source = self.source(body, [proof])
+        order = self.run_step('order', 'arrival', dict(draft=source, source_review=self.observed_review(source)))
+        candidate = self.run_step('review', 'arrival', dict(order=order, author='director', action='unchanged'))
+        self.run_step('accept', 'arrival', dict(packet=candidate, review=self.observed_review(candidate)))
+        doc, _ = prep.load_chapter(self.project, self.project.chapter('arrival'))
+        self.assertEqual(doc['characters'], body['characters'])
+
+    def test_separate_unknown_and_known_utterances_bind_exact_spans(self):
+        body, first = self.unresolved()
+        self.lines[2] = '“蓝衣师兄，请留步。”“来客，请等一下。”'
+        self.lines[3] = '门旁来客停步。'
+        (self.book.root/'sources/arrival.txt').write_text('\n'.join(self.lines)+'\n')
+        cut = self.lines[2].index('”“')+1
+        base = body['characters'][0]
+        body['characters'].append(dict(base, name='来客', identity_status='unknown', aliases=[], as_of_line=2,
+            evidence=[self.ref(2)]))
+        self.lines[1] = '林青与来客站在门旁。'
+        (self.book.root/'sources/arrival.txt').write_text('\n'.join(self.lines)+'\n')
+        body['characters'][-1]['evidence'] = [self.ref(2)]
+        role = body['beats'][0]['scene']['roles'][0]
+        second = dict(role, speaker='林青', to='来客')
+        body['beats'][0].update(evidence=[self.ref(n) for n in range(1,5)], scene=dict(pov='narrator',distance='近',roles=[role,second]),
+            spans=[dict(line=3,start=0,end=cut,speaker='unknown',mode='dialogue'),
+                   dict(line=3,start=cut,end=len(self.lines[2]),speaker='林青',mode='dialogue')])
+        for r in (role,second): r['recipient_evidence']=[self.ref(3)]
+        first.update(source_sha256=sha256(self.project.source(self.project.chapter('arrival'))[0]), evidence=[self.ref(2),self.ref(3)],
+            speech_span=dict(start=0,end=cut,quote=self.lines[2][:cut]))
+        other = dict(first, kind='observed_listener', speaker='林青', to='来客', referent='来客',
+            identity_evidence=[self.ref(1),self.ref(2)], speech_span=dict(start=cut,end=len(self.lines[2]),quote=self.lines[2][cut:]))
+        source = self.source(body,[first,other])
+        review = self.observed_review(source)
+        packet = checked(self.project,source)
+        for key,target in packet['listener_targets'].items():
+            for row in review['checks'][key]:
+                row['speech_span']=target['speech_span']
+                if target['relation']=='unresolved_speaker':
+                    row.pop('listener_scope',None);row.pop('canonical_listener',None)
+        order = self.run_step('order','arrival',dict(draft=source,source_review=review))
+        candidate = self.run_step('review','arrival',dict(order=order,author='director',action='unchanged'))
+        final = self.observed_review(candidate)
+        for key,target in checked(self.project,candidate)['listener_targets'].items():
+            for row in final['checks'][key]: row['speech_span']=target['speech_span']
+        rejected=copy.deepcopy(final)
+        key=next(iter(checked(self.project,candidate)['listener_targets']))
+        rejected['checks'][key][0].pop('speech_span')
+        self.assertTrue(self.run_step('accept','arrival',dict(packet=candidate,review=rejected),1))
+        self.run_step('accept','arrival',dict(packet=candidate,review=final))
+        doc,_=prep.load_chapter(self.project,self.project.chapter('arrival'))
+        self.assertEqual(doc['beats'],body['beats'])
+        from director_semantic_review import attribution
+        with self.assertRaisesRegex(ValueError,'unresolved'): attribution(doc)
+        bad=copy.deepcopy(first);bad['speech_span']=other['speech_span']
+        self.assertTrue(self.source(body,[bad,other],status=1))

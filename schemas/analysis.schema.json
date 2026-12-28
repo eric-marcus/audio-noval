@@ -15,6 +15,7 @@
       "properties":{"project_id":{"type":"string"},"chapter_id":{"type":"string"},
         "source_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"line":{"$ref":"#/$defs/line"},
         "speaker":{"$ref":"#/$defs/short"},"to":{"$ref":"#/$defs/short"},"kind":{"enum":["referent","question_response","dialogue_context","interaction","unresolved_speaker","observed_listener"]},
+        "speech_span":{"type":"object","additionalProperties":false,"required":["start","end","quote"],"properties":{"start":{"type":"integer","minimum":0},"end":{"type":"integer","minimum":1},"quote":{"type":"string","minLength":1}}},
         "relation":{"enum":["response","audience"]},
         "anchor_line":{"$ref":"#/$defs/line"},
         "referent":{"type":"string","minLength":1,"maxLength":80,"pattern":"\\S"},
