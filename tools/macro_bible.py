@@ -31,7 +31,7 @@ def validate(project, doc):
     require(isinstance(roles,dict) and 1<=len(roles)<=2000 and 'narrator' in roles, 'macro audition roles including narrator required')
     for name,role in roles.items():
         require(isinstance(name,str) and name.strip() and len(name)<=100 and name.isprintable(), 'invalid macro role name')
-        require(isinstance(role,dict) and set(role)=={'profiles','evidence'}, 'macro role requires profiles and source evidence only')
+        require(isinstance(role,dict) and set(role)-{'audition_trials'}=={'profiles','evidence'}, 'macro role requires profiles, source evidence and optional reviewed audition_trials')
         require(isinstance(role['profiles'],list) and 1<=len(role['profiles'])<=4 and all(isinstance(p,str) and 0<len(p)<=400 for p in role['profiles']), 'bounded audition profiles required')
         require(isinstance(role['evidence'],list) and 1<=len(role['evidence'])<=8, 'bounded source audition evidence required')
         for ref in role['evidence']:
@@ -49,6 +49,8 @@ def validate(project, doc):
     require(all(isinstance(review[k],str) and 0<len(review[k].strip())<=800 for k in ('reviewer','comprehension','coverage','identity','casting','uncertainty')), 'macro review must explain all checks')
     require(review['reviewer'].strip().casefold() not in (doc['author'].strip().casefold(),brief['author'].strip().casefold()), 'macro review must be independent of authors')
     require(isinstance(review['resolutions'],dict) and set(review['resolutions'])==set(doc['questions']) and all(isinstance(v,str) and v.strip() for v in review['resolutions'].values()), 'resolve blocking macro questions before auditions')
+    from reviewed_casting import validate as validate_materials
+    validate_materials(project, doc)
     return doc
 
 

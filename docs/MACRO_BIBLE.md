@@ -15,7 +15,7 @@ Supply a private JSON document with the following required fields and the option
 | `sources` | Exact ordered `preproduction.sources(project, project.data['chapters'])` result, including every source path and SHA |
 | `artistic_brief` | Exact configured `{path, sha256}` reference to the reviewed brief |
 | `narration` | `{direction}` with at most 500 characters, used for auditions |
-| `roles` | Role-name map, including `narrator`, with `profiles` and `evidence` only |
+| `roles` | Role-name map, including `narrator`, with `profiles`, `evidence` and optional independently reviewed `audition_trials` ([contract](REVIEWED_CASTING.md)) |
 | `core_roles` | Unique names from roles, including narrator, requiring core auditions |
 | `questions` | At most 30 explicit questions, each resolved in the independent review |
 | `review` | Actual independent review described below |

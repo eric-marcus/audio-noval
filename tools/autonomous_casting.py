@@ -327,8 +327,18 @@ def build_plan(project, catalog_path, *, model, candidate_limit, request_limit, 
     for name in order:
         role=roles[name]
         profile=sound_profile(name,role,outline['narration']['direction'] if name=='narrator' else None)
-        selected=trial_set(name,role,aliases,beats,lines,profile,name in core)
-        if settings.get(name,{}).get('trials'):
+        macro_materials = project.data.get('preproduction',{}).get('basis') == 'macro'
+        override = settings.get(name,{}).get('trials')
+        if macro_materials and 'audition_trials' in role:
+            from reviewed_casting import trials, catalog_projection
+            selected=[dict(trial,voice_test=profile) for trial in trials(project,role)]
+            if override is not None and override!=catalog_projection(role['audition_trials']):
+                raise ValueError('macro catalog trials differ from independently reviewed audition material: '+name)
+        elif macro_materials and override is not None:
+            raise ValueError('macro catalog overrides require independently reviewed audition_trials: '+name)
+        else:
+            selected=trial_set(name,role,aliases,beats,lines,profile,name in core)
+        if not macro_materials and override:
             explicit=casting.trial_lines(name,fish.base_language(project.data['language']),settings[name]['trials'],lines,role)
             if any('source' not in trial for trial in explicit):
                 raise ValueError('autonomous casting trial overrides require original source evidence')
