@@ -1,0 +1,332 @@
+"""Bounded rolling subprocess tasks with private checkpoints; no provider adapter or native approval."""
+import argparse
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import contextmanager
+import fcntl
+import json
+import math
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import tempfile
+import time
+
+from execution_control import digest
+from pipeline_contract import Project, local_path, read_json, sha256
+
+USAGE = ('input_tokens', 'cache_read_tokens', 'cache_miss_tokens', 'output_tokens', 'reasoning_tokens')
+STATES = {'candidate', 'denied', 'rate_limited', 'unknown', 'truncated', 'invalid_output'}
+
+
+def require(ok, message):
+    if not ok: raise ValueError(message)
+
+
+def number(x):
+    return type(x) in (int, float) and math.isfinite(x) and x >= 0
+
+
+def read_ref(project, ref, limit=512000):
+    require(isinstance(ref, dict) and set(ref) == {'path', 'sha256'}, 'exact local path/SHA reference required')
+    path = local_path(project.root, ref['path'])
+    require(path.stat().st_size <= limit, 'harness input exceeds byte bound')
+    raw = path.read_bytes(); require(sha256(raw) == ref['sha256'], 'harness file changed')
+    return raw
+
+
+class Harness:
+    def __init__(self, project):
+        self.project = project
+        self.path = project.output / '.task-harness.sqlite3'
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(self.path)
+        self.db.row_factory = sqlite3.Row
+        version = self.db.execute('PRAGMA user_version').fetchone()[0]
+        existing = self.db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        if version not in (0, 1) or version == 0 and existing:
+            self.db.close(); raise ValueError('unrecognized existing harness ledger; preserve it unchanged')
+        if version == 1:
+            identity = self.db.execute("SELECT value FROM metadata WHERE key='project_id'").fetchone()
+            if identity is None or identity[0] != project.id:
+                self.db.close(); raise ValueError('harness ledger belongs to a different project')
+        self.db.executescript('''
+        CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT);
+        CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, key TEXT UNIQUE, input TEXT,
+          deps TEXT, state TEXT, not_before REAL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY, task TEXT, started REAL,
+          finished REAL, queue_ms REAL, worker_key TEXT, state TEXT, metrics TEXT, wave INTEGER);
+        CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, task TEXT, kind TEXT, evidence TEXT);
+        CREATE TABLE IF NOT EXISTS waves(id INTEGER PRIMARY KEY, started REAL, finished REAL, elapsed_ms REAL, slots INTEGER);
+        CREATE TABLE IF NOT EXISTS control(key TEXT PRIMARY KEY, value REAL);
+        INSERT OR IGNORE INTO control(key,value) VALUES('next_admission',0);
+        PRAGMA user_version=1;
+        ''')
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO metadata(key,value) VALUES('project_id',?)", (project.id,))
+
+    def close(self): self.db.close()
+
+    @contextmanager
+    def lock(self):
+        with self.path.with_suffix('.lock').open('a') as f:
+            try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError: raise ValueError('harness already owned by another coordinator')
+            try: yield
+            finally: fcntl.flock(f, fcntl.LOCK_UN)
+
+    def add(self, manifest):
+        require(isinstance(manifest, list) and 0 < len(manifest) <= 256, '1..256 explicit tasks required')
+        ids = [r.get('id') for r in manifest]
+        require(all(isinstance(x, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,80}', x) for x in ids)
+                and len(set(ids)) == len(ids), 'distinct opaque task IDs required')
+        proposed = {}
+        for row in manifest:
+            require(set(row) == {'id', 'input', 'depends_on'}, 'task manifest fields')
+            deps = row['depends_on']
+            require(isinstance(deps, list) and all(isinstance(x, str) and x in ids and x != row['id'] for x in deps)
+                    and len(set(deps)) == len(deps), 'dependencies must be distinct manifest tasks')
+            read_ref(self.project, row['input'])
+            proposed[row['id']] = row
+        visited, active = set(), set()
+        def visit(key):
+            require(key not in active, 'cyclic harness dependencies')
+            if key in visited: return
+            active.add(key)
+            for dep in proposed[key]['depends_on']: visit(dep)
+            active.remove(key); visited.add(key)
+        for key in ids: visit(key)
+        with self.lock(), self.db:
+            for row in manifest:
+                key = digest([self.project.id, row['input']['sha256'], sorted(row['depends_on'])])
+                old = self.db.execute('SELECT * FROM tasks WHERE id=?', (row['id'],)).fetchone()
+                if old:
+                    require(old['key'] == key and json.loads(old['input']) == row['input'], 'task ID changed; keep immutable manifest')
+                    continue
+                require(not self.db.execute('SELECT id FROM tasks WHERE key=?', (key,)).fetchone(),
+                        'duplicate exact work under another ID; inspect existing outcome')
+                self.db.execute('INSERT INTO tasks(id,key,input,deps,state) VALUES(?,?,?,?,?)',
+                                (row['id'], key, json.dumps(row['input']), json.dumps(row['depends_on']), 'queued'))
+
+    def normalize(self, row, receipt):
+        required = {'task_key', 'state', 'author', 'provider_receipt', 'finish_reason', 'http_status',
+                    'usage', 'result', 'retry_after_seconds', 'model_input_bytes', 'request_sha256', 'provider', 'model'}
+        require(isinstance(receipt, dict) and set(receipt) == required and receipt['task_key'] == row['key'], 'invalid worker receipt binding')
+        require(receipt['state'] in STATES, 'worker cannot approve quality or native stages')
+        require(receipt['author'] is None or isinstance(receipt['author'], str) and receipt['author'].strip()
+                and len(receipt['author']) <= 160 and receipt['author'].isprintable(), 'actual author identity or null required')
+        for field in ('provider_receipt', 'finish_reason', 'provider', 'model'):
+            value = receipt[field]
+            require(value is None or (isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_./:-]{1,160}', value)), 'opaque receipt identifiers only')
+        require(receipt['http_status'] is None or type(receipt['http_status']) is int and 100 <= receipt['http_status'] <= 599, 'invalid HTTP status')
+        require(receipt['retry_after_seconds'] is None or number(receipt['retry_after_seconds']), 'invalid retry interval')
+        for field in ('model_input_bytes',):
+            require(receipt[field] is None or type(receipt[field]) is int and receipt[field] >= 0, 'actual model byte count or null')
+        require(receipt['request_sha256'] is None or isinstance(receipt['request_sha256'], str) and re.fullmatch('[a-f0-9]{64}', receipt['request_sha256']), 'actual request SHA or null')
+        usage = receipt['usage']
+        require(isinstance(usage, dict) and set(usage) == set(USAGE)
+                and all(v is None or type(v) is int and v >= 0 for v in usage.values()), 'actual usage or explicit null fields')
+        require(usage['input_tokens'] is None or usage['cache_read_tokens'] is None or usage['cache_read_tokens'] <= usage['input_tokens'], 'cache tokens are an input subset')
+        require(usage['output_tokens'] is None or usage['reasoning_tokens'] is None or usage['reasoning_tokens'] <= usage['output_tokens'], 'reasoning tokens are an output subset')
+        state = receipt['state']; status = receipt['http_status']; finish = receipt['finish_reason']
+        # These transport outcomes cannot become a usable candidate, even with JSON.
+        if status in (408, 504, 524): state = 'unknown'
+        elif status in (401, 403): state = 'denied'
+        elif status == 429: state = 'rate_limited'
+        elif status is not None and status >= 400: state = 'unknown'
+        elif finish == 'length': state = 'truncated'
+        elif finish == 'tool_calls': state = 'invalid_output'
+        result_bytes = None
+        if state == 'candidate':
+            require(receipt['author'] and finish == 'stop' and receipt['result'] is not None, 'candidate needs actual author/result and stop finish')
+            result_bytes = len(read_ref(self.project, receipt['result']))
+        error_class = {'unknown':'provider_unknown', 'denied':'explicit_denial', 'rate_limited':'rate_limit',
+                       'truncated':'output_length', 'invalid_output':'invalid_output'}.get(state)
+        if status in (408, 504, 524): error_class = 'http_timeout_unknown'
+        return state, dict(receipt, state=state, result_bytes=result_bytes, error_class=error_class)
+
+    def run(self, worker, worker_key, *, slots=3, interval=0):
+        require(type(slots) is int and 1 <= slots <= 3 and number(interval), 'bounded slots 1..3 and nonnegative start interval required')
+        require(isinstance(worker_key, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,160}', worker_key), 'opaque worker identity required')
+        with self.lock(), ThreadPoolExecutor(max_workers=slots) as pool:
+            # A prior coordinator lost ownership before recording completion. Never
+            # rerun its potentially still in-flight provider work on restart.
+            with self.db:
+                interrupted = json.dumps(dict(error_class='coordinator_interrupted',usage={k:None for k in USAGE}))
+                self.db.execute("UPDATE attempts SET state='unknown',finished=?,metrics=? WHERE state='running'", (time.time(), interrupted))
+                self.db.execute("UPDATE tasks SET state='unknown' WHERE state='running'")
+                wave = self.db.execute('INSERT INTO waves(started,slots) VALUES(?,?)', (time.time(), slots)).lastrowid
+            wave_start = time.monotonic()
+            pending, eligible_since, last_start = {}, {}, -float('inf')
+            while True:
+                rows = list(self.db.execute('SELECT * FROM tasks ORDER BY rowid'))
+                states = {r['id']: r['state'] for r in rows}
+                cooldown = self.db.execute("SELECT value FROM control WHERE key='next_admission'").fetchone()[0]
+                ready = [r for r in rows if r['state'] == 'queued' and r['not_before'] <= time.time()
+                         and cooldown <= time.time() and all(states[d] == 'accepted' for d in json.loads(r['deps']))]
+                for row in ready: eligible_since.setdefault(row['id'], time.monotonic())
+                for row in ready:
+                    if len(pending) >= slots or time.monotonic()-last_start < interval: break
+                    for dep in json.loads(row['deps']):
+                        self.checked_candidate(next(r for r in rows if r['id'] == dep))
+                    payload = read_ref(self.project, json.loads(row['input']))
+                    request = dict(task_id=row['id'], task_key=row['key'], payload=json.loads(payload))
+                    now = time.time(); started = time.monotonic()
+                    with self.db:
+                        cursor = self.db.execute('INSERT INTO attempts(task,started,queue_ms,worker_key,state,wave) VALUES(?,?,?,?,?,?)',
+                            (row['id'], now, (started-eligible_since[row['id']])*1000, worker_key, 'running', wave))
+                        self.db.execute("UPDATE tasks SET state='running' WHERE id=?", (row['id'],))
+                    def execute(request=request):
+                        try: return True, worker(request)
+                        except subprocess.TimeoutExpired: return False, 'worker_timeout'
+                        except ValueError: return False, 'worker_validation_error'
+                        except Exception: return False, 'worker_exception'  # Never log secret-bearing exception text.
+                    future = pool.submit(execute)
+                    pending[future] = (row, cursor.lastrowid, started, len(payload)); last_start = started
+                if not pending:
+                    if ready and interval: time.sleep(min(.05, interval)); continue
+                    break  # Blocked dependencies and future rate limit deadlines remain checkpoints.
+                done, _ = wait(pending, timeout=.05, return_when=FIRST_COMPLETED)
+                for future in done:
+                    row, attempt, started, input_bytes = pending.pop(future)
+                    ok, response = future.result()
+                    try:
+                        if ok: state, metrics = self.normalize(row, response)
+                        else: state, metrics = 'unknown', dict(error_class=response,usage={k:None for k in USAGE})
+                    except (ValueError, KeyError, TypeError, OSError):
+                        state, metrics = 'unknown', dict(error_class='worker_receipt_unverified', usage={k:None for k in USAGE})
+                    metrics.update(elapsed_ms=(time.monotonic()-started)*1000, input_file_bytes=input_bytes)
+                    with self.db:
+                        self.db.execute('UPDATE attempts SET state=?,finished=?,metrics=? WHERE id=?',
+                                        (state, time.time(), json.dumps(metrics), attempt))
+                        deadline = time.time() + (metrics.get('retry_after_seconds') or 0) if state == 'rate_limited' else 0
+                        self.db.execute('UPDATE tasks SET state=?,not_before=? WHERE id=?', (state, deadline, row['id']))
+                        if state == 'rate_limited':
+                            self.db.execute("UPDATE control SET value=max(value,?) WHERE key='next_admission'", (deadline,))
+            with self.db:
+                self.db.execute('UPDATE waves SET finished=?,elapsed_ms=? WHERE id=?',
+                                (time.time(), (time.monotonic()-wave_start)*1000, wave))
+        return self.report()
+
+    def review(self, task, reviewer, decision, evidence):
+        require(decision in ('accepted', 'rejected') and isinstance(reviewer, str) and reviewer.strip(), 'explicit independent work-unit review required')
+        read_ref(self.project, evidence)
+        with self.lock(), self.db:
+            row = self.db.execute('SELECT * FROM tasks WHERE id=?', (task,)).fetchone()
+            require(row is not None and row['state'] == 'candidate', 'review only a completed candidate')
+            metrics = self.checked_candidate(row)
+            require(reviewer.strip().casefold() != metrics['author'].strip().casefold(), 'independent reviewer must differ from author')
+            self.db.execute('UPDATE tasks SET state=? WHERE id=?', (decision, task))
+            self.db.execute('INSERT INTO events(task,kind,evidence) VALUES(?,?,?)', (task, decision, json.dumps(dict(reviewer=reviewer,reference=evidence))))
+
+    def checked_candidate(self, row):
+        read_ref(self.project, json.loads(row['input']))
+        last = self.db.execute('SELECT metrics FROM attempts WHERE task=? ORDER BY id DESC LIMIT 1', (row['id'],)).fetchone()
+        metrics = json.loads(last['metrics'])
+        read_ref(self.project, metrics['result'])
+        if row['state'] == 'accepted':
+            review = self.db.execute("SELECT evidence FROM events WHERE task=? AND kind='accepted' ORDER BY id DESC LIMIT 1", (row['id'],)).fetchone()
+            require(review is not None, 'accepted work lacks independent evidence')
+            read_ref(self.project, json.loads(review['evidence'])['reference'])
+        return metrics
+
+    def resolve(self, task, evidence):
+        receipt = json.loads(read_ref(self.project, evidence, 16384))
+        with self.lock(), self.db:
+            row = self.db.execute('SELECT * FROM tasks WHERE id=?', (task,)).fetchone()
+            require(row is not None and row['state'] == 'unknown', 'external resolution only for an unknown attempt')
+            state, metrics = self.normalize(row, receipt)
+            require(state != 'unknown' and metrics['provider_receipt'] and metrics['request_sha256'],
+                    'resolution needs an actual terminal provider receipt and request SHA; otherwise remain unknown')
+            last = self.db.execute('SELECT * FROM attempts WHERE task=? ORDER BY id DESC LIMIT 1', (task,)).fetchone()
+            old = json.loads(last['metrics'] or '{}')
+            if old.get('request_sha256'):
+                require(old['request_sha256'] == metrics['request_sha256'], 'resolution request SHA changed')
+            merged = dict(old, **metrics)
+            merged['resolved_after_unknown'] = True
+            self.db.execute('UPDATE attempts SET state=?,metrics=? WHERE id=?', (state, json.dumps(merged), last['id']))
+            deadline = time.time() + (metrics.get('retry_after_seconds') or 0) if state == 'rate_limited' else 0
+            self.db.execute('UPDATE tasks SET state=?,not_before=? WHERE id=?', (state, deadline, task))
+            if state == 'rate_limited':
+                self.db.execute("UPDATE control SET value=max(value,?) WHERE key='next_admission'", (deadline,))
+            self.db.execute('INSERT INTO events(task,kind,evidence) VALUES(?,?,?)', (task, 'external_resolution', json.dumps(evidence)))
+
+    def retry(self, task, evidence):
+        read_ref(self.project, evidence)
+        with self.lock(), self.db:
+            row = self.db.execute('SELECT * FROM tasks WHERE id=?', (task,)).fetchone()
+            require(row is not None and row['state'] in ('rate_limited', 'truncated', 'invalid_output', 'rejected'),
+                    'only explicit known completed failures can retry; unknown/running/denied/accepted stay held')
+            self.db.execute("UPDATE tasks SET state='queued' WHERE id=?", (task,))
+            self.db.execute('INSERT INTO events(task,kind,evidence) VALUES(?,?,?)', (task, 'explicit_retry', json.dumps(evidence)))
+
+    def report(self, detail_limit=6):
+        require(type(detail_limit) is int and 1 <= detail_limit <= 32, 'report detail bound 1..32 required')
+        tasks = [dict(r) for r in self.db.execute('SELECT id,key,state,not_before,deps FROM tasks ORDER BY id')]
+        for task in tasks: task['depends_on'] = json.loads(task.pop('deps'))
+        for row in self.db.execute("SELECT * FROM tasks WHERE state='accepted'"):
+            self.checked_candidate(row)  # Stale accepted work cannot feed a dependency or reported denominator.
+        rows = [dict(r) for r in self.db.execute('SELECT task,started,finished,queue_ms,state,worker_key,metrics,wave FROM attempts ORDER BY id')]
+        totals = {}
+        for key in USAGE:
+            values = [json.loads(r['metrics'] or '{}').get('usage', {}).get(key) for r in rows]
+            totals[key] = dict(known_subtotal=sum(v for v in values if v is not None), unknown_attempts=sum(v is None for v in values))
+        accepted = sum(t['state'] == 'accepted' for t in tasks)
+        for row in rows:
+            m = json.loads(row.pop('metrics') or '{}')
+            row['metrics'] = {k:v for k,v in m.items() if k not in ('result', 'author')}
+        waves = [dict(r) for r in self.db.execute('SELECT * FROM waves ORDER BY id')]
+        for wave in waves:
+            occupied = sum(r['metrics'].get('elapsed_ms', 0) for r in rows if r['wave'] == wave['id'])
+            wave['worker_slot_occupancy'] = occupied/(wave['slots']*wave['elapsed_ms']) if wave['elapsed_ms'] else None
+        events = [dict(r) for r in self.db.execute('SELECT task,kind FROM events ORDER BY id')]
+        counts = {state:sum(t['state']==state for t in tasks) for state in sorted({t['state'] for t in tasks})}
+        return dict(version='task-harness-report/1', status='work_unit_metrics_NOT_native_approval', tasks=tasks[:detail_limit],
+                    attempts=rows[-detail_limit:], waves=waves[-detail_limit:], events=events[-detail_limit:],
+                    counts=dict(tasks=len(tasks),attempts=len(rows),states=counts),
+                    omitted={k:max(0,len(v)-detail_limit) for k,v in dict(tasks=tasks,attempts=rows,waves=waves,events=events).items()},
+                    accepted_units=accepted, usage=totals,
+                    next_admission_at=self.db.execute("SELECT value FROM control WHERE key='next_admission'").fetchone()[0],
+                    tokens_per_accepted_unit={k:(v['known_subtotal']/accepted if accepted and not v['unknown_attempts'] else None) for k,v in totals.items()})
+
+
+def command_worker(argv, timeout):
+    require(isinstance(argv, list) and argv and all(isinstance(x, str) and x for x in argv) and number(timeout) and timeout > 0, 'explicit worker argv and positive timeout required')
+    def execute(request):
+        # Private bounded stdout; stderr never copied into shared metrics.
+        with tempfile.TemporaryFile() as output:
+            completed = subprocess.run(argv, input=json.dumps(request).encode(), stdout=output,
+                                       stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+            require(completed.returncode == 0 and output.tell() <= 16384, 'worker failed or oversized receipt; outcome unknown')
+            output.seek(0); return json.loads(output.read())
+    return execute
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('command', choices=['add', 'run', 'report', 'review', 'retry', 'resolve']); p.add_argument('--project', required=True)
+    p.add_argument('--manifest'); p.add_argument('--worker-argv'); p.add_argument('--timeout', type=float, default=180)
+    p.add_argument('--slots', type=int, default=3); p.add_argument('--interval', type=float, default=0)
+    p.add_argument('--detail-limit', type=int, default=6)
+    p.add_argument('--task'); p.add_argument('--evidence'); p.add_argument('--reviewer'); p.add_argument('--decision', choices=['accepted','rejected'])
+    a = p.parse_args(); project = Project(a.project); h = Harness(project)
+    try:
+        if a.command == 'add': h.add(read_json(local_path(project.root, a.manifest)))
+        elif a.command == 'run':
+            config = read_json(local_path(project.root, a.worker_argv))
+            require(isinstance(config, dict) and set(config) == {'argv', 'files'} and isinstance(config['files'], list)
+                    and 0 < len(config['files']) <= 8, 'worker config requires argv and 1..8 exact code/config file refs')
+            for ref in config['files']: read_ref(project, ref)
+            runner = command_worker(config['argv'], a.timeout)
+            def bound_worker(request):
+                for ref in config['files']: read_ref(project, ref)
+                return runner(request)
+            h.run(bound_worker, digest(config), slots=a.slots, interval=a.interval)
+        elif a.command == 'review': h.review(a.task, a.reviewer, a.decision, read_json(local_path(project.root, a.evidence)))
+        elif a.command == 'retry': h.retry(a.task, read_json(local_path(project.root, a.evidence)))
+        elif a.command == 'resolve': h.resolve(a.task, read_json(local_path(project.root, a.evidence)))
+        print(json.dumps(h.report(a.detail_limit)))
+    finally: h.close()
+
+
+if __name__ == '__main__': main()

@@ -2,6 +2,9 @@
 import copy
 import json
 import unittest
+import io
+from contextlib import redirect_stdout
+from unittest.mock import patch
 import test_precast as fixture
 from pipeline_contract import read_json, write_json, sha256
 from preproduction import BODY_KEYS, analysis_path
@@ -86,3 +89,25 @@ class SourceTaskTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stale'): tasks.assemble(self.project, self.chapter, self.refs)
         path.write_text('x'*12001)
         with self.assertRaisesRegex(ValueError, '12000'): tasks.prepare(self.project, self.chapter)
+
+    def test_cli_exports_individual_exact_tasks_and_rolling_harness_can_assemble(self):
+        self.setup_parts()
+        argv=['source_tasks.py','prepare','--project',str(self.book.config),'--chapter','arrival','--output','export-pack.json']
+        with patch('sys.argv',argv),redirect_stdout(io.StringIO()):tasks.main()
+        from task_harness import Harness,USAGE
+        h=Harness(self.project);self.addCleanup(h.close)
+        manifest=read_json(self.book.root/'export-pack.manifest.json');h.add(manifest)
+        refs=[]
+        def worker(request):
+            task=request['payload'];path=self.book.root/(task['group']+'-delegated.json')
+            write_json(path,dict(task_key=task['task_key'],author='synthetic-writer',result={k:self.body[k] for k in task['fields'] if k in self.body}))
+            ref=dict(path=path.name,sha256=sha256(path.read_bytes()));refs.append(ref)
+            return dict(task_key=request['task_key'],state='candidate',author='synthetic-writer',provider='offline',model='fixture',
+                provider_receipt='fixture',finish_reason='stop',http_status=200,usage={k:None for k in USAGE},result=ref,
+                retry_after_seconds=None,model_input_bytes=None,request_sha256=None)
+        report=h.run(worker,'offline-integration',slots=3)
+        self.assertEqual(len(report['attempts']),3);self.assertEqual(report['accepted_units'],0)
+        request,provenance=tasks.assemble(self.project,self.chapter,refs)
+        self.assertEqual(request['body'],self.body);self.assertFalse(provenance['native_ready'])
+        self.run_step('source','arrival',request)
+        with patch('sys.argv',argv),self.assertRaisesRegex(ValueError,'already exists'):tasks.main()

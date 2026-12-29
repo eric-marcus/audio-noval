@@ -8,6 +8,8 @@ python tools/source_tasks.py prepare --project project.json --chapter chapter-11
 
 The pack has three independently executable tasks: people (characters/pronunciations), scenes (beats with native scene/span semantics), and continuity (summary/threads/uncertainties/optional closing_state). Each task has only its field schema plus transitively needed definitions, focused instructions and the same exact numbered local source. No macro, other chapters or history are injected. Source is <=12000 numbered characters, each full prompt <=24000 characters and <=72000 UTF-8 bytes. Exceeding any bound holds, never truncates or silently breaks a source line. This is field decomposition, **not** chronological source chunking. Very long chapters need separate justified handling; no generic safe chunk merge is claimed.
 
+Preparation also writes individual immutable task files and a `.manifest.json` compatible with the optional [rolling task harness](TASK_HARNESS.md). The harness executes an explicit authorized external worker, never selects or calls a provider itself. Each worker receives one field task, not the whole pack; preserve inner source-task and outer scheduling keys separately. Native assembly/review remains unchanged.
+
 Dot delegates the exact `task.prompt` to the authorized source-facing writer, retaining raw request/response and actual usage/outcome receipts separately. No task may access extra source or infer identities. Use one actual author identity across all parts: current native independent review supports one author, so a composite string must not conceal multiple authors from its self-review check. Each response file has exactly:
 
 ```json

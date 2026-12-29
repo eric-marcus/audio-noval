@@ -77,7 +77,9 @@ def prepare(project, chapter):
 
 def checked(project, ref):
     require(isinstance(ref, dict) and set(ref) == {'path', 'sha256'}, 'exact local response reference required')
-    raw = local_path(project.root, ref['path']).read_bytes()
+    path = local_path(project.root, ref['path'])
+    require(path.stat().st_size <= 512000, 'oversized field response')
+    raw = path.read_bytes()
     require(len(raw) <= 512000 and sha256(raw) == ref['sha256'], 'oversized or changed field response')
     return json.loads(raw)
 
@@ -123,7 +125,15 @@ def main():
     out = local_path(project.root, args.output)
     require(not out.exists(), 'output already exists; choose a new immutable proposal path')
     if args.command == 'prepare':
-        data = prepare(project, chapter); write_json(out, data)
+        data = prepare(project, chapter)
+        task_dir = out.with_suffix('.tasks'); manifest_path = out.with_suffix('.manifest.json')
+        require(not task_dir.exists() and not manifest_path.exists(), 'task export already exists; choose a new path')
+        manifest = []
+        for task in data['tasks']:
+            path = task_dir / (task['group'] + '.json'); write_json(path, task)
+            manifest.append(dict(id='source-'+task['task_key'][:16],
+                input=dict(path=path.relative_to(project.root).as_posix(),sha256=sha256(path.read_bytes())), depends_on=[]))
+        write_json(manifest_path, manifest); write_json(out, data)
     else:
         require(args.responses, '--responses required')
         data, provenance = assemble(project, chapter, read_json(local_path(project.root, args.responses)))
