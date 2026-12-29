@@ -1,5 +1,7 @@
 # 从小说原文形成 Final Bible
 
+全书宏观阅读与局部编剧分工可显式使用 [宏观 Bible 路径](MACRO_BIBLE.md)。它先独立审核全书理解，再真实试镜及批准 Bible，逐章原生审核在正式编剧前按需完成。下文保留默认逐章输入路径。
+
 长篇正式制作参见 [V5.1 逐章审核](DIRECTOR_RECONCILE.md)。可从指定章节启用，预分析可并行，接纳必须按序。
 
 本页描述正式制作的前置：从原文逐章提取人物、关系、情绪和声音画像，再由人确认。书可以没有卷；只有真实卷需要卷级分析，可另按章节范围汇总弧光。首章技术测试使用 [audiobook-test](../skills/audiobook-test/SKILL.md)，不要求先分析整书或创建 Bible；模式对照见 [WORKFLOWS.md](WORKFLOWS.md)。

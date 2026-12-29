@@ -9,6 +9,7 @@
 - 新建：仓库根目录支持多本书，各自独立目录。推荐 `python tools/audiobook.py init-book --id <项目ID> --title <书名>`，在 `books/<项目ID>/` 建 `project.json`、`sources/` 和 `artifacts/`；也可用 `python tools/audiobook.py init <目录> --id <项目ID> --title <书名>` 在任意目录建独立项目。后续命令用 `--project books/<项目ID>/project.json` 指向对应书，各书的原文、剧本、分析和结果互不串文件。
 - 通用 skill 集：`skills/audiobook-intake/SKILL.md` 接入原文，`skills/audiobook-test/SKILL.md` 首章技术测试，`skills/audiobook-production/SKILL.md` 编排正式制作；剧本编辑复核与渲染/试听审查分别走 `skills/audiobook-script-generic/SKILL.md`、`skills/audiobook-render-generic/SKILL.md`。接入新书时不得制造卷目录、占位 Bible、假批准或专用适配脚本。
 - 原文接入：完整 TXT 用 `split-source` 预演，再 `--apply` 无损拆章；已有章节目录用 `index-sources`。单层目录和拆章结果没有卷字段，只在真实卷目录下设置卷信息；前言与章内作者感言保留来源，编剧前核定朗读范围。
+- 宏观阅读分工可显式设置 `preproduction.basis=macro`，按 [宏观 Bible](docs/MACRO_BIBLE.md) 先独立审核全书理解、真实试镜并批准 Bible，再由源文编剧按需完成原生逐章审核。不得伪造宏观阅读、审核或试听证据；旧逐章路径保持默认。
 - 正式制作前置：`analyze` 逐章提取带原文证据的情节、人物状态和声音画像 → 真实卷用 `summarize-volume`、章节范围可选 `summarize-range` → `build-bible --director-model --event-chain`（先预演及预算确认）生成事件驱动草稿及选声表 → `outline-review` 审定 → AI 自主真实试镜评估选声（人工可选覆盖）→ `approve-bible` 锁定声音。无卷 Bible 的 `volumes` 为空，范围资料不伪装成卷。详见 `docs/PREPRODUCTION.md`。
 - 技术测试用 `set-workflow --mode test --from-chapter <ID> --to-chapter <ID>` 限定最多两章；可导入有推荐依据的自动选声，跳过完整 Bible/风格试制/批量审批，复用通用编辑和增量渲染。固定 `s3-pro-free`，不切付费模型。测试标记写入 plan/run，不能晋升或交付；转正式模式后按已批准 Bible 重新复核导入。不要用 `preproduction.required=false` 或虚构审核数据绕过流程。
 - 新建项目默认正式模式，要求已确认的 Final Bible 才能编剧；正式角色音色 ID 来自确认的选声，测试角色音色 ID 可来自真实推荐，不由分析模型编造。原文或上游分析变更会使旧 Bible 失效，正式剧本同时绑定 Bible SHA。

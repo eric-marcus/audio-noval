@@ -150,6 +150,9 @@ class Project:
         _bible, bible_sha = approved_bible(self)
         if bible_sha is not None and plan.get("bible_sha256") != bible_sha:
             raise ValueError("plan is not based on the currently approved Final Bible")
+        from macro_bible import enabled, local_ref
+        if enabled(self) and plan.get("local_analysis") != local_ref(self, chapter):
+            raise ValueError("plan local analysis changed or missing")
         raw, source = self.source(chapter)
         expected = {"project_id": self.id, "chapter_id": chapter["id"], "language": self.data["language"],
                     "source": {"path": chapter["source"], "sha256": sha256(raw)}}
@@ -185,7 +188,7 @@ class Project:
         doc = None
         if required(self, chapter) or analysis_path(self, "chapter", chapter["id"]).exists():
             # approved_bible already verified the exact input bytes, including the prefix.
-            doc, _ = load_chapter(self, chapter, check_memory=bible_sha is None)
+            doc, _ = load_chapter(self, chapter, check_memory=bible_sha is None or self.data.get("preproduction", {}).get("basis") == "macro")
         if doc is not None or title_line is not None:
             validate_voices(doc if doc is not None else {"beats": []}, source, plan, self.aliases,
                             source_title_line=title_line, checkpoint_window=checkpoint_window)
@@ -210,6 +213,9 @@ class Project:
             result["source_title_line"] = chapter["source_title_line"]
         if bible_sha:
             result["bible_sha256"] = bible_sha
+        from macro_bible import enabled, local_ref
+        if enabled(self):
+            result["local_analysis"] = local_ref(self, chapter)
         from source_ingest import guard, test_mode
         guard(self, chapter)
         if test_mode(self):

@@ -45,6 +45,9 @@ def director_packet(project, members, budget, outline=None):
     candidates = []
     if outline:
         arc = read_json(checked_ref(project, outline))
+        if arc.get("schema_version") == "macro/1":
+            from artistic_brief import current
+            candidates.append({"kind": "book_direction", **current(project)["macro"]})
         if "interpretation" in arc:
             body = read_json(checked_ref(project, arc["interpretation"]))["body"]
             if arc["schema_version"] == "3.0":
@@ -79,7 +82,8 @@ def director_packet(project, members, budget, outline=None):
                 packet["references"].pop()
     from preproduction import analysis_path, ranges
     ids = {c["id"] for c in members}
-    for identity, chapters in ranges(project).items():
+    from macro_bible import enabled
+    for identity, chapters in ({} if enabled(project) else ranges(project)).items():
         if ids.intersection(c["id"] for c in chapters):
             path = analysis_path(project, "range", identity)
             doc = read_json(path)

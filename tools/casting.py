@@ -126,6 +126,9 @@ def overlaps(first, second):
 
 
 def chapter_cast(project, chapters, full=False):
+    from macro_bible import enabled, chapter_cast as macro_cast
+    if enabled(project):
+        return macro_cast(project)
     roles = {"narrator": {"profiles": ["Sustained narration with clear phrasing and differentiated scene tension"],
                           "evidence": [], "states": []}}
     proposed_aliases = {}

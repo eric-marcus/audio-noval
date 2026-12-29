@@ -75,6 +75,8 @@ def signature(project):
         data["voice_catalog"] = project.data["voice_catalog"]
     if project.data.get("preproduction", {}).get("semantic_review_from"):
         data["semantic_review_from"] = project.data["preproduction"]["semantic_review_from"]
+    if "basis" in project.data.get("preproduction", {}):
+        data["basis"] = project.data["preproduction"]["basis"]
     if project.data.get("preproduction", {}).get("ranges"):
         data["ranges"] = project.data["preproduction"]["ranges"]
     return sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode())
@@ -605,6 +607,11 @@ def markdown(bible):
 
 
 def build(project, args, result):
+    from macro_bible import enabled, build as macro_build
+    if enabled(project) or getattr(args, "macro_input", None):
+        if not enabled(project) or not getattr(args, "macro_input", None):
+            raise ValueError("macro Bible requires explicit basis=macro and --macro-input")
+        return macro_build(project, args, result)
     if getattr(args, "event_chain", False) and not args.director_model:
         raise ValueError("--event-chain requires --director-model")
     if getattr(args, "event_feedback", "") and (not getattr(args, "event_chain", False)
@@ -722,6 +729,9 @@ def publish_draft(project, bible, result, force):
 
 def validate_bible(project, bible):
     validate_schema(bible, "bible")
+    from macro_bible import enabled, validate_bible as validate_macro
+    if enabled(project) or bible.get("basis") == "macro":
+        return validate_macro(project, bible)
     if bible["project_id"] != project.id or bible["production_sha256"] != signature(project):
         raise ValueError("bible does not match current project settings; rebuild it")
     if "outline" in bible:
@@ -767,14 +777,18 @@ def approve(project, args, result):
     if bible["status"] != "draft":
         raise ValueError("bible is already approved; rebuild a draft to revise casting")
     outline = read_json(local_path(project.root, bible["outline"]["path"]))
-    if outline["schema_version"] != "3.0":
-        raise ValueError("outline-review approval required before locking voices")
-    from director_profiles import validate_profiles
-    validate_profiles(project, outline["profiles"], bible["inputs"], full=True)
+    macro = bible.get("basis") == "macro"
+    if not macro:
+        if outline["schema_version"] != "3.0":
+            raise ValueError("outline-review approval required before locking voices")
+        from director_profiles import validate_profiles
+        validate_profiles(project, outline["profiles"], bible["inputs"], full=True)
     casting = read_json(local_path(project.root, args.input))
     validate_schema(casting, "casting")
     if casting["project_id"] != project.id or casting["bible_sha256"] != sha256(path.read_bytes()):
         raise ValueError("casting approval is not for the current bible SHA")
+    if macro and (casting.get("method") != "autonomous" or casting["aliases"] or set(casting["voices"]) != set(outline["roles"])):
+        raise ValueError("macro Bible requires native audio-reviewed autonomous casting for its exact roles")
     decision_ref = None
     if casting.get("method") == "autonomous":
         from autonomous_casting import validate_approval
@@ -815,10 +829,12 @@ def approve(project, args, result):
 
 def approved_bible(project):
     from source_ingest import guard, test_mode
+    settings = project.data.get("preproduction", {})
+    if settings.get("basis") == "macro" and (test_mode(project) or not settings.get("required")):
+        raise ValueError("macro Bible basis requires formal production with required=true")
     if test_mode(project):
         guard(project)
         return None, None
-    settings = project.data.get("preproduction", {})
     if not settings.get("required", False):
         return None, None
     path = bible_path(project)

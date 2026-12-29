@@ -66,13 +66,13 @@ class ContextBuilder:
         # Publication validates it again after the model calls finish.
         self.bible, self.bible_sha = approved_bible(project) if load_bible else (None, None)
         outline = (self.bible or {}).get("outline")
-        self.directed = False
+        self.directed = (self.bible or {}).get("basis") == "macro"
         self.scene_notes = {}
         self.performance_guidance = []
         self.event_chain = None
         self.event_chain_ref = None
         self.event_notes = None
-        if outline:
+        if outline and (self.bible or {}).get("basis") != "macro":
             from director_synthesis import checked
             outline = checked(project, outline)
             version = outline["schema_version"]
@@ -94,10 +94,18 @@ class ContextBuilder:
             from source_ingest import test_mode
             if not test_mode(self.project) or not analysis_path(self.project, "chapter", chapter["id"]).exists():
                 return None
+        if (self.bible or {}).get("basis") == "macro":
+            from macro_bible import local_ref
+            current_ref = local_ref(self.project, chapter)
+            if chapter["id"] in self.analysis_refs and self.analysis_refs[chapter["id"]] != current_ref:
+                raise ValueError("local analysis changed during context preparation")
         chapter_id = chapter["id"]
         if chapter_id not in self.documents:
             self.documents[chapter_id], self.analysis_refs[chapter_id] = load_chapter(
-                self.project, chapter, check_memory=self.bible_sha is None)
+                self.project, chapter, check_memory=self.bible_sha is None or (self.bible or {}).get("basis") == "macro")
+            if (self.bible or {}).get("basis") == "macro":
+                from director_reading import proposals
+                self.scene_notes.update(proposals({chapter_id: self.documents[chapter_id]}))
         return self.documents[chapter_id]
 
     def source_window(self, chapter, start, end):
@@ -220,6 +228,8 @@ class ContextBuilder:
             + "RULES\n" + compact(required_rules) + "\nSPEAKERS\n" + compact(sorted(active))
             + "\nALIASES\n" + compact(selected_aliases) + "\n"
         )
+        if (self.bible or {}).get("basis") == "macro":
+            header += "LOCAL ANALYSIS SHA: " + self.analysis_refs[chapter["id"]]["sha256"] + "\n"
         if self.event_notes:
             header += ("Apply event_context only starting at its start_line. "
                        "Keep the known situation and goals within the visible source.\n")
@@ -308,6 +318,8 @@ class ContextBuilder:
             "support": selected, "omitted": omitted,
             "references": references[:self.budget["max_references"]], "prompt_sha256": sha256(prompt.encode()),
         }
+        if (self.bible or {}).get("basis") == "macro":
+            packet["local_analysis"] = self.analysis_refs[chapter["id"]]
         if artistic_ref:
             packet["artistic_brief"] = artistic_ref
         if hints:

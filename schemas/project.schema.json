@@ -62,6 +62,7 @@
                      "ranges": {"type": "array", "items": {"type": "object", "additionalProperties": false,
                        "required": ["id", "from_chapter", "to_chapter"], "properties": {
                          "id": {"$ref": "#/$defs/id"}, "from_chapter": {"$ref": "#/$defs/id"}, "to_chapter": {"$ref": "#/$defs/id"}}}},
+                     "basis": {"enum": ["chapter", "macro"]},
                      "bible_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
     },
     "rules": {"type": "array", "items": {"type": "string", "minLength": 1}},

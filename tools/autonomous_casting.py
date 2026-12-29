@@ -311,11 +311,17 @@ def build_plan(project, catalog_path, *, model, candidate_limit, request_limit, 
     pairs={tuple(sorted(pair)) for scene in scenes for pair in itertools.combinations(scene['roles'],2)}
     # Co-scene comparison is mandatory for core pairs, not every minor extra.
     audition_pairs={pair for pair in pairs if set(pair)<=core}
+    macro = outline.get('schema_version') == 'macro/1'
+    if macro:
+        # Sparse audition excerpts cannot establish absence of later co-scenes.
+        # Compare every principal pair and never infer permission to reuse actors.
+        audition_pairs.update(itertools.combinations(sorted(core), 2))
     audition_pairs.update(tuple(sorted(pair)) for group in voice_groups
                           for pair in itertools.combinations(group['roles'], 2))
     audition_pairs=[list(pair) for pair in sorted(audition_pairs)]
     all_pairs=[list(pair) for pair in sorted(pairs)]
-    return {**({'casting_voice_groups': voice_groups} if voice_groups else {}),
+    return {**({'macro_casting': True} if macro else {}),
+            **({'casting_voice_groups': voice_groups} if voice_groups else {}),
             'schema_version':VERSION,'project_id':project.id,'bible_sha256':file_sha256(bible), 'outline':outline_ref,
             'source':sources(project,chapters),'analyses':analyses,'catalog':file_ref(project,catalog_path),
             'language':project.data['language'],'engine':engine,'model':model,'tts_model':s3_free.MODEL,'request':request,
@@ -615,7 +621,7 @@ def execute_plan(project,plan_ref,plan,*,read_only=False):
         return any({name, other} <= set(group['roles']) for group in plan.get('casting_voice_groups', []))
     def conflicts(name,owners,*,allow_shared=False):
         return any((not allow_shared or not shared_actor(name,other)) and (
-            plan['roles'][name]['tier']=='core' or plan['roles'][other]['tier']=='core'
+            plan.get('macro_casting', False) or plan['roles'][name]['tier']=='core' or plan['roles'][other]['tier']=='core'
             or tuple(sorted((name,other))) in all_pairs) for other in owners)
     for name in plan['role_order']:
         role=plan['roles'][name]
@@ -728,7 +734,8 @@ def execute_plan(project,plan_ref,plan,*,read_only=False):
 def _resolved_questions(project,plan):
     bible=read_json(bible_path(project))
     outline=read_json(casting.checked(project,plan['outline'],'reviewed outline'))
-    review=read_json(casting.checked(project,outline['interpretation'],'outline review')).get('review',{})
+    review=(outline['review'] if bible.get('basis')=='macro' else
+            read_json(casting.checked(project,outline['interpretation'],'outline review')).get('review',{}))
     documented=review.get('resolutions',{})
     return [{'issue':q,'decision':documented[q]} for q in issues(bible) if isinstance(documented.get(q),str) and documented[q].strip()]
 

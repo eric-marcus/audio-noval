@@ -342,6 +342,8 @@ def operate(args, project, chapter, result):
                     result["metrics"]["reused_chunks"] += 1
                 else:
                     body = ask(project, args, prompt, f"{project.id}/{chapter['id']} chunk {i}")
+                from macro_bible import verify_contexts
+                verify_contexts(project, chapter, prepared)
                 partial = normalize_body(project, body)
                 from performance_design import check_generated_design
                 check_generated_design(project, partial)
@@ -361,6 +363,8 @@ def operate(args, project, chapter, result):
                         write_json(saved, {"prompt_sha256": packet["prompt_sha256"], "body": partial,
                                            "sha256": sha256(json.dumps(partial, sort_keys=True).encode())})
                 merged.extend(partial["scenes"])
+            from macro_bible import verify_contexts
+            verify_contexts(project, chapter, prepared)
             for i, scene in enumerate(merged, 1):
                 scene["id"] = f"sc{i:02d}"
             body = normalize_body(project, {"title": chapter["title"], "summary": chapter["title"],
@@ -930,6 +934,7 @@ def main(argv=None):
                 cmd.add_argument("--memory-reviewer")
                 cmd.add_argument("--memory-decision-sha256")
         if name == "build-bible":
+            cmd.add_argument("--macro-input", help="reviewed macro/1 whole-book Bible input; requires preproduction.basis=macro")
             cmd.add_argument("--retry-director-node", help="retry only the named uncached node after reviewing its receipt")
             cmd.add_argument("--successor-of", help="previous batch ID for a replacement preview")
             cmd.add_argument("--payoff-limit", type=int, default=40, help="maximum separately reviewed payoff scenes")

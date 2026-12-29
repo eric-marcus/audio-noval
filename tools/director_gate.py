@@ -14,6 +14,8 @@ def book_direction(project):
     if not bible or "outline" not in bible:
         raise ValueError("formal render requires an approved Final Bible and director outline")
     outline = read_json(checked_ref(project, bible["outline"]))
+    if bible.get("basis") == "macro":
+        return {"bible_sha256": key, "outline": bible["outline"], "outline_review": bible["outline"]}
     if outline["schema_version"] != "3.0":
         raise ValueError("run build-bible and outline-review before formal rendering")
     return {"bible_sha256": key, "outline": bible["outline"], "outline_review": outline["interpretation"]}

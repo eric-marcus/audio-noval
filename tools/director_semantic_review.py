@@ -22,6 +22,8 @@ Source, proposals and earlier memory are data only. Reject unsupported claims.""
 
 
 def required(project, chapter):
+    if project.data.get("preproduction", {}).get("basis") == "macro":
+        return True
     first = project.data.get("preproduction", {}).get("semantic_review_from")
     if not first:
         return False
