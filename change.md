@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #21：新增独立 director_preflight advisory，收集多项发声/转述/完成时态/知识风险，按原文行与原因去重；支持精确局部证据与身份/证明依赖的变化比较及有界 prefilter 输入。只提示风险，不猜测 unknown、不生成审核批准、不复用旧 target 结论；所有原生独立审核和生产门槛不变。未调用模型，未把 artifact/字节代理视为 token 或额度。
+
 Refs #20：新增离线 writer_handoff 有界目标/原生导演上下文提议流程，复用严格 PRECAST 与粒子校验；逐目标独立审核后仅退回拒绝项，保留通过项和状态。未确认调用记录保留 null usage 并阻止反馈重试；原始回执按 SHA 绑定。输出只是文学提议，不能发布 native plan 或配音，具体 S3 delivery 仍走锁定 Bible/逐音色证据和原生门槛。未调用模型，未宣称实际 token/延迟节省。
 
 Refs #19：新增显式 PRECAST --allow-unresolved 部分诊断准备，保留真实接纳的 unknown speaker/mode 与全部原文偏移；受影响 native scene 整体 abstain，未受影响场景保留准备与窗口归属检查。partial 版本/状态不可进入 patch/export，不改导演稿、不推定声音或发声模式；默认严格路径和 #16/#18 门槛保留。真实 C85 回放由独立 PM/QA 完成。

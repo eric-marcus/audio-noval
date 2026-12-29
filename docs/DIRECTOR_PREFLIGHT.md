@@ -1,0 +1,23 @@
+# Advisory director preflight and focused independent review
+
+The native semantic rubric already requires thought/speech, historical reporting, intended/completed action, identity and source-time knowledge checks. Deterministic validation cannot decide all literary semantics. This optional tool inventories likely local risks before a native first-error failure; it neither corrects source/body nor approves anything.
+
+```
+python tools/director_preflight.py --project project.json --chapter arrival --input draft.json --output preflight.json
+python tools/director_preflight.py --project project.json --chapter arrival --input revised.json --previous preflight.json --output revised-preflight.json
+python tools/director_preflight.py --project project.json --chapter arrival --input revised.json --previous preflight.json --focus L3:vocalization_evidence --output focus.json
+```
+
+Input is either a source request with body (and optional listener_proofs) or a complete chapter document. Schema and current book/chapter/raw-source references are checked, but this is deliberately not full native validation. Run it before source stage, then still run every normal source/order/final and native production gate. It reads local files only; no model dispatch or provider adapter exists. Use only authorized private sources. Existing staged reference/prefix checks remain authoritative.
+
+A physical line/reason groups role/span duplicates into one diagnostic item with every claim path and exact local source lines. Hints include quoted passages assigned certain dialogue/inner without a local explicit marker, explicit thought/speech mode conflicts, reported mode needing frame verification, completion language near proposed actions, lexical future-knowledge/snapshot hints and invalid beat evidence. Valid explicit speech, thought, reported frames and honest unknown are controls. No hint forces unknown, dialogue or inner; a marker may be indirect or in earlier context, and absence/presence of a regex match proves nothing. Completion/snapshot hints are incomplete, broad and can be false positives; ordinary paraphrases and unrecognized modes/facts still require independent reading. A clean report is not a pass.
+
+`delta` reports unchanged_local_evidence only when book/chapter/source match and exact grouped claims, local source and identity/proof/memory dependencies hash identically. Modified dependency invalidates local equality. `no_longer_flagged` means only that the heuristic stopped flagging, not that the repair was independently accepted. Cross-field/history/whole-document review remains fresh. Other beat changes may affect a locally unchanged claim: reviewers must assess such dependencies. The tool does not declare old native review rows valid for a new target, copy approvals, manufacture reviewer provenance or merge final receipts. It does not alter source/order/review target digests, rubrics or accepted-prefix checks.
+
+A focus packet selects at most twelve exact diagnostic IDs and at most 12000 characters; oversized context holds. It can be given to the existing authorized cheap independent prefilter with instructions to verify evidence/ambiguity and group related feedback. It has no native review target, reviewer or accept decision and is rejected by native check_review. If the bounded window is insufficient, obtain a justified larger scoped source view through the normal review workflow; do not fill gaps. A prefilter is triage, not replacement for genuine independent source/final semantic review. Dot samples risks and evidence; the original writer corrects rejected claims. Re-run native validation and obtain a fresh exact-target review after corrections. Previous exact-fact decisions may guide attention but never become automatic current approvals.
+
+## Evidence limits
+
+Issue #21 reports a 60-minute private workload proxy: 147 persisted result artifacts (42 errors), 106 inputs/9,897,802 bytes and 44 reviews/5,743,778 bytes across 31 chapters. These are persisted artifacts, not exact calls, reread bytes, tokens, cost or quota. Duplicate copied/log-only artifacts may skew them. The reported anonymous eight-item prefilter result is tiny, not human gold or generalization. DEV has not accessed those private logs or made a model call. No fixed savings are established.
+
+Matched synthetic tests compare the same source/document, then change a local claim or identity dependency. Report grouped items/claim counts, revisit IDs, wall time and serialized bytes as separate measures; none is a token estimate. Real C85/87/98/100/101/102/104 recall, false positives, review workload and provider latency/tokens require Dot's private replay. Preserve exact accepted artifacts and #16/#18/#19/#20 gates.
