@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #22 adjacent：scene.shift 与 role.want 的已在原文提及称谓，按既有 mention_only 路径送逐字段独立语义审核，不再仅因晚出现人物的身份边界一律硬拒。仍须已述字面来源、非裸名、非身份/发话绑定；无审核严格路径、早期speaker/to、公开play/avoid与未来姓名/别名/音色门槛不变。真实三个意图字段不自动判通过，两个真实早期speaker错误仍需独立修正。
+
 Refs #25 bounded follow-up：新增可选 source_units 显式完整连续行窗口及 people/scenes 有界列表提议；仅提供不晚于窗口结尾的有界原文prefix，逐unit独立coverage/semantics审核后按原顺序组合，并沿用原生source/order/final门槛。跨边界beat、缺unit/过期或自审/未来证据均hold；不自动语义切分、补人名、裁剪输出或生成回执。成功continuity仅按精确绑定复用为提议；实际feedback需保留原始拒绝/修改请求及全成本。真实仅一个snapshot经反馈通过，不代表scene/全章/成本成功，须PM限量私有回放。
 
 Refs #24：新增可选 transport-neutral task_harness，有界最多3槽滚动补位、最小启动间隔、429冷却、SQLite单协调者/逐次checkpoint。未知/中断/拒绝不盲重发，终态失败仅凭显式证据重试，未知需真实外部终态回执才能恢复；保留逐次usage的null/缓存与推理子集、排队/worker耗时、精确配置/结果/审核引用及每个独立接纳单元指标。source_tasks 同时导出单任务manifest，离线集成到原生 source import；不含provider适配、不替代quota/native审核、不改V5。197项定向/相邻测试通过，最终17项harness/source集成测试通过；未跑全量。合成受控调度与统计测试只证明机制，不宣称真实token/文学/生产改善。

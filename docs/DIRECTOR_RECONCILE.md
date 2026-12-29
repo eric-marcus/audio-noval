@@ -118,6 +118,8 @@ The audit recognizes only a conservative flat old evidence convention: chapter_i
 
 ### Earlier spoken titles are not actor/voice identity
 
+The same review-only distinction applies to private scene.shift and role.want: a prior literal reference may be discussed as a topic or intended action without establishing that later person as the present actor. It generates a separate mention_only check per affected field/cue. Review must reject actual unsupported interaction, specificity, completion or identity binding. This does not permit a future speaker/to/POV/voice or public play/avoid cue, and does not advance any identity boundary. Direct strict validation without the actual staged review path remains closed. Correct genuine early speaker errors separately; do not rename/alias an unknown person to make these intent fields pass.
+
 An early character traits entry may describe a title/name already literally mentioned in source, before the referenced person's actual identity/appearance evidence. Like knowledge/event descriptions, this creates a mandatory `mention_only@line` independent verdict, never automatic acceptance. The reviewer must distinguish a third party's allegation/reference from a self-identity, relationship or voice claim. Names/aliases/POV/speaker/voice cues do not gain that exception; binding language and direct speech assertions still hold, and strict validation without independent-review warnings still rejects the early reference. This does not advance identity_windows or create a canonical alias.
 
 ### Safe reuse uses existing stages, not a receipt adapter

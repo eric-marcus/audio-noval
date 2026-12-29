@@ -140,6 +140,38 @@ class Continuity(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'future identity'):
             validate(doc,['有人喊道等你老师来再谈。',*lines[1:]],warnings=[])
 
+    def test_literal_title_in_private_shift_and_want_needs_review_not_identity(self):
+        import copy
+        from director_reconcile import review_fields
+        from director_semantic_review import validate,check_review
+        lines=['孩子提及师尊。','另一个人等待。','孩子问来意。','有人抬手。','师尊现身，自称周云。']
+        self.case.file.write_text('\n'.join(lines))
+        doc=dict(characters=[dict(name='孩子',evidence=[dict(end_line=1)]),
+            dict(name='周云',aliases=['师尊'],evidence=[dict(end_line=5)])],
+            beats=[dict(id='b',event='询问安排',emotion='平静',evidence=[dict(start_line=3,end_line=4)],
+                scene=dict(turn_line=3,shift='话题转向师尊的安排',roles=[
+                    dict(line=3,speaker='孩子',want='想知道师尊的安排'),
+                    dict(line=4,speaker='孩子',want='希望听到师尊的安排')]))])
+        fields=review_fields(self.project,self.chapter,doc)
+        mentions=[w for w in fields['warnings'] if w['reason']=='mention_only']
+        self.assertEqual([(w['path'],w['line']) for w in mentions],[('b.shift',3),('b.want',3),('b.want',4)])
+        self.assertEqual(len({w['check'] for w in mentions}),3)
+        with self.assertRaises(ValueError):check_review({},'target','writer',fields['checks'],lines=lines)
+        with self.assertRaisesRegex(ValueError,'future identity'):validate(doc,lines)
+        for field in ('speaker','to','play','avoid'):
+            bad=copy.deepcopy(doc);bad['beats'][0]['scene']['roles'][0][field]='师尊'
+            with self.subTest(field=field),self.assertRaisesRegex(ValueError,'future identity'):
+                validate(bad,lines,warnings=[])
+        for text in ('师尊','来人就是师尊','师尊说别动','周云的安排'):
+            bad=copy.deepcopy(doc);bad['beats'][0]['scene']['roles'][0]['want']=text
+            with self.subTest(text=text),self.assertRaisesRegex(ValueError,'future identity'):
+                validate(bad,lines,warnings=[])
+        for line in (3,4):
+            bad=copy.deepcopy(doc);bad['beats'][0]['scene']['roles'][line-3]['speaker']='周云'
+            with self.assertRaisesRegex(ValueError,'future identity'):validate(bad,lines,warnings=[])
+        with self.assertRaisesRegex(ValueError,'future identity'):
+            validate(doc,['孩子提及老师。',*lines[1:]],warnings=[])
+
     def test_indirect_listener_requires_review_and_unique_title(self):
         from director_semantic_review import validate
         from director_reconcile import review_fields
