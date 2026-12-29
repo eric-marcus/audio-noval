@@ -619,26 +619,30 @@ def plan_runs(plan, speaker_tag):
 
     original = plan
     joins = {scene["id"]: points for scene in plan["scenes"] if (points := boundaries(scene))}
-    if joins:
+    staged = any('voice_id' in seg for sc in plan['scenes'] for seg in sc['segments'])
+    if joins or staged:
         # The compilers already split on speaker changes. Identify each
         # speaker within its boundary-delimited section during compilation.
         scenes = []
         for scene in plan["scenes"]:
             points = joins.get(scene["id"])
-            if points is None:
+            if points is None and not staged:
                 scenes.append(scene)
                 continue
             group = 0
             segments = []
             for number, seg in enumerate(scene["segments"], 1):
-                group = number if number in points else group
-                segments.append(dict(seg, speaker=(seg["speaker"], group)))
+                group = number if number in (points or {}) else group
+                segments.append(dict(seg, speaker=(seg["speaker"], group, seg.get('voice_id'))))
             scenes.append(dict(scene, segments=segments))
         plan = dict(plan, scenes=scenes)
     runs, profile = _compile_plan_runs(plan, speaker_tag)
     for run in runs:
-        if points := joins.get(run["scene"]):
+        if staged or joins.get(run['scene']):
+            if run['speaker'][2] is not None:
+                run['voice_id']=run['speaker'][2]
             run["speaker"] = run["speaker"][0]
+        if points := joins.get(run["scene"]):
             if boundary := points.get(run["segments"][0]):
                 run["boundary_before"] = boundary
     build(original, runs, profile)

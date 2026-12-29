@@ -793,6 +793,8 @@ def approve(project, args, result):
     if casting.get("method") == "autonomous":
         from autonomous_casting import validate_approval
         decision_ref = validate_approval(project, casting)
+    if any('stages' in voice or 'stage_sources' in voice for voice in casting['voices'].values()) and not (macro and decision_ref):
+        raise ValueError('voice stages require native audio-reviewed macro casting')
     for name, voice in casting["voices"].items():
         if not voice["id"] or not voice["id"].strip():
             raise ValueError(f"voice ID still needs human selection: {name}")

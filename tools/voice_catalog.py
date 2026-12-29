@@ -1,5 +1,6 @@
 """Immutable voice-lock shards: load names for matching, details only by role."""
 import json
+import copy
 from collections.abc import Mapping
 
 from pipeline_contract import local_path, sha256, validate_schema, write_json
@@ -12,6 +13,8 @@ def encode(value):
 def create_catalog(project, voices, aliases):
     for voice in voices.values():
         validate_schema(voice, "voice-lock")
+        from voice_stages import validate_lock
+        validate_lock(project, voice)
         if not voice["id"].strip():
             raise ValueError("voice catalog requires nonblank manually selected IDs")
     for alias, name in aliases.items():
@@ -72,7 +75,9 @@ class VoiceCatalog(Mapping):
             if not voice["id"].strip():
                 raise ValueError(f"invalid locked voice: {key}")
             self.loaded[key] = voice
-        return dict(self.loaded[key])
+        from voice_stages import validate_lock
+        validate_lock(self.project,self.loaded[key])
+        return copy.deepcopy(self.loaded[key])
 
     @property
     def aliases(self):

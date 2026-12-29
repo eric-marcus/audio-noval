@@ -396,7 +396,8 @@ class ContextBuilder:
         # Performance identity and local dramatic movement precede expandable
         # fact lists, so a long knowledge history cannot consume their slots.
         for name in sorted(active):
-            description = self.project.voices[name].get("description")
+            lock = self.project.voices[name]
+            description = lock.get("description") if 'stages' not in lock else None
             if description and not (doc and "semantic_review" in doc):
                 candidates.append({"kind": "voice_brief", "speaker": name, "description": description})
         candidates.extend(approved_direction(self.performance_guidance, chapter["id"], start, end))

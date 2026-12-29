@@ -118,7 +118,7 @@ def inspect_chapter(project, chapter, args, inputs, row):
         incoming = read_json(local_path(project.root, inputs["plan"]))
         if "schema_version" in incoming:
             audiobook.check(project, chapter, incoming)
-        if project.envelope(audiobook.normalize_body(project, incoming), chapter) != read_json(path):
+        if project.envelope(audiobook.normalize_body(project, incoming, chapter), chapter) != read_json(path):
             raise ValueError("different plan exists, review and explicitly replace it via import-plan")
     if not path.exists():
         row["next"] = "writer"

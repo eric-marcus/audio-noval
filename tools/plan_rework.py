@@ -78,7 +78,7 @@ def apply(project, chapter, base, base_sha, patch, allowed=None):
     config = project.data.get("render", {}).get("config")
     cfg, _path = fish.load_config(local_path(project.root, config) if config else None)
     def keys(value):
-        return {r["id"]: fish.run_key("impact", r["compiled"], value["voices"][r["speaker"]]["id"],
+        return {r["id"]: fish.run_key("impact", r["compiled"], r.get('voice_id', value["voices"][r["speaker"]]["id"]),
                                       cfg["request"], fish.base_language(value["language"]),
                                       cfg["compile"].get("profile", "legacy"))
                 for r in fish.plan_runs(value, cfg["compile"])}

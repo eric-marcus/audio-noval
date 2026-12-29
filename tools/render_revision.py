@@ -117,7 +117,7 @@ def prepare(args):
     legacy_rows = {r["id"]: r for r in legacy["scenes"]} if legacy else {}
     changed, reused, synth, pending = [], [], [], {}
     for row in runs:
-        row["voice"] = voices[row["speaker"]]["id"]
+        row["voice"] = row.get('voice_id', voices[row["speaker"]]["id"])
         row["key"] = fish.run_key(args.model, row["compiled"], row["voice"], cfg["request"],
                                   fish.base_language(plan["language"]), cfg["compile"].get("profile","legacy"))
         prior = previous.get(row["id"])

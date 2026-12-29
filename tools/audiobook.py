@@ -84,7 +84,7 @@ def init_book(args):
     return create_project(base / "books" / args.id, args.id, args.title, args.language)
 
 
-def normalize_body(project, body):
+def normalize_body(project, body, chapter=None, *, window=None):
     """Resolve aliases and fill locked voices; never clean or rewrite text."""
     from scene_direction import normalize_scene
     if not isinstance(body, dict) or not isinstance(body.get("scenes"), list):
@@ -109,9 +109,15 @@ def normalize_body(project, body):
             if declared_id != voice["id"]:
                 raise ValueError(f"import voice differs from project: {speaker}; resolve casting first")
         voices[speaker] = {k: v for k, v in voice.items() if k in ("id", "title")}
-    return {"title": body["title"], "summary": body.get("summary") or body["title"],
+    normalized = {"title": body["title"], "summary": body.get("summary") or body["title"],
             "language": body.get("language", project.data["language"]),
             "voices": voices, "scenes": body["scenes"]}
+    if chapter is not None:
+        from voice_stages import bind
+        bind(project,chapter,normalized,window=window)
+    elif any('stages' in project.voices[s] for s in used):
+        raise ValueError('source chapter required for stage voice normalization')
+    return normalized
 
 
 def check(project, chapter, plan, *, checkpoint_window=None):
@@ -282,7 +288,7 @@ def operate(args, project, chapter, result):
             raw = read_json(local_path(project.root, path))
             if "schema_version" in raw:
                 check(project, chapter, raw)
-            body = normalize_body(project, raw)
+            body = normalize_body(project, raw, chapter)
         else:
             if args.timeout <= 0 or args.chunk_chars <= 0:
                 raise ValueError("--timeout and --chunk-chars must be positive")
@@ -344,7 +350,7 @@ def operate(args, project, chapter, result):
                     body = ask(project, args, prompt, f"{project.id}/{chapter['id']} chunk {i}")
                 from macro_bible import verify_contexts
                 verify_contexts(project, chapter, prepared)
-                partial = normalize_body(project, body)
+                partial = normalize_body(project, body, chapter, window=(packet['source']['start_line'],packet['source']['end_line']))
                 from performance_design import check_generated_design
                 check_generated_design(project, partial)
                 from s3_free_benchmark import check_generated
@@ -368,7 +374,7 @@ def operate(args, project, chapter, result):
             for i, scene in enumerate(merged, 1):
                 scene["id"] = f"sc{i:02d}"
             body = normalize_body(project, {"title": chapter["title"], "summary": chapter["title"],
-                                            "language": project.data["language"], "scenes": merged})
+                                            "language": project.data["language"], "scenes": merged}, chapter)
             if authorized:
                 # Revalidate the lease and style after external model calls.
                 current = authorize(project, args, chapter)

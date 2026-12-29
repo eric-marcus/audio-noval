@@ -290,6 +290,9 @@ def analysis_entry(builder, member, speaker, verified, before_line=None):
 def accepted_entry(project, asset, speaker):
     plan, reference = asset
     voice = plan["voices"].get(speaker)
+    if 'stages' in project.voices[speaker]:
+        # A prior actor's vocal habits cannot become a later-stage instruction.
+        return None
     if not voice or voice["id"] != project.voices[speaker]["id"]:
         return None
     for scene in reversed(plan["scenes"]):

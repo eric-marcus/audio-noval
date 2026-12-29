@@ -31,7 +31,7 @@ def validate(project, doc):
     require(isinstance(roles,dict) and 1<=len(roles)<=2000 and 'narrator' in roles, 'macro audition roles including narrator required')
     for name,role in roles.items():
         require(isinstance(name,str) and name.strip() and len(name)<=100 and name.isprintable(), 'invalid macro role name')
-        require(isinstance(role,dict) and set(role)-{'audition_trials'}=={'profiles','evidence'}, 'macro role requires profiles, source evidence and optional reviewed audition_trials')
+        require(isinstance(role,dict) and set(role)-{'audition_trials','voice_stages'}=={'profiles','evidence'}, 'macro role requires profiles, source evidence and optional reviewed audition_trials/voice_stages')
         require(isinstance(role['profiles'],list) and 1<=len(role['profiles'])<=4 and all(isinstance(p,str) and 0<len(p)<=400 for p in role['profiles']), 'bounded audition profiles required')
         require(isinstance(role['evidence'],list) and 1<=len(role['evidence'])<=8, 'bounded source audition evidence required')
         for ref in role['evidence']:
@@ -43,6 +43,8 @@ def validate(project, doc):
     require(isinstance(doc['core_roles'],list) and all(isinstance(n,str) for n in doc['core_roles']) and len(doc['core_roles'])==len(set(doc['core_roles'])) and 'narrator' in doc['core_roles'] and set(doc['core_roles'])<=roles.keys(), 'invalid core audition roles')
     require(isinstance(doc['questions'],list) and len(doc['questions'])<=30 and all(isinstance(q,str) and 0<len(q)<=300 for q in doc['questions']), 'bounded macro questions required')
     validate_groups(doc)
+    from voice_stages import validate_macro
+    validate_macro(project, doc)
     review=doc['review']; body={k:v for k,v in doc.items() if k!='review'}
     require(isinstance(review,dict) and set(review)=={'target_sha256','reviewer','decision','comprehension','coverage','identity','casting','uncertainty','resolutions'}, 'independent macro review required')
     require(review['target_sha256']==digest(body) and review['decision']=='approved', 'macro review rejected or stale')

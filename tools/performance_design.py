@@ -114,6 +114,9 @@ def record_outcomes(project, plan, run, review, path):
         if target["intent"]["task"] not in (*LESSONS, *NARRATION, "other"):
             continue
         speaker = target["speaker"]
+        if 'stages' in project.voices.get(speaker, {}):
+            # Do not attribute a later actor's evidence to the first-stage ID.
+            continue
         profile = protocol(project, speaker)
         if (plan["voices"][speaker]["id"] != profile["voice"] or run["model"] != profile["model"]
                 or run["config"].get("compile", {}).get("profile") != profile["model"]

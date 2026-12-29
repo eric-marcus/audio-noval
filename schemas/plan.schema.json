@@ -50,6 +50,7 @@
               "type": "object", "additionalProperties": false, "required": ["speaker", "text"],
               "properties": {
                 "speaker": {"type": "string", "minLength": 1},
+                "voice_id": {"type":"string","minLength":1},
                 "text": {"type": "string", "minLength": 1},
                 "particle": {"type": "object", "additionalProperties": false,
                   "required": ["line", "original", "reason"], "properties": {

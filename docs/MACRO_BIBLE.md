@@ -1,5 +1,8 @@
 # Macro-backed production Bible
 
+Optional independently reviewed per-character voice windows and their native
+audition/Bible/runtime path are described in [VOICE_STAGES.md](VOICE_STAGES.md).
+
 Refs #23. This opt-in path supports independently reviewed whole-book literary understanding, broad plot and principal character arcs, followed by genuine auditions and an approved Bible, followed by just-in-time source-facing chapter work and screenplay. Legacy chapter-backed production remains the default.
 
 Use a new versioned production configuration and output directory. Set `preproduction.required` to `true` and `preproduction.basis` to `"macro"`. Keep the full real chapter catalog and exact sources. Configure a genuinely independently reviewed `artistic_brief` using [ARTISTIC_HANDOFF.md](ARTISTIC_HANDOFF.md). Its referenced reading notes must explicitly cover every catalogued chapter. A manifest alone cannot establish literary understanding. The independent readers must assess that substance against the book.

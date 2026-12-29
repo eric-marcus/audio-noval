@@ -2,8 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "One approved character voice lock v1",
   "type": "object", "additionalProperties": false, "required": ["id"],
+  "dependentRequired": {"stages":["stage_sources"],"stage_sources":["stages"]},
   "properties": {
+    "stage_sources": {"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["chapter_id","path","sha256"],"properties":{"chapter_id":{"type":"string"},"path":{"type":"string"},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}},
+    "stages": {"type":"array","minItems":2,"maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["key","start","end","voice"],"properties":{"key":{"type":"string","minLength":1,"maxLength":40},"start":{"$ref":"#/$defs/position"},"end":{"$ref":"#/$defs/position"},"voice":{"type":"object","additionalProperties":false,"required":["id","title","description"],"properties":{"id":{"type":"string","minLength":1},"title":{"type":"string"},"description":{"type":"string","minLength":1}}}}}},
     "id": {"type": "string", "minLength": 1},
     "title": {"type": "string"}, "description": {"type": "string"}
-  }
+  },
+  "$defs":{"position":{"type":"object","additionalProperties":false,"required":["chapter_id","line"],"properties":{"chapter_id":{"type":"string","minLength":1},"line":{"type":"integer","minimum":1}}}}
 }

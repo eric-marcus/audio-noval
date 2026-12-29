@@ -46,9 +46,12 @@ def version(project, chapter, entry, voice_only, limit):
     if voice_only and run['duration'] > POLICY['spot_seconds']:
         raise ValueError('voice comparison requires a short sample')
     assets = {}
+    from fish_audiobook import plan_runs
+    from voice_stages import run_voice
+    expected_voices = {r['id']:run_voice(plan,r) for r in plan_runs(plan,run['config']['compile'])}
     for row in manifest['scenes']:
         raw = local_path(folder, row['raw_asset'])
-        if file_sha256(raw) != row['raw_sha256'] or row['voice'] != voices[row['speaker']]:
+        if file_sha256(raw) != row['raw_sha256'] or row['voice'] != expected_voices.get(row['id']):
             raise ValueError('selected voice or raw recording changed')
         assets[row['id']] = row['raw_sha256']
     repairs = entry['rework']

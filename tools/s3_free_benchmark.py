@@ -36,7 +36,10 @@ def compile_case(line, focus, control):
 
 def protocol(project, speaker):
     language = project.data["language"]
-    voice = project.voices.get(speaker, {}).get("id")
+    lock = project.voices.get(speaker, {})
+    if 'stages' in lock:
+        raise ValueError('stage-specific controls require separate exact voice evidence; canonical first-stage benchmarks cannot authorize later stages')
+    voice = lock.get("id")
     base = fish.base_language(language)
     if not voice or base not in SCRIPTS:
         raise ValueError("benchmark needs a selected voice and a supported script language (zh/en)")
@@ -281,6 +284,8 @@ def score(project, args, folder, profile, rows, clips, sheet, key, result, withh
 
 def verified(project, speaker):
     settings = project.data.get("render", {})
+    if 'stages' in project.voices.get(speaker, {}):
+        return []
     if (settings.get("provider", "fish") != "fish" or settings.get("model", s3_free.MODEL) != s3_free.MODEL
             or not project.voices.get(speaker, {}).get("id") or fish.base_language(project.data["language"]) not in SCRIPTS):
         return []
@@ -307,6 +312,8 @@ def writer_prompt(project, active):
         # Only aggregates, never personal review notes or experimental dialogue.
         risks, references = [], []
         for speaker in sorted(active):
+            if 'stages' in project.voices.get(speaker, {}):
+                continue
             if not project.voices.get(speaker, {}).get("id"):
                 continue
             for task, methods in history(project, protocol(project, speaker)).items():
