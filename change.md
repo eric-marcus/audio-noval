@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #25 bounded follow-up：新增可选 source_units 显式完整连续行窗口及 people/scenes 有界列表提议；仅提供不晚于窗口结尾的有界原文prefix，逐unit独立coverage/semantics审核后按原顺序组合，并沿用原生source/order/final门槛。跨边界beat、缺unit/过期或自审/未来证据均hold；不自动语义切分、补人名、裁剪输出或生成回执。成功continuity仅按精确绑定复用为提议；实际feedback需保留原始拒绝/修改请求及全成本。真实仅一个snapshot经反馈通过，不代表scene/全章/成本成功，须PM限量私有回放。
+
 Refs #24：新增可选 transport-neutral task_harness，有界最多3槽滚动补位、最小启动间隔、429冷却、SQLite单协调者/逐次checkpoint。未知/中断/拒绝不盲重发，终态失败仅凭显式证据重试，未知需真实外部终态回执才能恢复；保留逐次usage的null/缓存与推理子集、排队/worker耗时、精确配置/结果/审核引用及每个独立接纳单元指标。source_tasks 同时导出单任务manifest，离线集成到原生 source import；不含provider适配、不替代quota/native审核、不改V5。197项定向/相邻测试通过，最终17项harness/source集成测试通过；未跑全量。合成受控调度与统计测试只证明机制，不宣称真实token/文学/生产改善。
 
 Refs #25：新增离线 source_tasks，将有界本章原文按 people/scenes/continuity 三类原生字段提议任务导出，仅附各自 schema 和必要定义。重组逐项核对 task/source/原始响应 SHA、同一真实作者、原生字段与引用/身份/时序/旧ID门槛，导出既有 source input 和 provenance；不生成任何审核回执、不自动调用/重试模型，默认 source 路径和艺术 baseline 不变。字段拆分可能增加输入，真实可用性/推理 token/延迟改善须 PM 私有对照，不把未知524或截断当成功。
