@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #20：新增离线 writer_handoff 有界目标/原生导演上下文提议流程，复用严格 PRECAST 与粒子校验；逐目标独立审核后仅退回拒绝项，保留通过项和状态。未确认调用记录保留 null usage 并阻止反馈重试；原始回执按 SHA 绑定。输出只是文学提议，不能发布 native plan 或配音，具体 S3 delivery 仍走锁定 Bible/逐音色证据和原生门槛。未调用模型，未宣称实际 token/延迟节省。
+
 Refs #19：新增显式 PRECAST --allow-unresolved 部分诊断准备，保留真实接纳的 unknown speaker/mode 与全部原文偏移；受影响 native scene 整体 abstain，未受影响场景保留准备与窗口归属检查。partial 版本/状态不可进入 patch/export，不改导演稿、不推定声音或发声模式；默认严格路径和 #16/#18 门槛保留。真实 C85 回放由独立 PM/QA 完成。
 
 Refs #16：保留原生群体歧义与 reported/no-current-listener 表示，历史受话信息保存在来源内容，不伪作当前听众。observed_listener 可显式引用非未来 observation 事件行，允许中性因果参与者标签；source/final 每行审核须精确绑定事件并增加理由。未知身份、空 aliases、本地范围和禁止未来回填规则不变；不从声音推定人名、人数或配音，真实唯一性仍由独立语义审核裁决。
