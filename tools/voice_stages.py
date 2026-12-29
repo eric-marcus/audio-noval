@@ -98,7 +98,18 @@ def expand_cast(roles, core, settings, groups, scenes):
                 new_settings.setdefault(slot,{})['candidates']=copy.deepcopy(choices[row['key']])
             # Canonical overrides cannot replace independent stage-specific trials.
             require(row is None or 'trials' not in new_settings.get(slot,{}), 'put stage trials in the reviewed macro material')
-    new_groups=[dict(g,roles=[s for n in g['roles'] for s in members[n]]) for g in groups]
+    new_groups=[]
+    for group in groups:
+        if 'presentation_pairs' not in group:
+            new_groups.append(dict(group,roles=[s for n in group['roles'] for s in members[n]]))
+            continue
+        for pair in group['presentation_pairs']:
+            slots=[]
+            for target in pair:
+                matches=[s for s in members[target['role']] if expanded[s].get('voice_stage',{}).get('key')==target['presentation']]
+                require(len(matches)==1,'scoped shared-actor presentation missing during expansion')
+                slots.extend(matches)
+            new_groups.append({**{k:v for k,v in group.items() if k not in ('roles','presentation_pairs')},'roles':slots})
     new_scenes=[dict(scene,roles=[s for n in scene['roles'] for s in members[n]]) for scene in scenes]
     return expanded,new_core,new_settings,new_groups,new_scenes
 
@@ -106,6 +117,10 @@ def expand_cast(roles, core, settings, groups, scenes):
 def same_character(plan, left, right):
     a=plan['roles'][left];b=plan['roles'][right]
     return left!=right and a.get('canonical_role') is not None and a.get('canonical_role')==b.get('canonical_role')
+
+
+def permits_shared_actor(plan,left,right):
+    return same_character(plan,left,right) or any({left,right}<=set(g['roles']) for g in plan.get('casting_voice_groups',[]))
 
 
 def collapse(plan, selected):

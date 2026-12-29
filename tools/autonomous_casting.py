@@ -733,10 +733,8 @@ def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
     pairs={tuple(pair) for pair in plan['co_scene_pairs']}
     all_pairs={tuple(pair) for pair in plan['all_co_scene_pairs']}
     def shared_actor(name, other):
-        from voice_stages import same_character
-        if same_character(plan,name,other):
-            return True
-        return any({name, other} <= set(group['roles']) for group in plan.get('casting_voice_groups', []))
+        from voice_stages import permits_shared_actor
+        return permits_shared_actor(plan,name,other)
     def conflicts(name,owners,*,allow_shared=False):
         return any((not allow_shared or not shared_actor(name,other)) and (
             plan.get('macro_casting', False) or plan['roles'][name]['tier']=='core' or plan['roles'][other]['tier']=='core'

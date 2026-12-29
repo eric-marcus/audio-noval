@@ -168,6 +168,21 @@ def validate_voice_groups(rows, roles, citations=None):
             raise ValueError("casting voice groups require disjoint known character roles, not aliases or narrator")
         if citations is not None and set(row["evidence"]) - citations.keys():
             raise ValueError("casting voice group requires verified director evidence")
+        if 'presentation_pairs' in row:
+            pairs=set();covered=set()
+            for pair in row['presentation_pairs']:
+                targets=[]
+                for target in pair:
+                    name,key=target['role'],target['presentation']
+                    if name not in members or not isinstance(roles,dict) or key not in {r['key'] for r in roles[name].get('voice_presentations',[])}:
+                        raise ValueError('scoped voice group requires known reviewed presentation keys')
+                    targets.append((name,key));covered.add(name)
+                edge=tuple(sorted(targets))
+                if targets[0][0]==targets[1][0] or edge in pairs:
+                    raise ValueError('scoped voice groups require unique cross-role presentation pairs')
+                pairs.add(edge)
+            if covered!=members:
+                raise ValueError('scoped voice group role coverage differs from its exact pairs')
         seen.update(members)
 
 

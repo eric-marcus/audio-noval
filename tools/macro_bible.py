@@ -147,9 +147,13 @@ def verify_contexts(project, chapter, prepared):
 
 def casting_evidence(doc):
     """Stable casting citations bind separate roles to exact source excerpts."""
-    return {digest(['macro-casting-evidence/1', name, ref])[:20]:
+    citations={digest(['macro-casting-evidence/1', name, ref])[:20]:
             dict(role=name, sources=[ref])
             for name, role in doc['roles'].items() for ref in role['evidence']}
+    citations.update({digest(['macro-presentation-evidence/1',name,row['key'],ref])[:20]:
+                      dict(role=name,presentation=row['key'],sources=[ref])
+                      for name,role in doc['roles'].items() for row in role.get('voice_presentations',[]) for ref in row['evidence']})
+    return citations
 
 
 def validate_groups(doc):
@@ -170,3 +174,7 @@ def validate_groups(doc):
         cited_roles = {citations[key]['role'] for key in group['evidence']}
         require(cited_roles == set(group['roles']),
                 'macro casting group must cite validated excerpts for each exact member role')
+        if 'presentation_pairs' in group:
+            targets={(r['role'],r['presentation']) for pair in group['presentation_pairs'] for r in pair}
+            cited={(citations[key]['role'],citations[key].get('presentation')) for key in group['evidence']}
+            require(cited==targets,'scoped casting group must cite exact presentation evidence for every permitted endpoint')

@@ -141,8 +141,8 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers):
             require(len(keys)==2 and len(names)==2 and [t['slot'] for t in row['targets']]==['left','right'],'pair hearing needs distinct left/right roles')
             pair=sorted(names)
             require(pair in plan['co_scene_pairs'],'external pair review outside required current pair scope')
-            from voice_stages import same_character
-            shared=same_character(plan,*pair) or any(set(pair)<=set(g['roles']) for g in plan.get('casting_voice_groups',[]))
+            from voice_stages import permits_shared_actor
+            shared=permits_shared_actor(plan,*pair)
             require(row['criterion']==('shared-actor-performance' if shared else 'voice-distinction'),'external ensemble hearing criterion differs')
             validate_pair(target_rows[0][1],target_rows[1][1],answer(project,row))
         key=digest([row['kind'],row['targets']]);require(key not in seen,'duplicate external review target set');seen.add(key)
@@ -187,9 +187,9 @@ class Evidence:
                 if expected!=prompt:continue
             else:
                 left,right=takes
-                from voice_stages import same_character
+                from voice_stages import same_character,permits_shared_actor
                 related=same_character(self.plan,left['role'],right['role'])
-                shared=related or any({left['role'],right['role']}<=set(g['roles']) for g in self.plan.get('casting_voice_groups',[]))
+                shared=permits_shared_actor(self.plan,left['role'],right['role'])
                 # Stage siblings have no required pair; imported pairs must use
                 # the same approved shared-actor versus distinction criterion.
                 directions={'left':self.plan['roles'][left['role']]['profile']['preferences'],
