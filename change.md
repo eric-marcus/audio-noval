@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #25：新增离线 source_tasks，将有界本章原文按 people/scenes/continuity 三类原生字段提议任务导出，仅附各自 schema 和必要定义。重组逐项核对 task/source/原始响应 SHA、同一真实作者、原生字段与引用/身份/时序/旧ID门槛，导出既有 source input 和 provenance；不生成任何审核回执、不自动调用/重试模型，默认 source 路径和艺术 baseline 不变。字段拆分可能增加输入，真实可用性/推理 token/延迟改善须 PM 私有对照，不把未知524或截断当成功。
+
 Refs #22 后续：traits 中明确早于人物身份出现的已述称谓，现与 knowledge/event 一样仅作为 mention_only 送真实独立逐行审核；不提前解锁姓名/别名/POV/发话归属/音色。无 warnings 的严格路径、绑定身份/发话描述与原文尚未出现的称谓继续 hold。source-only 旧 thread_id 仍拒绝，历史 ID 只能保留外部 provenance、经原生 ordered 阶段核定，不搬签旧回执。
 
 Refs #23 后续：确认旧简报仅投递 <=24 章节局部建议，普通章节不会继承新增导演方向。新增可选 writer_baseline（最多4条、各300字符），经同一真实独立审核与完整哈希绑定后投递所有编剧窗口；局部 replaces 明确替换指定 baseline，跨行边界/晚可用/竞争替换阻止投递。macro 剧情弧仍不注入，合计2400字符及原总提示预算不变；无缓存、无 hash 校验放宽、旧简报默认行为不变。1039章合成目录验证有界路由，不代表真实文学/音频质量或 V5 恢复。
