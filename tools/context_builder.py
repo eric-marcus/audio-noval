@@ -266,6 +266,11 @@ class ContextBuilder:
             header = header.replace("Do not add spoken words or sound-effect text. ", PROMPT, 1)
             if output_mode == "plan":
                 header = header.replace("speaker,text,", "speaker,text,particle?,", 1)
+        from artistic_brief import project_guidance
+        artistic_ref, artistic_rows = project_guidance(self.project, chapter, start, end, doc)
+        if artistic_ref:
+            header += ("ROLE CONTRACT: source-facing writer owns precise local interpretation, faithful artistic screenplay, permitted oralization and performance intent. Global director guidance is conditional art direction, not evidence, identity or voice permission. Preserve source uncertainty and report conflicts. Never recite guidance.\n"
+                       + "SCOPED ARTISTIC GUIDANCE\n" + compact(artistic_rows) + "\n")
         tail = f"SOURCE {chapter['id']}:L{start}-{end}\n" + source
         baseline = header + tail
         if len(baseline) > self.budget["max_prompt_chars"]:
@@ -303,6 +308,8 @@ class ContextBuilder:
             "support": selected, "omitted": omitted,
             "references": references[:self.budget["max_references"]], "prompt_sha256": sha256(prompt.encode()),
         }
+        if artistic_ref:
+            packet["artistic_brief"] = artistic_ref
         if hints:
             packet["metrics"]["lexical_hints"] = hints
         if body_start > 1:

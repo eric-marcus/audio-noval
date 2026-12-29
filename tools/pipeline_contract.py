@@ -134,6 +134,11 @@ class Project:
 
     def validate_plan(self, plan, chapter, *, checkpoint_window=None):
         validate_schema(plan, "plan")
+        from artistic_brief import current
+        current(self)
+        if self.data.get("artistic_brief") or "artistic_brief" in plan:
+            if plan.get("artistic_brief") != self.data.get("artistic_brief"):
+                raise ValueError("plan artistic brief differs from current scoped guidance")
         from source_ingest import guard, test_mode
         guard(self, chapter)
         if test_mode(self):
@@ -209,6 +214,9 @@ class Project:
         guard(self, chapter)
         if test_mode(self):
             result["workflow"] = self.data["workflow"]
+        from artistic_brief import current
+        if current(self) is not None:
+            result["artistic_brief"] = self.data["artistic_brief"]
         return result
 
     def publish(self, plan, chapter, force=False):

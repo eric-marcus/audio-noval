@@ -4,6 +4,7 @@
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "project_id", "chapter_id", "bible_sha256", "source", "budgets", "metrics", "speakers", "scoped_rule_ids", "support", "omitted", "references", "prompt_sha256"],
   "properties": {
+    "artistic_brief": {"type":"object","additionalProperties":false,"required":["path","sha256"],"properties":{"path":{"type":"string","minLength":1},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},
     "schema_version": {"const": "1.0"}, "project_id": {"type": "string"}, "chapter_id": {"type": "string"},
     "bible_sha256": {"type": ["string", "null"]}, "source": {"type": "object"},
     "budgets": {"type": "object"}, "metrics": {"type": "object"},

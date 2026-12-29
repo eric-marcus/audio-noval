@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #23：新增可选 artistic_brief 全局艺术简报，使用有界 provisional 阅读/分层笔记与来源哈希，无需先完成逐章正式审核；独立艺术审核后按章节/行范围/available_from 投递到现有 writer context。全局 macro 不注入局部编剧，局部解释仍归 source-facing writer 并沿用全部原生 source/order/final 门槛。context/plan 绑定简报 SHA，输入/来源/配置变化与未来身份/可用性越界阻止复用；默认旧路径及既有接纳稿保持不变。Bible/cast/S3 Pro Free/unknown voice/render 门槛不变，不恢复 V5。
+
 Refs #22：新增只读 legacy_director_audit，显式校验原始 SHA、当前来源/原生回执及旧审核来源缺口；旧 provenance 匹配永不升级为 native review，render readiness 始终 false。文档提供同根新 output 时间线的现有 source/order/review/accept 重放，保留原始文档与已接纳前缀，不搬签历史回执。复用原 body 不等于重跑模型，缺失独立审核仍须真实补齐；未访问私有旧材料。
 
 Refs #21 后续：增加独立的 advisory triage 展示，保留全部风险与原有局部 fingerprint，显示思考/自语/转述 marker 以指导先看机制问题与变化依赖。新增事件发声/苏醒支持线索，不再只依赖 pending-action 词才提示完成性风险；仍不作语义判决，不合并旧审核到新 target。真实噪声与收益须私有配对复测，未审候选不称误报。

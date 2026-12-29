@@ -5,6 +5,7 @@
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "project_id", "chapter_id", "source", "title", "summary", "language", "voices", "scenes"],
   "properties": {
+    "artistic_brief": {"type":"object","additionalProperties":false,"required":["path","sha256"],"properties":{"path":{"type":"string","minLength":1},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},
     "schema_version": {"const": "1.0"},
     "bible_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "rework_parent_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

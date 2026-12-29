@@ -18,9 +18,11 @@ Preserve uncertainty. A continuing thread needs evidence. Never invent IDs."""
 
 def source_packet(project, chapter):
     text = project.source(chapter)[1]
+    role = ("SOURCE-FACING WRITER / LOCAL SOURCE ANALYSIS: own precise plot, attribution, mode, source-time knowledge and uncertainty. Not global artistic direction; no casting or render approval.\n"
+            if project.data.get("artistic_brief") else "")
     numbered = "\n".join(f"L{i}: {line}" for i, line in enumerate(text.splitlines(), 1))
     return {"project": project.id, "chapter": chapter["id"], "sources": prep.sources(project, [chapter]),
-            "prompt": prep.instruction(project, chapter=True) +
+            "prompt": role + prep.instruction(project, chapter=True) +
             "\nSOURCE ONLY. No thread IDs or historical assumptions. Mark uncertainty.\n" +
             f"CHAPTER {chapter['id']}\n{numbered}"}
 
