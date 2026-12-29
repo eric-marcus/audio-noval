@@ -76,3 +76,53 @@ Python 等价：prepare(project, [chapter_id], allow_unresolved=True)。仍可�
 输出版本 precast-partial/1，状态 partial_preparation_only；validate 返回 valid_partial_preparation_only，只证明准备包仍与当前来源/接纳稿一致。省略 --skeleton-only 可取得不受影响场景的诊断性任务输入，仍是部分准备，不是完整编剧稿或批准。此阶段不调用任何模型。所有 partial 包均禁止 patch/export（包括无未决场景的显式 partial 包），不能凭改状态或删除标志升级。源/模式问题若有新依据，须另走既有导演 source/final 独立审核，再生成普通严格 prepare 包。原接纳稿的诚实不确定性可继续保留；没有依据时 affected scene 持续 hold。
 
 这是安全准备的边界：不生成 production plan，不分配 unknown 音色，不改变 Final Bible、writer、cast、voice validation 或 render 门槛。部分任务即使后来有文学草稿，也必须依照正常完整流程重新绑定和审核；不能将 partial 的验证回执当作语义通过或渲染授权。
+# Read-only mechanical inventory
+
+Before calling a writer or repairing accepted source analysis, run:
+
+```bash
+python tools/precast_preflight.py --project "$project" --chapters "$chapter" --limit 100
+```
+
+This separate diagnostic collects mechanical holds in one pass: unresolved
+speaker/mode, missing assignments on quote-marked lines, ambiguous whole-line
+cues, invalid span partitions, scene range overlap, invalid explicit grouping,
+grouping across native semantic gaps and uncovered nonempty source lines. An
+explicitly justified narration span may contain quotation marks. A missing
+assignment is not a claim that the line is dialogue; genuine uncertainty is not
+an instruction to guess a speaker or vocal mode.
+
+Use up to two comma-separated chapter IDs per invocation. `--input <private.json>`
+accepts one chapter's candidate analysis/body for diagnostics only and always
+marks it `unverified_candidate`. A supplied analysis source manifest must match
+the current project/chapter/source bytes. Body-only candidates are schema-checked
+in current source scope but acquire no acceptance. Default input is the existing
+chapter analysis; native validation is checked read-only and its success is
+reported separately from preparation readiness.
+
+Optional `--grouping` and `--coverage` use the existing chapter-keyed PRECAST maps.
+They are checked, never generated or applied. An exact coverage record removes
+only its coverage hold; it does not resolve identity or approve a scene. Grouping
+does not excuse source text in gaps between native beat evidence ranges. Heading,
+blank-line and editorial-tail handling follows the current native PRECAST policy.
+
+Output is stdout JSON only, with source/analysis SHA, local line/span/group/beat
+references, per-kind counts and bounded findings (limit 1–200 per chapter). Counts
+can overlap and must not be summed as proven semantic failures. No source prose
+or speaker names are copied into findings. No project or artifact writes, provider
+calls, models, plans, tasks or approvals are issued. Save the report privately if
+needed; it may contain private identifiers.
+
+Even zero findings means `readiness: not_assessed`, `renderable: false` and
+`approval: false`. The inventory is not exhaustive: native cross-field attribution,
+literary anchors, source-time identity, full PRECAST preparation and all genuine
+independent review/Bible/cast/voice/render gates still apply. Unresolved annotations
+may legitimately remain in `--allow-unresolved` partial preparation. Source
+acceptance and partial preparation are not screenplay readiness.
+
+Minimal private replay: inspect one known held chapter, compare the reported
+unresolved versus unassigned lines, supply only independently justified existing
+grouping/coverage and rerun. Expect structural findings to clear without changing
+unknown attribution. Verify original bytes remain unchanged, then use ordinary
+PRECAST/native review to assess the actual remaining hold. Broader candidate counts
+remain an inventory, not evidence that every flagged line needs a model repair.
