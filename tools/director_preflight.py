@@ -12,6 +12,10 @@ SPEECH=re.compile(r'说道|说[：:]|问道|问[：:]|答道|喊道|叫道|开�
 THOUGHT=re.compile(r'心想|暗想|想道|默念|自忖|thought\b',re.I)
 REPORTED=re.compile(r'想起|回忆|曾经|曾说|转述|recalled\b|remembered\b',re.I)
 PENDING=re.compile(r'准备|打算|想要|将要|试图|计划|propos|intend|plan',re.I)
+AUDIBLE=re.compile(r'开口|出声|说道|问道|喊道|询问|问起|spoke|asked',re.I)
+WAKING=re.compile(r'醒来|醒了|苏醒|睁眼|awoke|woke',re.I)
+CONTEXT_THOUGHT=re.compile(r'心道|心中暗道|暗自想|暗道|腹诽|心想|默念')
+CONTEXT_SPEECH=re.compile(r'自言自语|喃喃自语|自语|低语|说道|问道|开口')
 DONE=re.compile(r'已经|终于|完成|醒来|醒了|离开了|completed|awoke',re.I)
 
 
@@ -35,6 +39,11 @@ def scan(document, lines, source_sha256):
         evidence='\n'.join(lines[max(0,lo-1):hi])
         for field in ('event',):
             claim=beat.get(field,'')
+            outside_evidence=QUOTES.sub('',evidence)
+            if AUDIBLE.search(claim) and not (SPEECH.search(outside_evidence) or CONTEXT_SPEECH.search(outside_evidence)):
+                add(hi,'event_vocalization_support',f'beats[{i}].{field}',claim)
+            if WAKING.search(claim) and not WAKING.search(outside_evidence):
+                add(hi,'event_state_support',f'beats[{i}].{field}',claim)
             if DONE.search(claim) and PENDING.search(evidence):add(lo,'completion_or_intention',f'beats[{i}].{field}',claim)
         for kind,rows in (('roles',beat.get('scene',{}).get('roles',[])),('spans',beat.get('spans',[]))):
             for j,row in enumerate(rows):
@@ -69,10 +78,29 @@ def scan(document, lines, source_sha256):
     rows=[]
     for key in sorted(risks):
         row=risks[key];row['fingerprint']=digest([source_sha256,dependencies,row]);rows.append(row)
-    return dict(version='director-preflight/1',status='advisory_not_review',source_sha256=source_sha256,
+    report=dict(version='director-preflight/1',status='advisory_not_review',source_sha256=source_sha256,
                 project_id=document.get('project_id'),chapter_id=document.get('scope_id'),
                 document_sha256=digest(document),dependency_sha256=dependencies,risks=rows,
                 native_gate='All native source/order/final independent checks and exact targets still required; no review rows are reused.')
+
+    report['triage']=triage(rows,lines)
+    return report
+
+
+def triage(risks,lines):
+    by_id={}
+    for risk in risks:
+        n=risk['line'];outside=QUOTES.sub('',lines[n-1])
+        markers=[]
+        for kind,pattern in (('thought',CONTEXT_THOUGHT),('speech',CONTEXT_SPEECH),('reported',REPORTED)):
+            markers.extend(dict(kind=kind,line=n,text=m.group()) for m in pattern.finditer(outside))
+        modes={c['claim'].get('mode') for c in risk['claims'] if isinstance(c['claim'],dict)}
+        conflict=('inner' in modes and any(m['kind']=='speech' for m in markers)) or ('dialogue' in modes and any(m['kind']=='thought' for m in markers))
+        specific=risk['reason'] in ('invalid_evidence','event_vocalization_support','event_state_support') or conflict
+        category='mechanism_check' if specific else 'context_marker_present' if markers else 'context_needed'
+        by_id[risk['id']]=dict(category=category,markers=markers,priority=0 if specific else 2 if markers else 1,
+            meaning='Ordering hint only, not confidence, fault or approval. Verify actor, frame and context.')
+    return dict(by_id=by_id,ordered_ids=sorted(by_id,key=lambda k:(by_id[k]['priority'],k)),suppressed=[])
 
 
 def delta(current,previous):
@@ -106,7 +134,10 @@ def main():
     if doc['project_id']!=project.id or doc['scope']!='chapter' or doc['scope_id']!=chapter['id'] or doc['sources']!=sources(project,[chapter]):raise ValueError('wrong or stale source scope')
     from pipeline_contract import sha256
     raw,text=project.source(chapter);report=scan(doc,text.splitlines(),sha256(raw))
-    if args.previous:report['delta']=delta(report,read_json(local_path(project.root,args.previous)))
+    if args.previous:
+        report['delta']=delta(report,read_json(local_path(project.root,args.previous)))
+        ids=report['triage']['ordered_ids']; changed=set(report['delta']['revisit'])
+        report['triage']['revisit_first']=[k for k in ids if k in changed]+[k for k in ids if k not in changed]
     if args.focus is not None:report=focus(report,args.focus.split(',') if args.focus else [])
     write_json(local_path(project.root,args.output),report)
 

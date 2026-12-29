@@ -55,3 +55,28 @@ class PreflightCliTests(unittest.TestCase):
             self.assertEqual(report['status'],'advisory_not_review')
             self.assertTrue(any(r['reason']=='vocalization_evidence' for r in report['risks']))
         finally:fixture.doCleanups()
+
+class SpecificityTests(unittest.TestCase):
+    doc=PreflightTests.doc
+    def test_event_audibility_and_waking_need_own_mechanism(self):
+        for claim,reason in [('甲开口询问','event_vocalization_support'),('甲醒来','event_state_support')]:
+            risks=scan(self.doc(mode='unknown',event=claim),['甲躺在门旁。','“好。”'],'a')['risks']
+            self.assertTrue(any(r['reason']==reason for r in risks))
+        for claim,text in [('甲开口询问','甲说道：“好。”'),('甲醒来','甲醒了，说道：“好。”')]:
+            risks=scan(self.doc(event=claim),['甲躺着。',text],'a')['risks']
+            self.assertFalse(any(r['reason'] in ('event_vocalization_support','event_state_support') for r in risks))
+    def test_marker_context_orders_without_deleting_or_refingerprinting(self):
+        report=scan(self.doc('inner'),['甲坐着。','甲心道：“好。”'],'a')
+        self.assertTrue(report['risks'])
+        key=report['risks'][0]['id'];fingerprint=report['risks'][0]['fingerprint']
+        self.assertEqual(report['triage']['by_id'][key]['category'],'context_marker_present')
+        self.assertEqual(report['risks'][0]['fingerprint'],fingerprint)
+        self.assertTrue(delta(report,copy.deepcopy(report))['unchanged_local_evidence'])
+    def test_triage_retains_all_ids_and_native_approval_still_rejects(self):
+        from director_semantic_review import check_review
+        report=scan(self.doc('dialogue',event='甲醒来'),['甲闭着眼。','甲心道：“好。”'],'a')
+        self.assertEqual(set(report['triage']['ordered_ids']),{r['id'] for r in report['risks']})
+        self.assertEqual(report['triage']['suppressed'],[])
+        first=report['triage']['ordered_ids'][0]
+        self.assertEqual(report['triage']['by_id'][first]['category'],'mechanism_check')
+        with self.assertRaises(ValueError):check_review(report,'target','author',lines=['甲闭着眼。','甲心道：“好。”'])
