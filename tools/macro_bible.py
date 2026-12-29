@@ -13,7 +13,7 @@ def enabled(project):
 def validate(project, doc):
     from preproduction import sources
     require(enabled(project) and project.data['preproduction']['required'], 'macro basis requires production Bible')
-    require(isinstance(doc,dict) and set(doc) == {'schema_version','project_id','author','sources','artistic_brief','narration','roles','core_roles','questions','review'}, 'strict macro Bible input fields required')
+    require(isinstance(doc,dict) and set(doc)-{'casting_voice_groups'} == {'schema_version','project_id','author','sources','artistic_brief','narration','roles','core_roles','questions','review'}, 'strict macro Bible input fields required')
     require(doc['schema_version']=='macro/1' and doc['project_id']==project.id, 'macro Bible identity/version mismatch')
     require(isinstance(doc['author'],str) and doc['author'].strip(), 'macro director author required')
     require(doc['sources']==sources(project,project.data['chapters']), 'macro Bible full source catalog/order/hash changed')
@@ -42,6 +42,7 @@ def validate(project, doc):
             require(isinstance(ref['quote'],str) and 0<len(ref['quote'])<=1500 and ref['quote'] in '\n'.join(lines[lo-1:hi]), 'audition quote absent from cited source')
     require(isinstance(doc['core_roles'],list) and all(isinstance(n,str) for n in doc['core_roles']) and len(doc['core_roles'])==len(set(doc['core_roles'])) and 'narrator' in doc['core_roles'] and set(doc['core_roles'])<=roles.keys(), 'invalid core audition roles')
     require(isinstance(doc['questions'],list) and len(doc['questions'])<=30 and all(isinstance(q,str) and 0<len(q)<=300 for q in doc['questions']), 'bounded macro questions required')
+    validate_groups(doc)
     review=doc['review']; body={k:v for k,v in doc.items() if k!='review'}
     require(isinstance(review,dict) and set(review)=={'target_sha256','reviewer','decision','comprehension','coverage','identity','casting','uncertainty','resolutions'}, 'independent macro review required')
     require(review['target_sha256']==digest(body) and review['decision']=='approved', 'macro review rejected or stale')
@@ -133,3 +134,30 @@ def verify_contexts(project, chapter, prepared):
     ref = local_ref(project, chapter)
     require(all(packet.get('local_analysis') == ref and packet['bible_sha256'] == bible_sha
                 for _, packet in prepared), 'writer local analysis/Bible changed during generation')
+
+
+def casting_evidence(doc):
+    """Stable casting citations bind separate roles to exact source excerpts."""
+    return {digest(['macro-casting-evidence/1', name, ref])[:20]:
+            dict(role=name, sources=[ref])
+            for name, role in doc['roles'].items() for ref in role['evidence']}
+
+
+def validate_groups(doc):
+    if 'casting_voice_groups' not in doc:
+        return
+    # Reuse the existing #27 group shape, including all bounds and exact fields.
+    from pipeline_contract import SCHEMAS, Draft202012Validator
+    from outline_review import validate_voice_groups
+    schema = read_json(SCHEMAS / 'outline-review.schema.json')
+    validator = Draft202012Validator(dict(schema['properties']['casting_voice_groups'],
+                                         **{'$defs': schema['$defs']}))
+    rows = doc['casting_voice_groups']
+    errors = list(validator.iter_errors(rows))
+    require(not errors, 'invalid macro casting voice groups: ' + '; '.join(e.message for e in errors[:3]))
+    citations = casting_evidence(doc)
+    validate_voice_groups(rows, doc['roles'], citations)
+    for group in rows:
+        cited_roles = {citations[key]['role'] for key in group['evidence']}
+        require(cited_roles == set(group['roles']),
+                'macro casting group must cite validated excerpts for each exact member role')

@@ -6,7 +6,7 @@ Use a new versioned production configuration and output directory. Set `preprodu
 
 ## Whole-book input
 
-Supply a private JSON document with the following exact fields. `tests/test_macro_bible.py` constructs a synthetic executable example. It contains synthetic review and audio fixtures solely for testing.
+Supply a private JSON document with the following required fields and the optional casting group field. `tests/test_macro_bible.py` constructs a synthetic executable example. It contains synthetic review and audio fixtures solely for testing.
 
 | Field | Supplied content |
 | --- | --- |
@@ -19,6 +19,7 @@ Supply a private JSON document with the following exact fields. `tests/test_macr
 | `core_roles` | Unique names from roles, including narrator, requiring core auditions |
 | `questions` | At most 30 explicit questions, each resolved in the independent review |
 | `review` | Actual independent review described below |
+| `casting_voice_groups` | Optional reviewed casting-only groups using the #27 shape described below |
 
 Each role has 1–4 audition profile strings of at most 400 characters and 1–8 actual source excerpts. Each excerpt is `{chapter_id, start_line, end_line, quote}` with exact source text at valid 1-based lines and a quote of at most 1500 characters. These are casting materials, not accepted local chapter facts. The reviewer must assess identity, stable vocal evidence, ambiguity, trial suitability and coverage. A mere character mention does not establish who speaks. Use genuine source excerpts suitable for the existing audition planner and inspect its preview. All speakers eventually used by a formal screenplay need approved locks. An undeclared speaker holds and requires a revised, re-reviewed input and genuine casting approval.
 
@@ -43,7 +44,21 @@ Run [native autonomous auditions](CASTING.md) against the new draft, using a gen
 python tools/audiobook.py casting-auto --project "$project" --input incoming/catalog.json --model "$audio_model" --max-requests "$requests" --max-audio-seconds "$audio_seconds" --max-model-calls "$calls"
 ```
 
-Actual audition execution additionally requires its exact preview SHA via `--approved-sha256`. This document grants no provider or budget authorization. `approve-bible --input <native-casting-approval.json>` verifies the generated approval by recomputing the existing native audio decision from local receipts without making new provider calls. Changed choices, missing receipts, incomplete decisions and unapproved IDs hold. The new mode currently integrates this native autonomous evidence path only. Hand-editing a manual casting map cannot approve it. Sparse audition excerpts do not establish absence of later co-scenes. This mode therefore compares every principal-role pair and uses distinct actors for all roles. Casting aliases and shared-voice groups are not introduced by this path. Legacy manual approval and reviewed shared groups retain their existing behavior.
+Actual audition execution additionally requires its exact preview SHA via `--approved-sha256`. This document grants no provider or budget authorization. `approve-bible --input <native-casting-approval.json>` verifies the generated approval by recomputing the existing native audio decision from local receipts without making new provider calls. Changed choices, missing receipts, incomplete decisions and unapproved IDs hold. The new mode currently integrates this native autonomous evidence path only. Hand-editing a manual casting map cannot approve it. Sparse audition excerpts do not establish absence of later co-scenes. This mode therefore compares every principal-role pair and defaults to distinct actors. Explicit independently reviewed casting-only groups may permit actor reuse through the existing #27 audio gates. Casting aliases are not introduced. Legacy manual approval and reviewed groups retain their existing behavior.
+
+## Optional reviewed casting groups
+
+`casting_voice_groups` is optional on `macro/1`. Omitting it preserves the original macro behavior and serialized plan shape. It uses the existing #27 group shape and bounds. Each of at most 16 groups has exactly `roles`, `reason` and `evidence`. Supply 2–8 unique canonical character roles, a nonblank independent-review reason, and 1–8 unique evidence IDs. Groups must be disjoint and contain only declared character roles. Narrator, aliases and unknown roles are rejected.
+
+Evidence IDs refer to the already source-validated audition excerpts in `roles`. Generate their deterministic index locally with `macro_bible.casting_evidence(document)`. Each key is `execution_control.digest(["macro-casting-evidence/1", role_name, exact_excerpt])[:20]`. A group must cite at least one such excerpt for every member and no excerpt belonging to another role. This binds the group to actual chapter/line/quote evidence and to each separate role. Existing full-catalog source hashes and the current reviewed brief remain required.
+
+The whole macro document, including these groups, is included in the independent review target SHA. The reviewer must confirm separate source-time roles, suitable role-specific casting evidence and permitted performance differentiation. The group conveys casting permission. It conveys no identity, alias, relationship or future-plot facts to a writer. It does not mean one person using different stage voices. It does not require choosing the same voice ID. The normal source-time identity and reveal guards continue to decide local interpretation.
+
+For a genuinely reviewed group, the native audition plan includes the exact group and requires a timed paired performance review even for supporting roles with no overlapping audition scene. Every role still needs its own actual trial material, compatible provider candidate and passing audio evaluation. Identical audio cannot stand in for separate role auditions. Grouped voices must pass performance differentiation under their supplied role directions. Ungrouped roles retain the conservative distinct-actor rule, and narrator cannot join a group.
+
+Existing automatic approval recomputes the plan and decision from native audio receipts locally. Editing group membership/reason/evidence, source text, role profiles, the review or chosen voices invalidates the corresponding bindings. Add or change groups by preparing a new actually reviewed macro document, rebuilding its Bible draft and obtaining a current native audition decision and Bible approval. Do not copy a legacy evidence ID into the new namespace, reuse an old review target, patch a receipt or manually edit an approval. Reuse of cached material is governed by the existing exact native bindings.
+
+The source-facing writer still receives only the applicable reviewed artistic baseline and local source/analysis materials. Group membership and group reasons remain outside that context. No change is made to the local acceptance sequence, plan provenance or independent script/render approval gates.
 
 ## Before each formal writer window
 

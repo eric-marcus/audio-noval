@@ -172,6 +172,14 @@ def validate_voice_groups(rows, roles, citations=None):
 
 
 def approved_voice_groups(project, outline):
+    if outline.get("schema_version") == "macro/1":
+        # Validate the active Bible and its exact reviewed macro input, not a
+        # caller-supplied permission detached from the current production graph.
+        bible = read_json(bible_path(project))
+        current = validate_bible(project, bible)
+        if bible.get("basis") != "macro" or current != outline:
+            raise ValueError("macro casting groups differ from the current reviewed Bible input")
+        return current.get("casting_voice_groups", [])
     if outline.get("schema_version") != "3.0":
         return []
     return checked(project, outline["interpretation"])["review"].get("casting_voice_groups", [])
