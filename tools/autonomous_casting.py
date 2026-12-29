@@ -18,7 +18,7 @@ import fish_audiobook as fish
 import gemini_audio
 import s3_free
 from audio_measurements import extract
-from casting_cards import attributed, production_outline, core_roles, spread, UNSAFE
+from casting_cards import attributed_spans, production_outline, core_roles, spread, UNSAFE
 from execution_control import CastingPending, Ledger, Paused, digest, limits
 from pipeline_contract import atomic_write, file_sha256, local_path, read_json, sha256, write_json
 from preproduction import bible_path, file_ref, issues, relative, sources
@@ -175,6 +175,32 @@ def oralize_trial(trial):
         'reason': 'Source scene explicitly describes hesitation; use one natural opening particle in rehearsal only.'})
 
 
+def evidence_window(ref, number, lines):
+    """Locate the exact supplied excerpt, including multiline evidence."""
+    block = '\n'.join(lines[ref['start_line']-1:ref['end_line']])
+    quote = ref['quote']
+    start = block.find(quote)
+    if start < 0 or block.find(quote, start+1) >= 0:
+        return None  # Require narrower evidence for ambiguous repeated snippets.
+    offset = sum(len(line)+1 for line in lines[ref['start_line']-1:number-1])
+    return max(0, start-offset), min(len(lines[number-1]), start+len(quote)-offset)
+
+
+def bounded_passages(line, start, end, evidence):
+    """Keep a whole short passage or complete source sentences inside evidence."""
+    lo, hi = evidence
+    raw = line[start:end]
+    if lo <= start and end <= hi and len(_clean_text(raw)) <= 140:
+        yield raw, start, end
+        return
+    for sentence in re.finditer(r'.+?(?:[。！？.!?]+|$)', raw):
+        piece = sentence.group()
+        left = start+sentence.start()+len(piece)-len(piece.lstrip())
+        right = start+sentence.end()-(len(piece)-len(piece.rstrip()))
+        if lo <= left < right <= hi and len(_clean_text(line[left:right])) <= 140:
+            yield line[left:right], left, right
+
+
 def trial_set(name, role, aliases, beats, lines, profile, core):
     """Choose up to four distinct source passages; no invented book dialogue.
 
@@ -191,17 +217,23 @@ def trial_set(name, role, aliases, beats, lines, profile, core):
             continue
         for number in range(ref['start_line'], ref['end_line'] + 1):
             line = lines[key][number - 1]
+            evidence = evidence_window(ref, number, lines[key])
+            if evidence is None:
+                continue
             passages = []
             if name != 'narrator':
-                passages.extend((text, 'dialogue') for text in attributed(line, names))
+                passages.extend((text, 'dialogue', start, end)
+                                for text, start, end in attributed_spans(line, names))
             if not UNSAFE.search(line):
-                passages.extend((text, 'narration' if name == 'narrator' else 'role_rehearsal')
-                                 for text in re.split(r'(?<=[。！？.!?])\s*', line))
-            for raw,text_kind in passages:
+                for match in re.finditer(r'.+?(?:[。！？.!?]+|$)', line):
+                    raw = match.group(); start = match.start()+len(raw)-len(raw.lstrip())
+                    end = match.end()-(len(raw)-len(raw.rstrip()))
+                    passages.append((line[start:end], 'narration' if name == 'narrator' else 'role_rehearsal', start, end))
+            bounded = [(raw, kind) for _, kind, start, end in passages
+                       for raw, _, _ in bounded_passages(line, start, end, evidence)]
+            for raw,text_kind in bounded:
                 text = _clean_text(raw)
                 if not 2 <= len(text) <= 140 or UNSAFE.search(text) or not any(c.isalnum() for c in text):
-                    continue
-                if raw.strip() not in ref['quote'] and ref['quote'] not in raw:
                     continue
                 signature = (key, number, text)
                 if signature in seen:
@@ -601,7 +633,23 @@ def judge(project,ledger,batch,model,role,prompt,takes,validator,engine='gemini'
     return ref,result
 
 
+def material_blockers(plan):
+    """Known missing inputs must hold the entire dispatch before any paid work."""
+    unresolved = {}
+    for name, role in plan['roles'].items():
+        if not role['trials'] or any(not trial.get('text', '').strip() for trial in role['trials']):
+            unresolved[name] = 'no usable source-backed audition trials; check exact excerpt coverage, supported named attribution, complete sentence and length bounds'
+        elif not role['compiled'].strip():
+            unresolved[name] = 'empty compiled audition text'
+        elif not role['candidates']:
+            unresolved[name] = 'no compatible provider candidate metadata'
+    return unresolved
+
+
 def execute_plan(project,plan_ref,plan,*,read_only=False):
+    unresolved = material_blockers(plan)
+    if unresolved:
+        raise ValueError('unresolved audition inputs before dispatch: ' + json.dumps(unresolved, ensure_ascii=False))
     batch=plan_ref['sha256']
     ledger=Ledger(project)
     if read_only:
@@ -780,10 +828,14 @@ def operate(project,args,result):
     result['artifacts']['casting_plan']=plan_ref['path']
     result['metrics'].update(plan_sha256=plan_ref['sha256'],model=plan['tts_model'],review_model='gemini/'+plan['model'],
                              roles=len(plan['roles']),candidates=sum(len(r['candidates']) for r in plan['roles'].values()),budget=plan['budget'])
+    if args.approved_sha256 is not None and args.approved_sha256!=plan_ref['sha256']:
+        raise ValueError('approved SHA does not match current autonomous casting plan')
+    unresolved = material_blockers(plan)
+    if unresolved:
+        result['metrics'].update(complete=False, unresolved=unresolved)
+        result['status']='partial'; return
     if args.approved_sha256 is None:
         result['status']='dry_run'; return
-    if args.approved_sha256!=plan_ref['sha256']:
-        raise ValueError('approved SHA does not match current autonomous casting plan')
     decision=execute_plan(project,plan_ref,plan)
     ref=casting.publish(project,'autonomous-decisions',decision)
     result['artifacts']['casting_decision']=ref['path']

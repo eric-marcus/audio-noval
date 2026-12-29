@@ -51,3 +51,14 @@ python tools/audiobook.py casting-select --project "$project" \
 经授权可用 `casting-score --astra --max-audio-seconds 60` 进行一次有音频输入的 Astra 评审。此操作发送本轮实际试听 WAV 和试演信息，可能产生费用。累计秒数和预估输出预算在请求前校验，候选的服务商 ID 和推荐排序不进入提示。使用 `ASTRA_API_KEY` 或配置允许的 `OPENAI_API_KEY`。已完成的相同评审复用结果。配额或限流时保留已有试听及本次状态，后续可重试或导入评审评分。
 
 `casting-select` 选择整体评分最高的可行组合。参与盲听的角色使用不同 ID 和试听音频，同场辨识度须至少为 3，各角色的清晰度须至少为 3。选择结果记录了音色证据、试演 WAV、评分和组合依据。技术试跑覆盖最多两章且没有显式标记为 `supporting` 的配角时，结果还生成兼容 `set-workflow --mode test --input "$test_casting"` 的选声文件，应按推荐记录里的章节范围导入。正式制作请把核定的核心角色和配角音色填写到 `outline-review` 批准后生成的选声表，沿用 `approve-bible` 锁声。新角色的声音描述默认只填角色名，复核时请补充持久的音色和演播特征。编剧会看到该描述，请勿复制含后续剧情或单场情绪的完整人物画像。[正式制作前置](PREPRODUCTION.md)
+
+
+## Source-bound autonomous audition admission
+
+Refs #23 / #27. `casting-auto` preview returns `partial` with exit code 3 and `metrics.unresolved` when any role lacks usable source trials, nonempty compiled text or compatible provider candidates. It retains the inspectable plan and SHA, and does not admit synthesis or audio review for other roles. Supplying that SHA cannot authorize an incomplete plan. The execution entry point repeats the admission check before opening the execution ledger. A complete preview still uses the existing `dry_run` status and exact-SHA budget authorization.
+
+Automatic dialogue trials require supported explicit named speech attribution in the source line. Names occurring only as addressees, mentions, pronouns or suffixes of other names do not establish a speaker. A finite set of adjacent Chinese speech markers includes `答道`, `低声道`, `轻声说`, `沉声道` and their supported traditional forms. Complex attribution remains unresolved and requires suitable genuinely reviewed source material. This lexical extraction does not certify semantic correctness.
+
+A supplied excerpt may cover only part of a longer utterance. The selector now locates that exact excerpt within the cited line range and selects complete original sentences wholly inside it. A long utterance can supply bounded complete sentences of at most 140 characters. It does not expand a narrow excerpt to the rest of the line, cut an unsupported partial sentence or invent missing words. Ambiguous repeated excerpts require narrower evidence. Existing source narration rehearsals remain explicitly labeled, and existing source-bound override checks remain in place.
+
+Inspect unresolved roles and provide suitable actual source evidence through the native reviewed input/catalog workflow. Source, role material or selection changes require a fresh preview SHA and the corresponding current approval chain. An inspectable plan containing empty trials is an unresolved diagnostic artifact. It cannot authorize dispatch or establish successful casting. Separate role hearing, reviewed shared-actor paired discrimination, source/identity/reveal guards and final Bible approval remain required.

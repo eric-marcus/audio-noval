@@ -55,16 +55,26 @@ QUOTED = re.compile(r'“([^“”\n]+)”|"([^"\n]+)"|「([^「」\n]+)」|『(
 UNSAFE = re.compile(r'[<>\[\]“”"「」『』\n]')
 
 
-def attributed(quote, names):
-    """Avoid using a mere character mention as proof of the speaker."""
+def attributed_spans(quote, names):
+    """Exact quoted spans with an adjacent explicit named speech attribution."""
     speaker = "(?:" + "|".join(re.escape(name) for name in names) + ")"
-    words = r"(?:说|說|道|问|問|喊|答|叫|低声说|低聲說|说道|說道|回答|喊道|问道|問道)"
-    before = rf"(?:{speaker}{words}|\b{speaker}\s+(?:said|asked|replied|shouted))\s*[:,：，]?\s*$"
-    after = rf"^\s*(?:{speaker}{words}|(?:the\s+)?{speaker}\s+(?:said|asked|replied|shouted)\b)(?=\s*(?:[，,。.!！?？]|$))"
+    words = r"(?:说|說|道|问|問|喊|答|叫|低声说|低聲說|说道|說道|回答|喊道|问道|問道|答道|低声道|低聲道|轻声说|輕聲說|轻声道|輕聲道|沉声道|沉聲道|笑道)"
+    before = rf"(?:(?<!\w){speaker}\s*{words}|\b{speaker}\s+(?:said|asked|replied|shouted))\s*[:,：，]?\s*$"
+    after = rf"^\s*(?:{speaker}\s*{words}|(?:the\s+)?{speaker}\s+(?:said|asked|replied|shouted)\b)(?=\s*(?:[，,。.!！?？]|$))"
     for match in QUOTED.finditer(quote):
         if (re.search(before, quote[:match.start()], re.I) or
                 re.search(after, quote[match.end():], re.I)):
-            yield next(part for part in match.groups() if part).strip()
+            group = next(i for i in range(1, 5) if match.group(i) is not None)
+            raw = match.group(group)
+            start = match.start(group) + len(raw) - len(raw.lstrip())
+            end = match.end(group) - (len(raw) - len(raw.rstrip()))
+            yield quote[start:end], start, end
+
+
+def attributed(quote, names):
+    """Avoid using a mere character mention as proof of the speaker."""
+    for text, _, _ in attributed_spans(quote, names):
+        yield text
 
 
 def automatic_trials(name, role, aliases, beats, lines):
