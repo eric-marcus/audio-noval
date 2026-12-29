@@ -70,7 +70,40 @@ def positive(pattern,text):
 
 
 def explicit(text, patterns):
-    return {key for key, regex in patterns.items() if positive(regex,text)}
+    """Conservative demographic assertions, separate from delivery/style words.
+
+    This is a bounded lexical screen, not a semantic source review. An explicit
+    unknown for a dimension takes precedence over incidental demographic words.
+    """
+    dimension = r'(?:\bage\b|年龄|年齡|声龄|聲齡)' if patterns is AGE else r'(?:\bsex\b|\bgender\b|性别|性別)'
+    uncertain = r'(?:unknown|uncertain|unclear|undetermined|unverified|unconfirmed|unspecified|not\s+(?:known|clear|proven|specified|established|confirmed)|未知|不明|未明|待核|待确认|待確認|未证实|未證實|待证|待證|未定|不确定|不確定|未确认|未確認|无据|無據)'
+    if (re.search(dimension+r'[^,，;；。.!?！？\n]{0,24}'+uncertain,text,re.I)
+            or re.search(uncertain+r'[^,，;；。.!?！？\n]{0,16}'+dimension,text,re.I)):
+        return set()
+    found=set()
+    for key, regex in patterns.items():
+        for clause in re.split(r'[,，;；。.!?！？\n]|\bbut\b|而是|但是|但',text,flags=re.I):
+            for match in re.finditer(regex,clause,re.I):
+                before,after=clause[:match.start()],clause[match.end():]
+                negative_en = r"\b(?:no|not|never|without|avoid|neither|nor|don't|cannot|can't|needn't)\s+(?:(?:necessarily|a|an|the|any|be|being|sound|sounding|as|like|require[ds]?|need|choose|select|cast|pick|use|infer|assume|prefer|must|should|to|based|on|nickname|name|of|because|from|solely|just|is|are|adult|child|children|male|female|man|woman|men|women|boy|girl|boys|girls|teen|voice|voices|or|and)\s+)*$"
+                negative_zh = r'(?:不|别|別|勿|非|无需|無需|避免|禁止|切忌|未必)(?:[^,，;；。\n]{0,24}(?:选择|選擇|选|選|用|采用|採用|演|扮|装|裝|模仿|当|當|推断|推斷|判断|判斷|认为|認為|要求|需要|要|成|是|为|為))?(?:的|个|個|一|款|种|種|成年|儿童|兒童|少年|幼童|年轻|年輕|老年|男|女|性|声|聲|或|和|及|与|與)*\s*$'
+                if (re.search(negative_en,before,re.I) or re.search(negative_zh,before)
+                        or re.search(r'可能|也许|也許',before)):
+                    continue
+                if re.search(r'\b(?:may|might|could|possible|possibly|uncertain|unknown|unconfirmed|unclear)(?:\s+(?:be|is|are|require|need|whether|if|a|an|the))*\s*$|(?:不确定|不確定|是否|待证|待證|不明|未知)(?:是|为|為|是否)?\s*$',before,re.I):
+                    continue
+                if re.search(r'\b(?:nickname|alias|named|called|title)\b|昵称|暱稱|绰号|綽號|称谓|稱謂|称呼|稱呼',before,re.I):
+                    continue
+                if re.search(r'\b(?:like|imitate|imitating|imitation|simulate|simulating|possibly|perhaps|maybe)\b|像|如同|仿佛|彷彿|仿照|模仿|模拟|模擬|宛若|接近',before,re.I):
+                    continue
+                if re.match(r'[\s-]*(?:(?:voice|vocal|sounding)\s+)?(?:like\b|style\b|tone\b|manner\b|quality\b|delivery\b|impression\b|ish\b)',after,re.I):
+                    continue
+                if re.match(r'(?:的)?(?:般|似|一样|一樣|口吻|语气|語氣|腔调|腔調|风格|風格|感|式|化)',after):
+                    continue
+                if re.search(r'\b(?:if|unless|optional|unknown|uncertain|unconfirmed|maybe|perhaps|not\s+(?:required|mandatory))\b|待证|待證|不明|未知|可选|可選|未定|不确定|不確定|不代表|并非|並非',after,re.I):
+                    continue
+                found.add(key)
+    return found
 
 
 def sound_profile(name, role, narration=None):
