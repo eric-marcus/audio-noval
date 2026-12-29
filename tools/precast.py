@@ -22,7 +22,7 @@ def editorial(text):
         r"[（(]?(?:本章完|章完|本卷完|全文完|全书完|全書完|未完待续|未完待續|Endofchapter|作者的话|作者的話|附记|附記)[）)]?", text, re.I))
 
 
-def chapter_skeleton(project, chapter, grouping, coverage=()):
+def chapter_skeleton(project, chapter, grouping, coverage=(), *, allow_unresolved=False):
     doc, analysis = load_chapter(project, chapter)
     if "semantic_review" not in doc:
         raise ValueError("PRECAST requires independently accepted staged director analysis")
@@ -65,13 +65,16 @@ def chapter_skeleton(project, chapter, grouping, coverage=()):
             if lo != end or not 0 <= lo < hi <= len(text):
                 raise ValueError(f"gapped, duplicate or overlapping spans L{n}")
             end = hi
-            if row["speaker"] not in known or row.get("mode") not in MODES:
+            unresolved = row["speaker"] not in known or row.get("mode") not in MODES
+            if unresolved and not allow_unresolved:
                 raise ValueError(f"unknown speaker or mode L{n}")
             value = text[lo:hi]
             char_base, byte_base = offsets[n-1]
             record = dict(id=f"L{n}:{lo}-{hi}", speaker=row["speaker"], mode=row["mode"], text=value,
                 source_span=dict(line=n, start=lo, end=hi, char_start=char_base+lo, char_end=char_base+hi,
                                  byte_start=byte_base+len(text[:lo].encode()), byte_end=byte_base+len(text[:hi].encode())))
+            if allow_unresolved:
+                record.update(renderable=False, status="unresolved_vocalization" if unresolved else "source_grounded_preparation")
             if not value.strip():
                 if (row["speaker"], row["mode"]) != ("narrator", "narration") or not text[:hi].isspace():
                     raise ValueError("nonleading or nonnarration whitespace span requires native review")
@@ -105,6 +108,11 @@ def chapter_skeleton(project, chapter, grouping, coverage=()):
         scene = dict(id=scene_id, beat_ids=group, source_range=dict(start_line=lo, end_line=hi), segments=selected)
         scenes.append(scene)
         last = hi
+        if allow_unresolved:
+            scene["unresolved"] = [s["id"] for s in selected if s["status"] == "unresolved_vocalization"]
+            if scene["unresolved"]:
+                scene["abstain"] = "unresolved vocalization: independent source/mode decision required"
+                continue
         turns = [b["scene"]["turn_line"] for b in native if "turn_line" in b.get("scene", {})]
         reason = "missing or ambiguous native turn_line"
         if len(turns) == 1:
@@ -156,18 +164,31 @@ def chapter_skeleton(project, chapter, grouping, coverage=()):
     coverage_only = [dict(segment_id=s["id"], line=s["source_span"]["line"],
                           kind="editorial" if s["source_span"]["line"] >= metadata else "explicit") for s in outside]
     # Coverage-only text never enters native scene ranges or setup/pivot/response.
-    # The complete source-ordered TTS view still passes native attribution checks.
+    # Strict packets validate the complete voice projection; partial diagnostics
+    # validate only unaffected windows and cannot enter patch/export.
     projection = {"scenes": [dict(id="sc0001", segments=[
         dict(speaker=project.aliases.get(r["speaker"], r["speaker"]), text=r["text"]) for r in segments])]}
-    Draft202012Validator(read_json(SCHEMAS / "plan.schema.json")["properties"]["scenes"]).validate(projection["scenes"])
-    validate_voices(doc, source, projection, project.aliases, source_title_line=chapter.get("source_title_line"))
+    if not allow_unresolved:
+        Draft202012Validator(read_json(SCHEMAS / "plan.schema.json")["properties"]["scenes"]).validate(projection["scenes"])
+    if not allow_unresolved:
+        validate_voices(doc, source, projection, project.aliases, source_title_line=chapter.get("source_title_line"))
+    else:
+        for scene in scenes:
+            if not scene["unresolved"]:
+                window = scene["source_range"]
+                local = {"scenes": [dict(id=scene["id"], segments=[dict(speaker=project.aliases.get(s["speaker"], s["speaker"]), text=s["text"]) for s in scene["segments"]])]}
+                validate_voices(doc, source, local, project.aliases, source_title_line=chapter.get("source_title_line"),
+                                checkpoint_window=(window["start_line"], window["end_line"]))
     return dict(chapter_id=chapter["id"], source=dict(path=chapter["source"], sha256=sha256(raw)),
                 analysis=analysis, source_title_line=chapter.get("source_title_line"), source_text=source,
                 bom_bytes=3 if raw.startswith(b"\xef\xbb\xbf") else 0, scenes=scenes,
-                source_segments=segments, formatting=formatting, coverage_only=coverage_only), tasks
+                source_segments=segments, formatting=formatting, coverage_only=coverage_only,
+                **(dict(unresolved=[s["id"] for s in segments if s["status"] == "unresolved_vocalization"]) if allow_unresolved else {})), tasks
 
 
-def prepare(project, chapter_ids, *, grouping=None, selection=None, coverage=None):
+def prepare(project, chapter_ids, *, grouping=None, selection=None, coverage=None, allow_unresolved=False):
+    if type(allow_unresolved) is not bool:
+        raise ValueError("allow_unresolved must be boolean")
     if not 1 <= len(chapter_ids) <= 2 or len(set(chapter_ids)) != len(chapter_ids):
         raise ValueError("PRECAST batches require one or two distinct chapters")
     positions = {c["id"]: i for i, c in enumerate(project.data["chapters"])}
@@ -183,7 +204,7 @@ def prepare(project, chapter_ids, *, grouping=None, selection=None, coverage=Non
         raise ValueError("coverage must map only the requested chapters")
     chapters, tasks = [], []
     for key in chapter_ids:
-        chapter, work = chapter_skeleton(project, project.chapter(key), grouping.get(key), coverage.get(key, []))
+        chapter, work = chapter_skeleton(project, project.chapter(key), grouping.get(key), coverage.get(key, []), allow_unresolved=allow_unresolved)
         chapters.append(chapter)
         tasks.extend(work)
     eligible = [t["scene_id"] for t in tasks]
@@ -194,14 +215,14 @@ def prepare(project, chapter_ids, *, grouping=None, selection=None, coverage=Non
     tasks = [t for t in tasks if t["scene_id"] in selected]
     if len(compact(tasks)) > 12000:
         raise ValueError("intent task exceeds bounded input; select fewer scenes")
-    return dict(version="precast/1", status="unreviewed_preparation", project_id=project.id, project_sha256=digest(project.data),
+    return dict(**(dict(allow_unresolved=True) if allow_unresolved else {}), version="precast-partial/1" if allow_unresolved else "precast/1", status="partial_preparation_only" if allow_unresolved else "unreviewed_preparation", project_id=project.id, project_sha256=digest(project.data),
                 chapter_ids=chapter_ids, grouping=grouping, selection=selection, coverage=coverage, chapters=chapters,
                 allowed_scene_ids=[t["scene_id"] for t in tasks], tasks=tasks)
 
 
 def validate_packet(project, packet):
     if packet != prepare(Project(project.path), packet["chapter_ids"], grouping=packet["grouping"], selection=packet["selection"],
-                         coverage=packet.get("coverage")):
+                         coverage=packet.get("coverage"), allow_unresolved=packet.get("allow_unresolved", False)):
         raise ValueError("stale or altered PRECAST source, native analysis, heading policy or structure")
 
 
@@ -227,6 +248,8 @@ def bound_bytes(project, ref):
 def apply_patch(project, packet, raw):
     from pipeline_contract import validate_schema
     validate_packet(project, packet)
+    if packet.get("allow_unresolved"):
+        raise ValueError("partial preparation cannot enter intent patch/export; resolve and re-accept director analysis first")
     if len(raw) > 131072:
         raise ValueError("intent response exceeds bounded size")
     response = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_object)
@@ -316,6 +339,7 @@ def main(argv=None):
     parser.add_argument("--grouping", help="project-relative JSON mapping chapter IDs to consecutive beat groups")
     parser.add_argument("--coverage", help="project-relative JSON mapping chapters to exact unassigned narrative {line,quote} records")
     parser.add_argument("--scenes", help="comma-separated exact chapter/scNNNN task allowlist")
+    parser.add_argument("--allow-unresolved", action="store_true", help="diagnostic partial preparation only; held scenes cannot enter patch/export")
     parser.add_argument("--skeleton-only", action="store_true", help="export no optional model tasks")
     for flag in ("packet", "response", "candidate", "review"):
         parser.add_argument("--"+flag, help="project-relative input JSON")
@@ -334,17 +358,18 @@ def main(argv=None):
                 raise ValueError("choose --skeleton-only or --scenes")
             value = prepare(project, args.chapters.split(","), grouping=read("grouping") if args.grouping else None,
                             selection=[] if args.skeleton_only else args.scenes.split(",") if args.scenes else None,
-                            coverage=read("coverage") if args.coverage else None)
+                            coverage=read("coverage") if args.coverage else None, allow_unresolved=args.allow_unresolved)
             output = store(project, "packets", value)
             tasks = store(project, "tasks", dict(packet_sha256=digest(value), allowed_scene_ids=value["allowed_scene_ids"],
                 task_sha256=digest(value["tasks"]),
+                **(dict(status="partial_preparation_only", renderable=False) if args.allow_unresolved else {}),
                 tasks=value["tasks"], instructions="Return only opening_emotion, closing_emotion and intent task/goal/audible/avoid for each allowed scene; preserve epistemic limits and pivot/response; no text or indices"))
             print(json.dumps(dict(packet=output, packet_sha256=digest(value), tasks=tasks, status=value["status"])))
         else:
             packet = read("packet")
             validate_packet(project, packet)
             if args.command == "validate":
-                print(json.dumps(dict(status="valid_preparation_only", packet_sha256=digest(packet))))
+                print(json.dumps(dict(status="valid_partial_preparation_only" if packet.get("allow_unresolved") else "valid_preparation_only", packet_sha256=digest(packet))))
                 return 0
             if args.command == "patch":
                 if not args.response:

@@ -61,3 +61,18 @@ python tools/precast.py export --project books/demo/project.json --packet artifa
 export 只是 reviewed_preparation_only，不是可渲染/可晋升计划。作为既有编剧输入后仍须正常生成/导入完整 plan，并通过 Bible、cast、source、导演及 render 审批。不得填假音色或占位 delivery_exception。保留引用的回复/回执文件供重验。
 
 离线测试：`PYTHONPATH=tests:tools python -m unittest test_precast`。只使用临时合成章节、已接纳分析和合成账本，无模型/网络/音频调用。实际四章质量与效率仍由 Dot 在部署后独立回放，不以结构测试替代文学验收。
+
+
+## 显式部分准备（未决发声）
+
+默认 prepare、--scenes 和 --skeleton-only 仍要求完整章节的发话人/模式可用。已被真实 source/final 独立审核接纳的 unknown 模式不应为生成骨架而改写，可显式调用：
+
+```sh
+python tools/precast.py prepare --project <project.json> --chapters <chapter-id> --allow-unresolved --skeleton-only
+```
+
+Python 等价：prepare(project, [chapter_id], allow_unresolved=True)。仍可提供既有 grouping、coverage；不能借此隐藏缺失来源、重叠或跨语义边界分组。此路径读取原有已接纳稿及哈希，保留原始 text、Unicode/byte offsets、BOM/CRLF 与来源顺序，不写回导演分析。source_segments 中未知 speaker/mode 原样保留并标记 unresolved_vocalization；每条记录 renderable false，chapter.unresolved 和 scene.unresolved 列出精确 segment ID。任一未决项使整个相应 native scene abstain，不生成其意图任务或猜测 audible/inner。没有未决项的场景保留机械准备和原生窗口归属检查；缺文学转折/回应的场景仍 abstain。
+
+输出版本 precast-partial/1，状态 partial_preparation_only；validate 返回 valid_partial_preparation_only，只证明准备包仍与当前来源/接纳稿一致。省略 --skeleton-only 可取得不受影响场景的诊断性任务输入，仍是部分准备，不是完整编剧稿或批准。此阶段不调用任何模型。所有 partial 包均禁止 patch/export（包括无未决场景的显式 partial 包），不能凭改状态或删除标志升级。源/模式问题若有新依据，须另走既有导演 source/final 独立审核，再生成普通严格 prepare 包。原接纳稿的诚实不确定性可继续保留；没有依据时 affected scene 持续 hold。
+
+这是安全准备的边界：不生成 production plan，不分配 unknown 音色，不改变 Final Bible、writer、cast、voice validation 或 render 门槛。部分任务即使后来有文学草稿，也必须依照正常完整流程重新绑定和审核；不能将 partial 的验证回执当作语义通过或渲染授权。

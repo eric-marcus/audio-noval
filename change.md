@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #19：新增显式 PRECAST --allow-unresolved 部分诊断准备，保留真实接纳的 unknown speaker/mode 与全部原文偏移；受影响 native scene 整体 abstain，未受影响场景保留准备与窗口归属检查。partial 版本/状态不可进入 patch/export，不改导演稿、不推定声音或发声模式；默认严格路径和 #16/#18 门槛保留。真实 C85 回放由独立 PM/QA 完成。
+
 Refs #16：保留原生群体歧义与 reported/no-current-listener 表示，历史受话信息保存在来源内容，不伪作当前听众。observed_listener 可显式引用非未来 observation 事件行，允许中性因果参与者标签；source/final 每行审核须精确绑定事件并增加理由。未知身份、空 aliases、本地范围和禁止未来回填规则不变；不从声音推定人名、人数或配音，真实唯一性仍由独立语义审核裁决。
 
 Refs #16：observed_listener 按 cue 前最新时间版本核定，保留所有后续 unknown 快照；重复时间点、别名/身份冲突仍 hold。可选 speech_span 精确绑定原始 dialogue 切片，source/final 每行独立裁决须分别绑定；不再将同一物理行的其它独立台词混为本项发话归属。保留原生 span 一致性、unknown voice 及 #17/#18 门槛，真实语义仍由 PM/QA 回放。

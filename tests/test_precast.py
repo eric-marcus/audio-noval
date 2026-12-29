@@ -16,7 +16,7 @@ class PrecastTests(unittest.TestCase):
     run_step = staged.SpeakerContinuityTests.run_step
     approval = staged.SpeakerContinuityTests.approval
 
-    def fixture(self, *, response=True, bom=False, indentation=False, closure_covered=True, gap=False, overlap=False):
+    def fixture(self, *, response=True, bom=False, indentation=False, closure_covered=True, gap=False, overlap=False, unresolved=False):
         lines = ["第十八章　试探", "", "周宁把地图放到林青面前。", "周宁问：“你看清🌙了吗？”"]
         if response:
             lines.append("林青点了点头。")
@@ -53,6 +53,14 @@ class PrecastTests(unittest.TestCase):
             last.pop("spans")
             body["beats"][0]["evidence"] = [r for r in refs if r["start_line"] <= 5]
             body["beats"].append(last)
+        if unresolved:
+            body["beats"][0]["scene"]["roles"][0]["mode"] = "unknown"
+            body["beats"][0]["spans"][-1]["mode"] = "unknown"
+            tail = copy.deepcopy(body["beats"][0])
+            tail.update(id="unaffected", evidence=[r for r in refs if r["start_line"] >= 5])
+            tail.pop("scene"); tail.pop("spans")
+            body["beats"][0]["evidence"] = [r for r in refs if r["start_line"] < 5]
+            body["beats"].append(tail)
         key = self.run_step("source", "arrival")["source_key"]
         draft = self.run_step("source", "arrival", dict(source_key=key, author="writer", body=body))
         order = self.run_step("order", "arrival", dict(draft=draft, source_review=self.approval(draft)))
@@ -319,3 +327,55 @@ class PrecastTests(unittest.TestCase):
         changed["beats"][0]["spans"][0].update(speaker="周宁", mode="dialogue")
         with patch.object(precast, "load_chapter", return_value=(changed, ref)), self.assertRaisesRegex(ValueError, "whitespace"):
             precast.prepare(project, ["arrival"])
+
+
+    def test_explicit_partial_preserves_unknown_and_exact_offsets_without_export(self):
+        import precast
+        project=self.fixture(bom=True, unresolved=True)
+        from preproduction import analysis_path
+        path=analysis_path(project,"chapter","arrival"); before=path.read_bytes()
+        with self.assertRaisesRegex(ValueError,"unknown speaker or mode"):
+            precast.prepare(project,["arrival"])
+        packet=precast.prepare(project,["arrival"],allow_unresolved=True)
+        self.assertEqual(packet["status"],"partial_preparation_only")
+        chapter=packet["chapters"][0]
+        held=[s for s in chapter["source_segments"] if s.get("status")=="unresolved_vocalization"]
+        self.assertEqual(len(held),1);self.assertEqual(held[0]["mode"],"unknown")
+        self.assertTrue(chapter["scenes"][0]["unresolved"])
+        self.assertFalse(chapter["scenes"][1]["unresolved"])
+        raw=project.source(project.chapter("arrival"))[0]
+        for segment in chapter["source_segments"]:
+            span=segment["source_span"]
+            self.assertEqual(raw[span["byte_start"]:span["byte_end"]].decode(),segment["text"])
+        self.assertEqual(path.read_bytes(),before)
+        precast.validate_packet(project,packet)
+        with self.assertRaisesRegex(ValueError,"partial"):
+            precast.apply_patch(project,packet,json.dumps(self.response(packet)).encode())
+        with self.assertRaisesRegex(ValueError,"partial"):
+            precast.reviewed_export(project,packet,{"raw_response":"{}"},{})
+        changed=copy.deepcopy(packet);changed["status"]="unreviewed_preparation"
+        with self.assertRaises(ValueError):precast.validate_packet(project,changed)
+
+
+    def test_partial_cli_status_and_native_structure_holds(self):
+        import precast
+        project=self.fixture(unresolved=True)
+        with self.assertRaises(ValueError):
+            precast.prepare(project,["arrival"],allow_unresolved=True,grouping={"arrival":[]})
+        output=io.StringIO()
+        with redirect_stdout(output):
+            result=precast.main(["prepare","--project",str(project.path),"--chapters","arrival","--allow-unresolved","--skeleton-only"])
+        self.assertEqual(result,0)
+        receipt=json.loads(output.getvalue()); self.assertEqual(receipt["status"],"partial_preparation_only")
+        packet=read_json(project.root/receipt["packet"])
+        self.assertEqual(packet["tasks"],[])
+        self.assertTrue(packet["chapters"][0]["unresolved"])
+        forged=copy.deepcopy(packet); forged["allow_unresolved"]=False
+        with self.assertRaises(ValueError): precast.validate_packet(project,forged)
+
+
+    def test_partial_does_not_hide_unassigned_source_coverage(self):
+        import precast
+        project=self.fixture(unresolved=True,gap=True)
+        with self.assertRaisesRegex(ValueError,"unassigned narrative coverage"):
+            precast.prepare(project,["arrival"],allow_unresolved=True)
