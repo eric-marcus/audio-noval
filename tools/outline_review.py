@@ -143,6 +143,7 @@ def validate_approval(project, bible, outline):
     doc = checked(project, outline["interpretation"])
     review = doc["review"]
     validate_schema(review, "outline-review")
+    validate_voice_groups(review.get("casting_voice_groups", []), bible["characters"])
     candidate = checked(project, doc["candidate"])
     if (review["decision"] != "approved" or review["project_id"] != project.id
             or review["core_roles"] != outline["core_roles"] or review["body"] != doc["body"]
@@ -156,6 +157,24 @@ def validate_approval(project, bible, outline):
         raise ValueError("director approval differs from the current book")
     if file_sha256(local_path(project.root, bible["director_evidence"]["path"])) != review["evidence_sha256"]:
         raise ValueError("director evidence changed")
+
+
+def validate_voice_groups(rows, roles, citations=None):
+    """Casting permission only: never an alias or source-time identity merge."""
+    seen = set()
+    for row in rows:
+        members = set(row["roles"])
+        if "narrator" in members or members - set(roles) or members & seen:
+            raise ValueError("casting voice groups require disjoint known character roles, not aliases or narrator")
+        if citations is not None and set(row["evidence"]) - citations.keys():
+            raise ValueError("casting voice group requires verified director evidence")
+        seen.update(members)
+
+
+def approved_voice_groups(project, outline):
+    if outline.get("schema_version") != "3.0":
+        return []
+    return checked(project, outline["interpretation"])["review"].get("casting_voice_groups", [])
 
 
 def validate_guidance(rows, citations):
@@ -195,6 +214,7 @@ def review_outline(project, args, result):
     evidence = checked(project, bible["director_evidence"])
     chapters, volumes, inputs = all_inputs(project)
     groups, citations = materials(project, chapters, volumes, inputs)
+    validate_voice_groups(review.get("casting_voice_groups", []), bible["characters"], citations)
     validate_merges(review.get("thread_merges", {}), thread_catalog(project.id, chapters))
     notes = review.get("scene_notes", {})
     validate_notes(notes, chapters, citations)
