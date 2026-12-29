@@ -10,7 +10,7 @@ from execution_control import READ_ONLY
 from source_ingest import narration_start
 
 
-def scan(doc,source,chapter,*,grouping=None,coverage=(),limit=100):
+def scan(doc,source,chapter,*,grouping=None,coverage=(),limit=100,approved_performers=()):
     lines=source.splitlines();start=narration_start(lines,chapter.get('source_title_line'))
     findings=[]
     def add(kind,line=None,**refs):
@@ -20,6 +20,7 @@ def scan(doc,source,chapter,*,grouping=None,coverage=(),limit=100):
         for s in b.get('spans',[]):spans.setdefault(s['line'],[]).append(s)
         for r in b.get('scene',{}).get('roles',[]):roles.setdefault(r['line'],[]).append(r)
     known={'narrator',*(c['name'] for c in doc['characters'] if c.get('identity_status')!='unknown')}
+    known.update(approved_performers)
     nonempty={n for n,t in enumerate(lines,1) if n>=start and t.strip()}
     for n in sorted(nonempty):
         text=lines[n-1];assigned=sorted(spans.get(n,[]),key=lambda s:s['start'])
@@ -100,7 +101,16 @@ def main(argv=None):
             if not args.input:
                 try:load_chapter(project,chapter);acceptance='native_analysis_validated'
                 except (ValueError,OSError,KeyError,TypeError) as exc:native_error=type(exc).__name__ # No raw source or claims in output.
-            report=scan(doc,source,chapter,grouping=grouping.get(key),coverage=coverage.get(key,()),limit=args.limit)
+            mapped=[]
+            if acceptance=='native_analysis_validated':
+                from anonymous_voice import project_document
+                try:
+                    doc=project_document(project,chapter,doc,partial=True)
+                    mapped=[s for b in doc['beats'] for s in b.get('spans',[]) if s.get('anonymous_voice_role')==s['speaker']]
+                except (ValueError,OSError,KeyError,TypeError):native_error='AnonymousAssignmentHold'
+            report=scan(doc,source,chapter,grouping=grouping.get(key),coverage=coverage.get(key,()),limit=args.limit,
+                        approved_performers={s['speaker'] for s in mapped})
+            report['anonymous_performance_assignments']=[dict(line=s['line'],start=s['start'],end=s['end'],source_identity='unknown',performer='approved_event_only') for s in mapped[:args.limit]]
             report.update(chapter_id=key,source_sha256=sha256(raw),analysis_sha256=sha256(data),analysis_status=acceptance,native_validation_error=native_error)
             reports.append(report)
         print(json.dumps(dict(status='diagnostic_only',renderable=False,approval=False,chapters=reports),ensure_ascii=False));return 0

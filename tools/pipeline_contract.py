@@ -190,6 +190,9 @@ class Project:
             # approved_bible already verified the exact input bytes, including the prefix.
             doc, _ = load_chapter(self, chapter, check_memory=bible_sha is None or self.data.get("preproduction", {}).get("basis") == "macro")
         if doc is not None or title_line is not None:
+            from anonymous_voice import project_document,validate_scope
+            if doc is not None:doc=project_document(self,chapter,doc)
+            validate_scope(self,chapter,plan,checkpoint_window)
             validate_voices(doc if doc is not None else {"beats": []}, source, plan, self.aliases,
                             source_title_line=title_line, checkpoint_window=checkpoint_window)
         from source_ingest import spoken_source

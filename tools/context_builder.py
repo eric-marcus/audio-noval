@@ -106,7 +106,8 @@ class ContextBuilder:
             if (self.bible or {}).get("basis") == "macro":
                 from director_reading import proposals
                 self.scene_notes.update(proposals({chapter_id: self.documents[chapter_id]}))
-        return self.documents[chapter_id]
+        from anonymous_voice import project_document
+        return project_document(self.project,chapter,self.documents[chapter_id])
 
     def source_window(self, chapter, start, end):
         raw, text = self.project.source(chapter)
@@ -283,6 +284,8 @@ class ContextBuilder:
                        + "SCOPED ARTISTIC GUIDANCE\n" + compact(artistic_rows) + "\n")
         if any('voice_presentation' in row for row in assignments):
             header += ('Keep each attributed voice_presentation source span separate. Its opaque key selects an already approved presentation; it is not a new identity or spoken text. Python selects provider IDs; do not invent or emit them.\n')
+        if doc and any('anonymous_voice_role' in s for b in doc['beats'] for s in b.get('spans',[])):
+            header += ('Anonymous event performer labels apply only to their exact approved attribution spans. The source person remains unknown: infer no name, identity, continuity, age or voice for any other event. Do not speak the labels.\n')
         tail = f"SOURCE {chapter['id']}:L{start}-{end}\n" + source
         baseline = header + tail
         if len(baseline) > self.budget["max_prompt_chars"]:

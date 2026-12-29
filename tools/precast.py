@@ -26,6 +26,8 @@ def chapter_skeleton(project, chapter, grouping, coverage=(), *, allow_unresolve
     doc, analysis = load_chapter(project, chapter)
     if "semantic_review" not in doc:
         raise ValueError("PRECAST requires independently accepted staged director analysis")
+    from anonymous_voice import project_document
+    doc=project_document(project,chapter,doc,partial=allow_unresolved)
     raw, source = project.source(chapter)
     lines, raw_lines = source.splitlines(), source.splitlines(keepends=True)
     start = narration_start(lines, chapter.get("source_title_line"))
@@ -42,6 +44,7 @@ def chapter_skeleton(project, chapter, grouping, coverage=(), *, allow_unresolve
         for row in beat.get("scene", {}).get("roles", []):
             roles.setdefault(row["line"], []).append(row)
     known = {"narrator", *(c["name"] for c in doc["characters"] if c.get("identity_status") != "unknown")}
+    known.update(s['speaker'] for b in doc['beats'] for s in b.get('spans',[]) if s.get('anonymous_voice_role')==s['speaker'])
     segments, formatting = [], []
     for n, text in enumerate(lines, 1):
         if n < start or not text.strip():

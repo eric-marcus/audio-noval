@@ -2,6 +2,8 @@
 
 Optional independently reviewed per-character voice windows and their native
 audition/Bible/runtime path are described in [VOICE_STAGES.md](VOICE_STAGES.md).
+An independently established single audible event with unknown person identity
+can use the narrowly scoped [anonymous performer path](ANONYMOUS_VOICE.md).
 
 Refs #23. This opt-in path supports independently reviewed whole-book literary understanding, broad plot and principal character arcs, followed by genuine auditions and an approved Bible, followed by just-in-time source-facing chapter work and screenplay. Legacy chapter-backed production remains the default.
 

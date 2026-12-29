@@ -465,6 +465,9 @@ def verify_receipt(project, doc, lines):
     from voice_stages import presentation_checks
     if not set(presentation_checks(doc))<=set(packet['checks']):
         raise ValueError('missing independent source-span presentation review')
+    from anonymous_voice import checks as anonymous_checks
+    if not set(anonymous_checks(doc))<=set(packet['checks']):
+        raise ValueError('missing independent anonymous audible event review')
     if "speaker_continuity" in doc:
         from speaker_continuity import validate as validate_continuity
         source_lines = validate_continuity(project, project.chapter(doc["scope_id"]), doc["speaker_continuity"], doc)

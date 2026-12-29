@@ -87,6 +87,11 @@ def review_fields(project, chapter, doc):
     from voice_stages import presentation_checks
     choices=presentation_checks(doc)
     extra.extend(choices)
+    from anonymous_voice import checks as anonymous_checks
+    anonymous=anonymous_checks(doc)
+    extra.extend(anonymous)
+    if anonymous:
+        warnings.append({'line':int(anonymous[0].partition('@')[2]),'reason':'anonymous_audible_event','verify':'Independently verify every annotated exact span is one explicitly audible voice, not a group or uncertain mode, and matches its separately reviewed casting event. The source person remains unknown; infer no identity, continuity or voice from gender alone. This check does not approve casting or replace genuine audition/Bible approval.'})
     if choices:
         warnings.append({'line':int(choices[0].partition('@')[2]),'reason':'voice_presentation','verify':'Independently verify each exact source span selects a previously approved presentation; preserve flashback time, local uncertainty and separate concurrent voices. Do not infer canonical identity or a new voice from the key.'})
     warnings.extend(listener_warnings)

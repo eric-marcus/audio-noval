@@ -31,7 +31,7 @@ def validate(project, doc):
     require(isinstance(roles,dict) and 1<=len(roles)<=2000 and 'narrator' in roles, 'macro audition roles including narrator required')
     for name,role in roles.items():
         require(isinstance(name,str) and name.strip() and len(name)<=100 and name.isprintable(), 'invalid macro role name')
-        require(isinstance(role,dict) and set(role)-{'audition_trials','voice_stages','voice_presentations'}=={'profiles','evidence'}, 'macro role requires profiles, source evidence and optional reviewed audition material')
+        require(isinstance(role,dict) and set(role)-{'audition_trials','voice_stages','voice_presentations','anonymous_event'}=={'profiles','evidence'}, 'macro role requires profiles, source evidence and optional reviewed audition material')
         require(isinstance(role['profiles'],list) and 1<=len(role['profiles'])<=4 and all(isinstance(p,str) and 0<len(p)<=400 for p in role['profiles']), 'bounded audition profiles required')
         require(isinstance(role['evidence'],list) and 1<=len(role['evidence'])<=8, 'bounded source audition evidence required')
         for ref in role['evidence']:
@@ -43,6 +43,8 @@ def validate(project, doc):
     require(isinstance(doc['core_roles'],list) and all(isinstance(n,str) for n in doc['core_roles']) and len(doc['core_roles'])==len(set(doc['core_roles'])) and 'narrator' in doc['core_roles'] and set(doc['core_roles'])<=roles.keys(), 'invalid core audition roles')
     require(isinstance(doc['questions'],list) and len(doc['questions'])<=30 and all(isinstance(q,str) and 0<len(q)<=300 for q in doc['questions']), 'bounded macro questions required')
     validate_groups(doc)
+    from anonymous_voice import validate_macro as validate_anonymous
+    validate_anonymous(project,doc)
     from voice_stages import validate_macro
     validate_macro(project, doc)
     review=doc['review']; body={k:v for k,v in doc.items() if k!='review'}
@@ -71,7 +73,7 @@ def build(project,args,result):
     path=bible_path(project)
     bible=dict(schema_version='1.1',basis='macro',project_id=project.id,title=project.data['title'],language=project.data['language'],status='draft',
                sources=doc['sources'],inputs=[ref,doc['artistic_brief']],production_sha256=signature(project),volumes={},chapters={},
-               characters={n:dict(aliases=[],profile_refs=[]) for n in doc['roles'] if n!='narrator'},casting={},reviewer=None,resolutions=[],
+               characters={n:dict(aliases=[],profile_refs=[]) for n in doc['roles'] if n!='narrator' and 'anonymous_event' not in doc['roles'][n]},casting={},reviewer=None,resolutions=[],
                questions=doc['questions'],outline=ref)
     validate_schema(bible,'bible');publish(project,path,bible,args.force)
     from pipeline_contract import atomic_write
@@ -96,7 +98,7 @@ def validate_bible(project,bible):
     require(sha256(raw)==ref['sha256'],'macro Bible input SHA changed')
     doc=validate(project,json.loads(raw))
     require(bible['inputs']==[ref,doc['artistic_brief']] and bible['chapters']=={} and bible['volumes']=={} and 'ranges' not in bible, 'macro Bible dependency set changed')
-    require(bible['characters']=={n:dict(aliases=[],profile_refs=[]) for n in doc['roles'] if n!='narrator'} and bible['questions']==doc['questions'], 'macro Bible role/question set changed')
+    require(bible['characters']=={n:dict(aliases=[],profile_refs=[]) for n in doc['roles'] if n!='narrator' and 'anonymous_event' not in doc['roles'][n]} and bible['questions']==doc['questions'], 'macro Bible role/question set changed')
     if bible['status']=='approved':
         require(bible['schema_version']=='1.2' and 'casting_decision' in bible,'macro Bible requires audio-reviewed casting decision')
         from casting import checked as checked_casting
