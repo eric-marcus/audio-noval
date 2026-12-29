@@ -154,14 +154,11 @@ def build(project, args, result):
     # source is the exact excerpt, never the entire production chapter.
     source = builder.source_window(chapter, sample["start_line"], sample["end_line"])[2]
     data = starter("pilot-" + uuid.uuid4().hex[:12], chapter["title"] + " / " + args.sample, project.data["language"])
-    from voice_stages import at
+    from voice_stages import window_voice
     sample_voices={}
     for name in packet['speakers']:
         lock=project.voices[name]
-        chosen=at(project,lock,chapter['id'],sample['start_line'])
-        if 'stages' in lock and any(at(project,lock,chapter['id'],n)['id']!=chosen['id']
-                                   for n in range(sample['start_line'],sample['end_line']+1)):
-            raise ValueError('pilot sample crosses an approved voice change; select a smaller source window')
+        chosen=window_voice(project,name,lock,chapter,sample['start_line'],sample['end_line'])
         sample_voices[name]=chosen
     data.update(preproduction={"required": False}, context="", voices=sample_voices,
                 aliases={a: n for a, n in project.aliases.items() if n in packet["speakers"]},

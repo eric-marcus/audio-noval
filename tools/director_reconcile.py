@@ -84,6 +84,11 @@ def review_fields(project, chapter, doc):
                          "verify": "independently verify the prior accepted speaker, exact repeated quote and current speech; reject ambiguous continuity",
                          "proof": proof})
     extra.extend(listener_targets)
+    from voice_stages import presentation_checks
+    choices=presentation_checks(doc)
+    extra.extend(choices)
+    if choices:
+        warnings.append({'line':int(choices[0].partition('@')[2]),'reason':'voice_presentation','verify':'Independently verify each exact source span selects a previously approved presentation; preserve flashback time, local uncertainty and separate concurrent voices. Do not infer canonical identity or a new voice from the key.'})
     warnings.extend(listener_warnings)
     return {"checks": [*CHECKS, *extra], "warnings": warnings, "rubric": RUBRIC,
             **({"listener_targets": listener_targets} if listener_targets else {})}

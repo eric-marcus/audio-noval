@@ -203,7 +203,7 @@ class Project:
             if voice["id"] != locked["id"]:
                 raise ValueError(f"voice differs from project: {speaker}")
         from voice_stages import bind
-        bind(self,chapter,plan,window=checkpoint_window,validate=True)
+        bind(self,chapter,plan,window=checkpoint_window,validate=True,doc=doc)
 
     def envelope(self, body, chapter):
         raw, _ = self.source(chapter)

@@ -20,11 +20,11 @@ class ExternalCasting(unittest.TestCase):
     macro=fixtures.MacroBibleTests.macro
     cli=fixtures.MacroBibleTests.cli
 
-    def prepare(self,pairs=False,stages=False):
+    def prepare(self,pairs=False,stages=False,presentations=False):
         p,doc=self.macro()
         if not pairs:
             doc['core_roles']=['narrator']
-        if stages:
+        if stages or presentations:
             doc['roles']['keeper']['voice_stages']=[]
             for i,c in enumerate(p.data['chapters']):
                 lines=p.source(c)[1].splitlines()
@@ -32,17 +32,25 @@ class ExternalCasting(unittest.TestCase):
                     start=dict(chapter_id=c['id'],line=1),end=dict(chapter_id=c['id'],line=len(lines)),
                     profiles=['Clear source-grounded fixture voice '+str(i)],
                     evidence=[dict(chapter_id=c['id'],start_line=1,end_line=1,quote=lines[0])]))
-        if not pairs or stages:
+            if presentations:
+                doc['roles']['keeper']['voice_presentations']=doc['roles']['keeper'].pop('voice_stages')
+                for row in doc['roles']['keeper']['voice_presentations']:
+                    row.pop('start');row.pop('end')
+        if not pairs or stages or presentations:
             doc['review']['target_sha256']=digest({k:v for k,v in doc.items() if k!='review'})
             write_json(self.root/'macro.json',doc)
         built=self.cli('build-bible','--macro-input','macro.json')
         self.casting_template=built['artifacts']['casting']
         p=Project(self.config)
         self.voice_ids=['fixture-narrator','fixture-keeper','fixture-traveler']
+        if presentations:self.voice_ids.append('fixture-second-presentation')
         write_json(self.root/'provider.json',dict(items=[dict(_id=v,state='trained',title=v,description='Clear voice') for v in self.voice_ids]))
         write_json(self.root/'catalog.json',dict(schema_version='1.0',method='api-recommended',note='Synthetic metadata',
             voices=[dict(id=v,title=v,description='Clear voice',evidence=file_ref(p,self.root/'provider.json')) for v in self.voice_ids],
             roles={n:dict(candidates=[v],tier='core' if pairs or n=='narrator' else 'supporting') for n,v in zip(('narrator','keeper','traveler'),self.voice_ids)}))
+        if presentations:
+            catalog=read_json(self.root/'catalog.json');catalog['roles']['keeper']['stage_candidates']={'s0':['fixture-keeper'],'s1':['fixture-second-presentation']}
+            write_json(self.root/'catalog.json',catalog)
         preview=self.cli('casting-auto','--input','catalog.json','--model','fixture-audio',
                          '--max-requests','0','--max-audio-seconds','0','--max-model-calls','0')
         self.plan_path=preview['artifacts']['casting_plan'];self.plan=read_json(self.root/self.plan_path)
@@ -68,6 +76,14 @@ class ExternalCasting(unittest.TestCase):
                      fit=4,range=4,clarity=4,naturalness=4,consistency=4,reason='Synthetic structural fixture',
                      trials=[dict(trial=j,start=(j-1)*length,end=j*length-.001,note='Synthetic timed fixture') for j in range(1,len(trials)+1)])
             self.review(packet,'role',[self.target(name,'candidate-01')],dict(candidates=[row]),name)
+        if presentations:
+            names=self.plan['role_order']
+            for i,name in enumerate(names):
+                for other in names[:i]:
+                    if self.plan['roles'][name].get('presentation_pool') and self.plan['roles'][other].get('presentation_pool'):
+                        self.review(packet,'pair',[self.target(name,'left'),self.target(other,'right')],dict(distinctness=4,reason='Synthetic presentation contrast',
+                            observations=[dict(slot=s,start=0,end=.5,note='Synthetic timed fixture') for s in ('left','right')]),name+'-'+other)
+                        packet['reviews'][-1]['criterion']='shared-actor-performance'
         self.packet=packet;self.save()
         self.addCleanup(patch.stopall)
         for target in ('fish_audiobook.synthesize','gemini_audio.evaluate_casting'):

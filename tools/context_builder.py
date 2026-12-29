@@ -281,6 +281,8 @@ class ContextBuilder:
         if artistic_ref:
             header += ("ROLE CONTRACT: source-facing writer owns precise local interpretation, faithful artistic screenplay, permitted oralization and performance intent. Global director guidance is conditional art direction, not evidence, identity or voice permission. Preserve source uncertainty and report conflicts. Never recite guidance.\n"
                        + "SCOPED ARTISTIC GUIDANCE\n" + compact(artistic_rows) + "\n")
+        if any('voice_presentation' in row for row in assignments):
+            header += ('Keep each attributed voice_presentation source span separate. Its opaque key selects an already approved presentation; it is not a new identity or spoken text. Python selects provider IDs; do not invent or emit them.\n')
         tail = f"SOURCE {chapter['id']}:L{start}-{end}\n" + source
         baseline = header + tail
         if len(baseline) > self.budget["max_prompt_chars"]:

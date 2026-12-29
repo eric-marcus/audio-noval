@@ -93,6 +93,10 @@ timed observations. The criterion must match the current required pair: ordinary
 voice distinction versus approved shared-actor performance. Same-character stage
 siblings are not additional distinct-person pairs. Preserve actual non-passing
 verdicts; valid evidence shape does not imply selection.
+Reusable source-span presentation pools do require an initial shared-actor
+performance comparison between members: they can share a scene. These are not
+distinct-character identity comparisons. Local reuse of an already approved
+member creates no new audition or pair requirement.
 
 ## Preview, attest, select
 

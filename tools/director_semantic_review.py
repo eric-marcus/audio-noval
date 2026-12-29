@@ -306,6 +306,8 @@ def consistency(doc, lines, first, warnings, continuity_identity=None):
         roles = scene.get("roles", [])
         spans = beat.get("spans", [])
         for row in [*roles, *spans]:
+            if 'voice_presentation' in row and (row['speaker'] in ('unknown','narrator') or row.get('mode') in ('unknown','narration')):
+                raise ValueError('presentation choice cannot resolve unknown identity/mode or reassign narration')
             for key, value in row.items():
                 if isinstance(value, str) and key not in ("mode", "listener_status"):
                     check(value, row["line"], path + "." + key)
@@ -447,7 +449,7 @@ def attribution(doc, start=1, end=float("inf")):
                 raise ValueError(f"unresolved voice or mode L{item['line']}; review before scripting")
             if "mode" in item or "listener_status" in item:
                 rows.append({"kind": "attribution", **{k: item[k] for k in
-                             ("line", "speaker", "mode", "listener_status", "start", "end") if k in item}})
+                             ("line", "speaker", "mode", "listener_status", "start", "end", "voice_presentation") if k in item}})
     return rows
 
 
@@ -460,6 +462,9 @@ def verify_receipt(project, doc, lines):
     source_lines = None
     listener_targets = None
     continuity_identity = None
+    from voice_stages import presentation_checks
+    if not set(presentation_checks(doc))<=set(packet['checks']):
+        raise ValueError('missing independent source-span presentation review')
     if "speaker_continuity" in doc:
         from speaker_continuity import validate as validate_continuity
         source_lines = validate_continuity(project, project.chapter(doc["scope_id"]), doc["speaker_continuity"], doc)

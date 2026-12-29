@@ -1,5 +1,91 @@
 # Reviewed source-time voices
 
+## Presentation catalogue with local source selection
+
+For non-linear returns, recorded/past speech, or multiple presentations in one
+scene, use optional `roles.<canonical>.voice_presentations` in the private macro
+input instead of a complete `voice_stages` schedule. Each of 2–8 **distinct
+presentations** has `{key, profiles, evidence, audition_trials?}`. It has no
+`start`/`end`; the catalogue is not a chapter-by-chapter director line plan. The
+director approves the artistic family, profiles and representative audition
+material; genuine native or explicitly verified-external hearing and Final Bible
+approval remain required before screenplay. Do not combine both modes on a role.
+Unlike mutually exclusive chronological stages, reusable pool members may share
+a scene. Each pool pair therefore needs actual shared-actor **performance**
+comparison before Bible approval, including genuine timed observations and the
+existing minimum floor. Same or distinct voice IDs are permitted; one canonical
+identity is preserved. Do not substitute a timbral distinctness rating for this
+presentation-fit comparison. The initial preview includes these required pairs
+and budgets. Local returns do not create new pair auditions.
+
+The existing audition selector already permits one source excerpt repeated under
+different deliveries, with `limited_source` risk. It does not require two distinct
+source quotations. Neither repeating an excerpt nor a minimum passing score
+proves artistic adequacy. A **return to an already approved presentation does not
+create a new audition slot or trial at all**.
+
+The source-facing writer proposes a relevant already-approved opaque key on an
+exact local native `beat.spans` entry, for example:
+
+```json
+{"line":12,"start":5,"end":20,"speaker":"role-a","mode":"reported","voice_presentation":"p0"}
+```
+
+Coordinates are the existing zero-based Unicode `[start,end)` source slices;
+mixed-line spans must still completely cover the original line. The example is
+one entry, not a complete line annotation. Supply the writer only appropriate
+source-time scoped artistic guidance and local source. Do not forward a future
+presentation's private profile or invent a key-to-identity relationship. The
+catalogue approves available voices; it does not establish who is speaking now.
+The existing independently reviewed artistic brief can carry conditional,
+non-spoiling key-selection guidance. A key must be justified by current source;
+there is no automatic semantic matching of a description to a voice and no
+"otherwise use the first voice" rule.
+
+Each selected span adds its own mandatory `voice_presentation[beat:span]@line`
+source/final independent review check. Review must establish the actual local
+presentation from available source, including reported versus current speech,
+uncertainty and reveal timing. Existing identity, listener, ordered-prefix and
+source fidelity checks remain separate. The final native analysis digest binds
+the exact choices. Unresolved speaker/mode remains unresolved; a presentation key
+cannot resolve it. Bad or unavailable keys never select a default provider ID.
+
+After native source/order/final acceptance, normal generation or `import-plan`
+automatically derives each segment's voice ID from the accepted source spans and
+the approved catalogue. Keys may recur in any order across any number of local
+windows: return and flashback selection is not chronological ageing inference.
+Two presentations of the same canonical character may use separate exact spans
+on the same line. They retain that canonical speaker; no aliases or identities
+are merged. A segment crossing different approved voices must be split. Overlap,
+ambiguous coverage, stale/missing review and unsupported IDs hold. Simultaneous
+audio layering over the very same source span is not implemented or inferred.
+
+Writer context includes only selected local span keys, not the whole catalogue,
+later actor IDs or later profiles. Native control evidence remains conservative
+as described below. A style-pilot sample requires one independently selected ID
+for each active pool role in its window; ambiguous or multi-ID samples hold for
+narrower scope. No whole-book line schedule or new audition is needed merely to
+add another locally reviewed use of an existing approved key.
+
+Changing a catalogue, profile or audition material requires a new macro review,
+casting plan and Bible approval. Existing chronological `voice_stages` and
+single-voice books remain compatible. Do not rewrite old approvals as catalogue
+approvals. The explicit external-evidence path may reuse genuine originals and
+review only where its current request/profile/provenance checks really match;
+it never silently migrates receipts. The pool is bounded to eight presentations,
+not eight appearances or windows; no larger real-book requirement is claimed.
+
+Minimal private replay: approve one small genuine presentation catalogue using
+retained verified evidence where eligible. Accept a short local return with one
+quote via native source/order/final review, import a source-exact screenplay and
+check request IDs against the approved key. Repeat with source-supported past and
+present spans on one line. Confirm an omitted final span verdict, unknown key,
+unknown speaker, overlapping assignment or stale local analysis holds. Verify
+that these local annotations do not change the catalogue/Bible or issue new
+audition calls. DEV fixtures establish mechanics, not actual literary acceptance.
+
+## Chronological schedule compatibility
+
 Macro-backed production optionally auditions different presentations of one
 canonical character. A stage is a casting slot, not a character, alias or identity
 revelation. Single-voice books and the legacy Bible path are unchanged.

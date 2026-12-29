@@ -31,7 +31,7 @@ def validate(project, doc):
     require(isinstance(roles,dict) and 1<=len(roles)<=2000 and 'narrator' in roles, 'macro audition roles including narrator required')
     for name,role in roles.items():
         require(isinstance(name,str) and name.strip() and len(name)<=100 and name.isprintable(), 'invalid macro role name')
-        require(isinstance(role,dict) and set(role)-{'audition_trials','voice_stages'}=={'profiles','evidence'}, 'macro role requires profiles, source evidence and optional reviewed audition_trials/voice_stages')
+        require(isinstance(role,dict) and set(role)-{'audition_trials','voice_stages','voice_presentations'}=={'profiles','evidence'}, 'macro role requires profiles, source evidence and optional reviewed audition material')
         require(isinstance(role['profiles'],list) and 1<=len(role['profiles'])<=4 and all(isinstance(p,str) and 0<len(p)<=400 for p in role['profiles']), 'bounded audition profiles required')
         require(isinstance(role['evidence'],list) and 1<=len(role['evidence'])<=8, 'bounded source audition evidence required')
         for ref in role['evidence']:
