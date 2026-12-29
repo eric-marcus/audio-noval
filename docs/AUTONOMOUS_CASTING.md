@@ -1,5 +1,9 @@
 # AI 自主选角（正式制作）
 
+已有真实外部试音/独立听审可使用显式、离线且单独标记来源的
+[casting-reuse](EXTERNAL_CASTING.md) 准入路径。它不伪造原生派工，不自动补听或合成；
+证据不完整仍 hold，只有完整选角通过后才可走原生 Bible 批准。
+
 使用已经审定的导演总纲和仍为草稿的 Bible。`casting-auto` 是新的 AI 自主选角入口，不要求填写人工评分表或指定每个角色的声音。原来的 `casting-plan`、`casting-audition`、`casting-score`、人工 `approve-bible --input` 仍作为显式手工/旧版路径保留；它们不等同于自主听审通过。
 
 ## 操作

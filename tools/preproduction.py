@@ -787,12 +787,17 @@ def approve(project, args, result):
     validate_schema(casting, "casting")
     if casting["project_id"] != project.id or casting["bible_sha256"] != sha256(path.read_bytes()):
         raise ValueError("casting approval is not for the current bible SHA")
-    if macro and (casting.get("method") != "autonomous" or casting["aliases"] or set(casting["voices"]) != set(outline["roles"])):
+    if macro and (casting.get("method") not in ("autonomous","verified-external") or casting["aliases"] or set(casting["voices"]) != set(outline["roles"])):
         raise ValueError("macro Bible requires native audio-reviewed autonomous casting for its exact roles")
     decision_ref = None
     if casting.get("method") == "autonomous":
         from autonomous_casting import validate_approval
         decision_ref = validate_approval(project, casting)
+    elif casting.get('method')=='verified-external':
+        if not macro:
+            raise ValueError('external casting admission requires macro Bible')
+        from external_casting import validate_approval
+        decision_ref=validate_approval(project,casting)
     if any('stages' in voice or 'stage_sources' in voice for voice in casting['voices'].values()) and not (macro and decision_ref):
         raise ValueError('voice stages require native audio-reviewed macro casting')
     for name, voice in casting["voices"].items():

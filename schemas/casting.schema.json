@@ -7,7 +7,7 @@
     "schema_version": {"const": "1.0"}, "project_id": {"type": "string"},
     "bible_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "reviewer": {"type": "string", "minLength": 1, "pattern": "\\S"},
-    "method": {"enum": ["manual", "autonomous"]},
+    "method": {"enum": ["manual", "autonomous", "verified-external"]},
     "casting_decision": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
       "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
     "voices": {"type": "object", "required": ["narrator"], "additionalProperties": {
@@ -24,6 +24,6 @@
   }
 ,
   "$defs": {"position":{"type":"object","additionalProperties":false,"required":["chapter_id","line"],"properties":{"chapter_id":{"type":"string","minLength":1},"line":{"type":"integer","minimum":1}}},"stages":{"type":"array","minItems":2,"maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["key","start","end","voice"],"properties":{"key":{"type":"string","minLength":1,"maxLength":40},"start":{"$ref":"#/$defs/position"},"end":{"$ref":"#/$defs/position"},"voice":{"type":"object","additionalProperties":false,"required":["id","title","description"],"properties":{"id":{"type":"string","minLength":1},"title":{"type":"string"},"description":{"type":"string","minLength":1}}}}}},"stage_sources":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["chapter_id","path","sha256"],"properties":{"chapter_id":{"type":"string"},"path":{"type":"string"},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}}},
-  "allOf": [{"if": {"properties": {"method": {"const": "autonomous"}}, "required": ["method"]},
+  "allOf": [{"if": {"properties": {"method": {"enum": ["autonomous","verified-external"]}}, "required": ["method"]},
     "then": {"required": ["casting_decision"]}, "else": {"not": {"required": ["casting_decision"]}}}]
 }

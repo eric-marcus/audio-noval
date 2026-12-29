@@ -703,17 +703,20 @@ def material_blockers(plan):
     return unresolved
 
 
-def execute_plan(project,plan_ref,plan,*,read_only=False):
+def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
+    from external_casting import MissingEvidence
     unresolved = material_blockers(plan)
     if unresolved:
         raise ValueError('unresolved audition inputs before dispatch: ' + json.dumps(unresolved, ensure_ascii=False))
     batch=plan_ref['sha256']
-    ledger=Ledger(project)
-    if read_only:
-        ledger.verify(batch,plan)
-    else:
-        ledger.approve(batch,plan['budget'],plan)
-    ledger.active(batch)
+    ledger=None
+    if external is None:
+        ledger=Ledger(project)
+        if read_only:
+            ledger.verify(batch,plan)
+        else:
+            ledger.approve(batch,plan['budget'],plan)
+        ledger.active(batch)
     decisions={}
     selected={}
     used={}
@@ -750,9 +753,9 @@ def execute_plan(project,plan_ref,plan,*,read_only=False):
                     if conflicts(name,used.get(voice,[]),allow_shared=True):
                         info['rejected'].append({'voice':voice,'reason':'already selected for another role'})
                         continue
-                    if read_only and load_cached(project,_take_task(batch,name,role,voice,plan)) is None:
+                    if external is None and read_only and load_cached(project,_take_task(batch,name,role,voice,plan)) is None:
                         raise ValueError('missing actual audition during approval replay')
-                    ref,take=make_take(project,ledger,plan,batch,name,voice)
+                    ref,take=external.take(name,voice) if external is not None else make_take(project,ledger,plan,batch,name,voice)
                     slot=f'candidate-{i:02}'
                     round_rows.append((slot,take))
                     references[slot]=ref
@@ -760,10 +763,11 @@ def execute_plan(project,plan_ref,plan,*,read_only=False):
                     continue
                 prompt=candidates_prompt(plan,name,round_rows)
                 take_records=[take for _,take in round_rows]
-                if read_only and load_cached(project,_judgment_task(batch,plan['model'],prompt,take_records)) is None:
+                if external is None and read_only and load_cached(project,_judgment_task(batch,plan['model'],prompt,take_records)) is None:
                     raise ValueError('missing actual audio review during approval replay')
-                ref,scores=judge(project,ledger,batch,plan['model'],name,prompt,take_records,
-                                 lambda answer:validate_scores(plan,name,round_rows,answer),engine=plan['engine'])
+                validate=lambda answer:validate_scores(plan,name,round_rows,answer)
+                ref,scores=(external.judge(name,prompt,take_records,validate) if external is not None else
+                            judge(project,ledger,batch,plan['model'],name,prompt,take_records,validate,engine=plan['engine']))
                 info['rounds'].append({'takes':references,'score':ref})
                 ranked=[]
                 for slot,take in round_rows:
@@ -786,10 +790,11 @@ def execute_plan(project,plan_ref,plan,*,read_only=False):
                                    'right': plan['roles'][other]['profile']['preferences']}
                                   if shared_actor(name,other) else None)
                         judge_prompt=pair_prompt(left,right,shared=shared)
-                        if read_only and load_cached(project,_judgment_task(batch,plan['model'],judge_prompt,[left,right])) is None:
+                        if external is None and read_only and load_cached(project,_judgment_task(batch,plan['model'],judge_prompt,[left,right])) is None:
                             raise ValueError('missing co-scene audio review during approval replay')
-                        pair_ref,distinctness=judge(project,ledger,batch,plan['model'],name,judge_prompt,[left,right],
-                                                    lambda a:validate_pair(left,right,a),engine=plan['engine'])
+                        validate=lambda a:validate_pair(left,right,a)
+                        pair_ref,distinctness=(external.judge(name,judge_prompt,[left,right],validate) if external is not None else
+                                              judge(project,ledger,batch,plan['model'],name,judge_prompt,[left,right],validate,engine=plan['engine']))
                         info['pair_checks'].append({'slot':slot,'other':other,'score':pair_ref,'distinctness':distinctness,
                                                    **({'criterion':'approved shared-actor performance'} if shared is not None else {})})
                         if distinctness<3:
@@ -820,6 +825,8 @@ def execute_plan(project,plan_ref,plan,*,read_only=False):
                     break
                 if name in selected:
                     break
+        except MissingEvidence as exc:
+            unresolved[name]=str(exc)
         except CastingPending as exc:
             if read_only:
                 raise ValueError('approved casting evidence incomplete') from exc
@@ -832,14 +839,16 @@ def execute_plan(project,plan_ref,plan,*,read_only=False):
             blocked=str(exc)
             unresolved[name]='budget, provider or synthesis paused: '+blocked
             break
-        if name not in selected:
+        if name not in selected and name not in unresolved:
             unresolved[name]='all attempted candidates rejected; expand the provider catalog with a new authorized plan'
     for name in plan['role_order']:
         if name not in selected and name not in unresolved:
             unresolved[name]='not reached before interruption'
     return {'schema_version':VERSION,'project_id':project.id,'plan':plan_ref,'bible_sha256':plan['bible_sha256'],
             'outline':plan['outline'],'selected':selected,'decisions':decisions,'unresolved':unresolved,
-            'blocked':blocked,'complete':not unresolved,'mode':'autonomous-audio-reviewed'}
+            'blocked':blocked,'complete':not unresolved,
+            **({'external_admission':external.admission} if external is not None else {}),
+            'mode':'verified-external-audio-reviewed' if external is not None else 'autonomous-audio-reviewed'}
 
 
 def _resolved_questions(project,plan):

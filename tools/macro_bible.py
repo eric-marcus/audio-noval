@@ -100,7 +100,12 @@ def validate_bible(project,bible):
     if bible['status']=='approved':
         require(bible['schema_version']=='1.2' and 'casting_decision' in bible,'macro Bible requires audio-reviewed casting decision')
         from casting import checked as checked_casting
-        checked_casting(project,bible['casting_decision'],'approved autonomous casting decision')
+        decision_path=checked_casting(project,bible['casting_decision'],'approved autonomous casting decision')
+        decision=read_json(decision_path)
+        if decision.get('mode')=='verified-external-audio-reviewed':
+            from external_casting import Evidence
+            evidence=Evidence(project,decision['external_admission'])
+            require(decision['plan']==evidence.audit['plan'] and evidence.plan['outline']==bible['outline'], 'external approval outline/plan changed')
         require(bible['voice_catalog']==project.data.get('voice_catalog'),'macro Bible voice catalog differs from project')
     return doc
 

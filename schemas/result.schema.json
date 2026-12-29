@@ -6,7 +6,7 @@
   "properties": {
     "schema_version": {"const": "1.0"},
     "operation": {"enum": ["init", "init-book", "migrate", "inspect", "index-voices", "import-plan", "generate", "validate", "render", "qc", "review", "index-sources", "split-source", "set-workflow", "analyze", "summarize-volume", "summarize-range", "build-bible", "outline-review", "approve-bible", "context", "lookup", "voice-check", "quality-template", "listen-review", "quality", "deliver", "pilot-select", "pilot-build", "pilot-approve", "batch-amend", "batch-cancel", "batch-migrate", "batch-create", "batch-run", "batch-review", "patch-plan", "revision-template", "revision-accept", "revision-current", "revision-rollback", "audition-candidates", "audition-compare", "audition-promote",
-      "casting-catalog", "casting-auto", "casting-plan", "casting-audition", "casting-score", "casting-select", "machine-qc", "auto-produce", "run-chapter", "cost-report", "chapter-comparison", "control-library", "tts-benchmark", "listening-baseline"]},
+      "casting-catalog", "casting-auto", "casting-reuse", "casting-plan", "casting-audition", "casting-score", "casting-select", "machine-qc", "auto-produce", "run-chapter", "cost-report", "chapter-comparison", "control-library", "tts-benchmark", "listening-baseline"]},
     "status": {"enum": ["ok", "dry_run", "partial", "error"]},
     "project_id": {"type": ["string", "null"]},
     "chapter_id": {"type": ["string", "null"]},

@@ -180,6 +180,9 @@ def operate(args, project, chapter, result):
         from budget_control import operate as change_budget
         return change_budget(project, args, result)
     guard(project, chapter, args.command)
+    if args.command == 'casting-reuse':
+        from external_casting import operate as reuse
+        return reuse(project,args,result)
     if args.command == "chapter-comparison":
         from chapter_comparison import operate as compare
         return compare(project, chapter, args, result)
@@ -740,6 +743,14 @@ def main(argv=None):
     auto_cast.add_argument("--max-model-calls", type=int, default=0)
     auto_cast.add_argument("--max-provider-microusd", type=int, default=0)
     auto_cast.add_argument("--approved-sha256", help="bind execution to this exact casting plan and budget")
+    reuse = sub.add_parser('casting-reuse',help='offline admission of explicitly verified external audition evidence')
+    reuse.add_argument('--project',required=True,type=Path)
+    reuse.add_argument('--plan',required=True,help='current native casting preview relative to project')
+    reuse.add_argument('--input',required=True,help='private external evidence packet relative to project')
+    reuse.add_argument('--verifier',required=True,help='authorized operator who actually verified original provenance')
+    reuse.add_argument('--authorized-reviewer',required=True,action='append',help='explicitly authorized independent hearing identity; repeatable')
+    reuse.add_argument('--approved-sha256',help='exact inspected admission SHA, not plan SHA')
+    reuse.add_argument('--attest-verified',action='store_true',help='attest genuine originals, independent hearing and accurate provenance')
     for name in ("casting-plan", "casting-audition", "casting-score", "casting-select"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--project", required=True, type=Path)
