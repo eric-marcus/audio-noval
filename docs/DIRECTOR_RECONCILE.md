@@ -116,6 +116,10 @@ Evidence manifest is an explicit list of `{chapter_id,path,sha256}` local refere
 
 The audit recognizes only a conservative flat old evidence convention: chapter_id, author, reviewer (distinct nonempty strings), approved decision, source_sha256 (raw source bytes), body_sha256 (canonical digest of the current BODY_KEYS plus optional closing_state). Other older schemas/receipt hashes, missing fields or differing resolved bodies remain unmapped/gapped, not rejected as worthless and not guessed into approval. Raw file SHA must match before inspection. Hash matches alone cannot prove reviewer independence, actual semantic work or current stage scope. An independent person must examine the actual archived source/draft/resolved-body/review provenance and tell whether it relates to the exact current facts. Do not fabricate a flat receipt to make inventory green; a normalization claim is not original evidence. Current native receipts are verified through normal load_chapter with history/source dependencies, not through this old convention.
 
+### Earlier spoken titles are not actor/voice identity
+
+An early character traits entry may describe a title/name already literally mentioned in source, before the referenced person's actual identity/appearance evidence. Like knowledge/event descriptions, this creates a mandatory `mention_only@line` independent verdict, never automatic acceptance. The reviewer must distinguish a third party's allegation/reference from a self-identity, relationship or voice claim. Names/aliases/POV/speaker/voice cues do not gain that exception; binding language and direct speech assertions still hold, and strict validation without independent-review warnings still rejects the early reference. This does not advance identity_windows or create a canonical alias.
+
 ### Safe reuse uses existing stages, not a receipt adapter
 
 1. Freeze an inventory of original project/source/analysis/receipt hashes. Keep the original 68 legacy files and 20 current-stage documents intact. Counts of files or preliminary reviews are not counts of current approvals.

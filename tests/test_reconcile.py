@@ -118,6 +118,28 @@ class Continuity(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "future identity"):
                 validate(doc, lines, warnings=[])
 
+    def test_trait_can_report_earlier_title_only_with_independent_review(self):
+        from director_reconcile import review_fields
+        from director_semantic_review import validate,check_review
+        lines=['有人喊道：“等你师父来再谈。”','孩子退后半步。','师父走入屋内，自报姓名周云。']
+        self.case.file.write_text('\n'.join(lines))
+        early=dict(name='孩子',as_of_line=2,traits=['旁人曾提及师父，来者情况不明'],evidence=[dict(end_line=2)])
+        later=dict(name='周云',aliases=['师父'],evidence=[dict(end_line=3)])
+        doc=dict(characters=[early,later],beats=[])
+        fields=review_fields(self.project,self.chapter,doc)
+        warning=next(w for w in fields['warnings'] if w['reason']=='mention_only')
+        self.assertEqual((warning['path'],warning['mention_line'],warning['later']),('characters[0].traits',1,3))
+        self.assertIn(warning['check'],fields['checks'])
+        with self.assertRaisesRegex(ValueError,'future identity'):validate(doc,lines)
+        with self.assertRaisesRegex(ValueError,'independent semantic review'):
+            check_review({},'target','author',fields['checks'],lines=lines)
+        for field,text in [('traits','来者就是师父'),('traits','师父说别动'),('traits','周云曾被提及'),
+                           ('voice_profile','听起来像师父'),('aliases',['周云'])]:
+            with self.subTest(field=field,text=text),self.assertRaisesRegex(ValueError,'future identity'):
+                validate(dict(doc,characters=[dict(early,**{field:text}),later]),lines,warnings=[])
+        with self.assertRaisesRegex(ValueError,'future identity'):
+            validate(doc,['有人喊道等你老师来再谈。',*lines[1:]],warnings=[])
+
     def test_indirect_listener_requires_review_and_unique_title(self):
         from director_semantic_review import validate
         from director_reconcile import review_fields

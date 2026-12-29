@@ -236,7 +236,7 @@ def consistency(doc, lines, first, warnings, continuity_identity=None):
                 # A name in the source can be discussed before the character appears.
                 # Do not advance the actor/voice boundary or infer an alias from it.
                 field = path.rsplit(".", 1)[-1]
-                descriptive = field in {"state_after", "state_before", "knowledge", "relationships",
+                descriptive = field in {"traits", "state_after", "state_before", "knowledge", "relationships",
                                         "event", "surface", "knows", "obstacle"}
                 binding = re.search(r"蒙面|面具|身份|化名|真名|正是|就是|实为|原来是|视角|音色|扮作|冒充|揭晓|发话人", text)
                 if (warnings is not None and descriptive and not binding and text != name

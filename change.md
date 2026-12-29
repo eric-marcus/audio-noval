@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #22 后续：traits 中明确早于人物身份出现的已述称谓，现与 knowledge/event 一样仅作为 mention_only 送真实独立逐行审核；不提前解锁姓名/别名/POV/发话归属/音色。无 warnings 的严格路径、绑定身份/发话描述与原文尚未出现的称谓继续 hold。source-only 旧 thread_id 仍拒绝，历史 ID 只能保留外部 provenance、经原生 ordered 阶段核定，不搬签旧回执。
+
 Refs #23 后续：确认旧简报仅投递 <=24 章节局部建议，普通章节不会继承新增导演方向。新增可选 writer_baseline（最多4条、各300字符），经同一真实独立审核与完整哈希绑定后投递所有编剧窗口；局部 replaces 明确替换指定 baseline，跨行边界/晚可用/竞争替换阻止投递。macro 剧情弧仍不注入，合计2400字符及原总提示预算不变；无缓存、无 hash 校验放宽、旧简报默认行为不变。1039章合成目录验证有界路由，不代表真实文学/音频质量或 V5 恢复。
 
 Refs #23：新增可选 artistic_brief 全局艺术简报，使用有界 provisional 阅读/分层笔记与来源哈希，无需先完成逐章正式审核；独立艺术审核后按章节/行范围/available_from 投递到现有 writer context。全局 macro 不注入局部编剧，局部解释仍归 source-facing writer 并沿用全部原生 source/order/final 门槛。context/plan 绑定简报 SHA，输入/来源/配置变化与未来身份/可用性越界阻止复用；默认旧路径及既有接纳稿保持不变。Bible/cast/S3 Pro Free/unknown voice/render 门槛不变，不恢复 V5。
