@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+Refs #22：新增只读 legacy_director_audit，显式校验原始 SHA、当前来源/原生回执及旧审核来源缺口；旧 provenance 匹配永不升级为 native review，render readiness 始终 false。文档提供同根新 output 时间线的现有 source/order/review/accept 重放，保留原始文档与已接纳前缀，不搬签历史回执。复用原 body 不等于重跑模型，缺失独立审核仍须真实补齐；未访问私有旧材料。
+
 Refs #21 后续：增加独立的 advisory triage 展示，保留全部风险与原有局部 fingerprint，显示思考/自语/转述 marker 以指导先看机制问题与变化依赖。新增事件发声/苏醒支持线索，不再只依赖 pending-action 词才提示完成性风险；仍不作语义判决，不合并旧审核到新 target。真实噪声与收益须私有配对复测，未审候选不称误报。
 
 Refs #21：新增独立 director_preflight advisory，收集多项发声/转述/完成时态/知识风险，按原文行与原因去重；支持精确局部证据与身份/证明依赖的变化比较及有界 prefilter 输入。只提示风险，不猜测 unknown、不生成审核批准、不复用旧 target 结论；所有原生独立审核和生产门槛不变。未调用模型，未把 artifact/字节代理视为 token 或额度。
