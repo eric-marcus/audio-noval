@@ -76,3 +76,75 @@ class ArtisticTests(unittest.TestCase):
         result=art.prepare(self.project,[dict(path='range-note.json',sha256=sha256((self.root/'range-note.json').read_bytes()))])
         self.assertEqual(result['notes'][0]['coverage']['count'],len(bindings))
         self.assertNotIn('source_sha256',str(result['notes']))
+
+    def test_book_baseline_reaches_ordinary_chapters_and_scoped_override(self):
+        self.fixture()
+        self.body['writer_baseline']=[dict(id='style',text='Keep the narrative voice lucid; preserve unstated motives.')]
+        self.body['guidance'][0]['replaces']=['style']
+        self.install()
+        p=self.project
+        # Synthetic book-sized catalog: no chapter-specific artistic items added.
+        template=copy.deepcopy(p.chapter('arrival'))
+        for i in range(1039):
+            c=dict(template,id=f'ordinary-{i}')
+            p.data['chapters'].append(c)
+        for chapter_id in ('ordinary-0','ordinary-519','ordinary-1038'):
+            ref,rows=art.project_guidance(p,p.chapter(chapter_id),1,1)
+            self.assertEqual(ref,p.data['artistic_brief'])
+            self.assertEqual([r['id'] for r in rows],['style'])
+            self.assertEqual(rows[0]['scope'],'book')
+        prompt,packet=ContextBuilder(p,load_bible=False).prepare(p.chapter('ordinary-519'),1,1)
+        self.assertIn('narrative voice lucid',prompt)
+        self.assertNotIn('restrained contrast',prompt)
+        self.assertNotIn('GLOBAL_MACRO_ONLY',prompt)
+        self.assertEqual(packet['artistic_brief'],p.data['artistic_brief'])
+        _,rows=art.project_guidance(p,p.chapter('arrival'),1,self.n)
+        self.assertEqual([r['id'] for r in rows],['g1'])
+        self.assertEqual(rows[0]['replaces'],['style'])
+        self.body['guidance'][0].pop('replaces');self.install()
+        _,rows=art.project_guidance(self.project,self.project.chapter('arrival'),1,self.n)
+        self.assertEqual([r['id'] for r in rows],['style','g1'])
+
+    def test_baseline_review_future_identity_and_override_boundaries(self):
+        self.fixture();self.body['writer_baseline']=[dict(id='style',text='Do not reveal 林舟 yet.')];self.install()
+        doc=dict(characters=[dict(name='林舟',aliases=[],as_of_line=2,evidence=[dict(start_line=2,end_line=2)])])
+        with self.assertRaisesRegex(ValueError,'future identity'):
+            art.project_guidance(self.project,self.project.chapter('arrival'),1,1,doc)
+        self.body['writer_baseline'][0]['text']='Maintain clear narration.'
+        self.body['guidance'][0].update(start_line=2,available_from=2,replaces=['style']);self.install()
+        with self.assertRaisesRegex(ValueError,'later-available'):
+            art.project_guidance(self.project,self.project.chapter('arrival'),1,self.n)
+        self.body['guidance'][0]['available_from']=1;self.install()
+        with self.assertRaisesRegex(ValueError,'replacement boundary'):
+            art.project_guidance(self.project,self.project.chapter('arrival'),1,self.n)
+        _,rows=art.project_guidance(self.project,self.project.chapter('arrival'),1,1)
+        self.assertEqual([r['id'] for r in rows],['style'])
+        valid=self.install();valid['writer_baseline'][0]['text']='Changed without a fresh review'
+        with self.assertRaisesRegex(ValueError,'stale'):art.validate(self.project,valid)
+
+    def test_baseline_invalid_shapes_conflicts_and_stale_source_hold(self):
+        self.fixture();self.body['writer_baseline']=[dict(id='style',text='Maintain clear narration.')]
+        for value in ([dict(id='style',text='x',speaker='invented')], [dict(id='style',text='x'*301)], [dict(id='style',text='x')]*2):
+            self.body['writer_baseline']=value;self.install()
+            with self.assertRaises(ValueError):art.current(self.project)
+        self.body['writer_baseline']=[dict(id='style',text='Maintain clear narration.')]
+        self.body['guidance'][0]['replaces']=['missing'];self.install()
+        with self.assertRaisesRegex(ValueError,'replacement'):art.current(self.project)
+        self.body['guidance'][0]['replaces']=['style']
+        second=copy.deepcopy(self.body['guidance'][0]);second['id']='g2';self.body['guidance'].append(second);self.install()
+        with self.assertRaisesRegex(ValueError,'competing'):
+            art.project_guidance(self.project,self.project.chapter('arrival'),1,self.n)
+        self.body['guidance'].pop();self.install()
+        source=self.root/self.project.chapter('arrival')['source'];source.write_bytes(source.read_bytes()+b'\n')
+        with self.assertRaisesRegex(ValueError,'source changed'):art.current(self.project)
+
+    def test_combined_guidance_budget_and_required_prompt_budget_hold(self):
+        self.fixture();self.body['writer_baseline']=[dict(id=f'b{i}',text='a'*300) for i in range(4)]
+        self.body['guidance'][0]['text']='b'*600
+        second=copy.deepcopy(self.body['guidance'][0]);second['id']='g2';self.body['guidance'].append(second);self.install()
+        with self.assertRaisesRegex(ValueError,'2400'):
+            art.project_guidance(self.project,self.project.chapter('arrival'),1,self.n)
+        self.body['guidance']=[];self.body['writer_baseline']=[dict(id='style',text='Keep narrative intent clear.')];self.install()
+        data=read_json(self.config);data['context_budget']={'max_prompt_chars':1024,'max_support_chars':0};write_json(self.config,data)
+        with self.assertRaisesRegex(ValueError,'nothing was silently removed'):
+            ContextBuilder(Project(self.config),load_bible=False).prepare(self.project.chapter('arrival'),1,self.n)
