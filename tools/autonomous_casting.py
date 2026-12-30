@@ -47,7 +47,7 @@ VOCAL_TRAITS = {
     'rough': (r'\b(?:raspy|hoarse|gravelly)\b|沙哑|嘶哑|粗粝', 'audible rough/raspy texture'),
     'low': (r'\b(?:low register|deep voice|bass voice|low-pitched)\b|低音域|低沉(?:的?声|的?嗓|[，、。；]|$)|低音炮', 'low vocal register'),
     'high': (r'\b(?:high register|high-pitched|soprano voice)\b|高音域|高亢(?:的?声|的?嗓|[，、。；]|$)', 'high vocal register'),
-    'breathy': (r'\b(?:breathy voice|breathy tone|airy voice)\b|气声|气息虚浮', 'breathy or airy vocal texture'),
+    'breathy': (r'\b(?:breathy voice|breathy tone|airy voice)\b|(?<![换換呼吸叹嘆吐])气声|气息虚浮', 'breathy or airy vocal texture'),
     'frail': (r'\b(?:frail voice|weak voice|feeble voice)\b|声音虚弱|嗓音虚弱|有气无力', 'audibly frail vocal support'),
 }
 
@@ -65,8 +65,34 @@ def audible_traits(profiles):
 
 
 def positive(pattern,text):
-    return any(not re.search(r'(?:\b(?:no|not|without)\s+|不|非|没有|并非|缺乏)\s*$',text[max(0,m.start()-12):m.start()],re.I)
-               for m in re.finditer(pattern,text,re.I))
+    """Conservative clause-local trait polarity, not a semantic/acoustic verdict.
+
+    Negated goals (including not suppressing a texture) do not require that
+    texture. Preserve original preferences; only affirmative occurrences supply
+    hard traits and their evidence basis. Demographic parsing is separate.
+    """
+    clauses=re.split(r'[,，;；。.!?！？\n]|\bbut\b|而是|但是|但',text,flags=re.I)
+    for clause in clauses:
+        for match in re.finditer(pattern,clause,re.I):
+            before,after=clause[:match.start()],clause[match.end():]
+            if re.search(r'(?:不(?:一定|完全)?(?:追求|要求|需要|希望|意味着|意味著|代表|是)|不要|不必|不应|不應|不得|不宜|不强求|不強求|不选择|不選擇|不采用|不採用|不用|无需|無需|无须|無須|避免|禁止|拒绝|拒絕|并非|並非|不排斥)',before):
+                continue
+            if re.search(r'(?:不|非|没有|沒有|缺乏)\s*$',before):
+                continue
+            if re.search(r"\b(?:avoid|do\s+not|don't|never|no\s+(?:need|requirement)|need\s+not|not\s+(?:seek\w*|requir\w*|need\w*|want\w*|pursu\w*|aim\w*|mean\w*))\b",before,re.I):
+                continue
+            if re.search(r'\b(?:no|not|without)\s+(?:(?:a|an|the|any|necessarily)\s+)*$',before,re.I):
+                continue
+            if re.search(r'可能|也许|也許|或许|或許|是否|不确定|不確定|待确认|待確認|允许|允許|可以|可接受|可选|可選|未必|不一定|\b(?:may|might|could|maybe|perhaps|possibly|optional|prefer)\b',before,re.I):
+                continue
+            if re.search(r'可有可无|可有可無|均可|都可|待确认|待確認|不确定|不確定|尚待|未定|可选|可選|\b(?:optional|uncertain|unconfirmed)\b',after,re.I):
+                continue
+            if re.match(r'\s*(?:(?:is|are)\s+)?not\s+(?:required|mandatory|necessary)\b',after,re.I):
+                continue
+            if re.search(r'(?:并非|並非|不是)[^，,。；;]{0,16}(?:要求|条件|條件|必需|必须|必須)|(?:未必|不一定|无需|無需|不必)(?:需要|要求|必须|必須)?\s*$',after):
+                continue
+            return True
+    return False
 
 
 def explicit(text, patterns):
