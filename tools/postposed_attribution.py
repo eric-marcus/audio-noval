@@ -5,6 +5,10 @@ _QUOTE = re.compile(r'(?:“[^“”「」『』"\n]+”|「[^“”「」『』
 
 
 def candidate(doc, lines, row):
+    from speaker_attribution_proofs import candidate as explicit_candidate
+    explicit = explicit_candidate(doc, lines, row)
+    if explicit:
+        return explicit
     speaker, line = row.get('speaker'), row.get('line')
     if (speaker in (None, 'unknown', 'narrator') or row.get('mode', 'dialogue') != 'dialogue'
             or type(line) is not int or not 1 <= line <= len(lines)

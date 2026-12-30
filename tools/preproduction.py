@@ -87,7 +87,7 @@ def wrap(project, scope, scope_id, chapters, body, inputs=None):
             "scope_id": scope_id, "sources": sources(project, chapters), "inputs": inputs or []}
 
 
-def validate_analysis(project, document, scope, scope_id, chapters, inputs=None, *, check_memory=True, screen=True):
+def validate_analysis(project, document, scope, scope_id, chapters, inputs=None, *, check_memory=True, screen=True, staged=False):
     validate_schema(document, "analysis")
     if "listener_proofs" in document and scope != "chapter":
         raise ValueError("contextual listener proofs are chapter-scoped only")
@@ -97,6 +97,13 @@ def validate_analysis(project, document, scope, scope_id, chapters, inputs=None,
         raise ValueError("analysis sources changed; re-analyze the current text")
     if inputs is not None and document["inputs"] != inputs:
         raise ValueError("analysis inputs changed; rebuild the volume analysis")
+    if "speaker_attributions" in document:
+        if scope != "chapter" or ("semantic_review" not in document and not staged):
+            raise ValueError("speaker attribution proofs require staged independent review")
+        from speaker_attribution_proofs import entries
+        entries(document, project.source(chapters[0])[1].splitlines())
+        if any(project.aliases.get(p["speaker"], p["speaker"]) != p["speaker"] for p in document["speaker_attributions"]):
+            raise ValueError("speaker attribution cannot bind a global alias")
     texts = {c["id"]: project.source(c)[1].splitlines() for c in chapters}
     ids = [b["id"] for b in document["beats"]]
     if len(ids) != len(set(ids)):

@@ -33,7 +33,7 @@ def required(project, chapter):
     return ids.index(chapter["id"]) >= ids.index(first)
 
 
-def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, source_lines=None, listener_targets=None):
+def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, source_lines=None, listener_targets=None, attribution_targets=None):
     if (not isinstance(review, dict) or review.get("target") != key
             or review.get("decision") != "approved" or not isinstance(author, str) or not author.strip()
             or not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip()
@@ -46,7 +46,8 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
         evidence_lines = (source_lines or {}).get(name, lines)
         rows = review["checks"][name]
         target = (listener_targets or {}).get(name)
-        if legacy and not target and not name.startswith("postposed_speaker[") and isinstance(rows, str) and rows.strip():
+        attribution_target = (attribution_targets or {}).get(name)
+        if legacy and not target and not attribution_target and not name.startswith(("postposed_speaker[", "postposed_proof[")) and isinstance(rows, str) and rows.strip():
             continue
         required_lines = {int(n) for n in name.partition("@")[2].split(",")} if "@" in name else set()
         if not isinstance(rows, list) or not rows:
@@ -60,8 +61,21 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
                     not isinstance(quote, str) or not any(c.isalnum() for c in quote)
                     or quote not in evidence_lines[line-1]):
                 raise ValueError(f"invalid independent source quote for {name}")
-            if name.startswith("postposed_speaker[") and quote != evidence_lines[line-1]:
+            if name.startswith(("postposed_speaker[", "postposed_proof[")) and quote != evidence_lines[line-1]:
                 raise ValueError("independent postposed attribution requires full raw source lines")
+            if attribution_target:
+                expected = attribution_target
+                reasons = row.get("rationale")
+                if (quote != evidence_lines[line-1] or row.get("actual_speaker") != expected["speaker"]
+                        or row.get("speech_scope") != "actual" or row.get("same_utterances") is not True
+                        or row.get("identity_advanced") is not False or row.get("competing_speakers") != []
+                        or row.get("identity_scope") != expected["identity_scope"]
+                        or "canonical_speaker" not in row
+                        or row["canonical_speaker"] != (None if expected["identity_scope"] == "source_local" else expected["speaker"])
+                        or row.get("utterances") != expected["utterances"] or not isinstance(reasons, dict)
+                        or set(reasons) != {"attribution", "temporal", "identity", "uncertainty", "alternatives", "scope"}
+                        or any(not isinstance(v,str) or not v.strip() or not v.isprintable() or len(v)>500 for v in reasons.values())):
+                    raise ValueError("missing or ambiguous independent adjacent speaker adjudication")
             cited.add(line)
             if target:
                 if "speech_span" in target and row.get("speech_span") != target["speech_span"]:
@@ -479,6 +493,10 @@ def verify_receipt(project, doc, lines):
     source_lines = None
     listener_targets = None
     continuity_identity = None
+    from speaker_attribution_proofs import entries as attribution_entries
+    _, attribution_targets = attribution_entries(doc, lines)
+    if attribution_targets and (packet.get("attribution_targets") != attribution_targets or not set(attribution_targets)<=set(packet["checks"])):
+        raise ValueError("missing independent adjacent speaker proof checks")
     from postposed_attribution import required_checks as postposed_checks
     if not postposed_checks(doc, lines) <= set(packet['checks']):
         raise ValueError('missing independent postposed speaker review')
@@ -502,7 +520,7 @@ def verify_receipt(project, doc, lines):
             raise ValueError("missing independent contextual listener checks")
     check_review(receipt["review"], target, receipt["author"], packet["checks"],
                  lines=lines, legacy=not source_lines and not listener_targets and packet["rubric"] != RUBRIC,
-                 source_lines=source_lines, listener_targets=listener_targets)
+                 source_lines=source_lines, listener_targets=listener_targets, attribution_targets=attribution_targets)
     if packet.get("target") != target or packet.get("author") != receipt["author"]:
         raise ValueError("stale semantic receipt")
 

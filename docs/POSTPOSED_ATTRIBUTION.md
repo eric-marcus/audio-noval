@@ -10,6 +10,47 @@ Use the ordinary native `analyze --stage source`, `order`, `review`, `accept` wo
 4. The final independent review must also include those exact verdict lines. Missing/rejected/stale review or cropped quotes cannot approve the result. Accepted reload recomputes the required attribution check and retains existing source/body/receipt hash checks. A legacy free-text review string cannot substitute for this evidence.
 5. After native acceptance, use normal PRECAST preparation and existing casting/Bible/writer/final gates. Acceptance does not choose a voice or approve rendering. Direct unstaged import continues to reject the early named speaker.
 
-The initial syntax is intentionally narrow: one balanced standalone quotation per nonblank line (`“…”`, `「…」`, `『…』`, or straight double quotes), followed by the exact canonical name and `说道/说/道/问道/答道/喊道`, optionally preceded by one supported delivery adverb (`低声/轻声/大声/缓缓/轻轻`). The tag may end with a full stop or exclamation mark. No intervening nonblank narrative, directed/new quotation on the tag line, alias binding, nested quotes or complex attribution clause is inferred. Such unsupported forms remain held for investigation; do not simplify or rewrite the original to enter this path.
+The automatic nomination syntax remains intentionally narrow: one balanced standalone quotation per nonblank line (`“…”`, `「…」`, `『…』`, or straight double quotes), followed by the exact canonical name and `说道/说/道/问道/答道/喊道`, optionally preceded by one supported delivery adverb (`低声/轻声/大声/缓缓/轻轻`). The tag may end with a full stop or exclamation mark. No intervening nonblank narrative, directed/new quotation on the tag line, alias binding, nested quotes or complex attribution clause is inferred. Such unsupported forms remain held for investigation; do not simplify or rewrite the original to enter this path.
 
 Private replay: run the real source draft unchanged apart from source-grounded attribution/evidence corrections, inspect the nominated run, obtain genuine independent source and final verdicts, then load and PRECAST. Compare exact source hashes, speaker spans and known negative cases. Do not relabel genuine narrative uncertainty as an execution hold. Synthetic regression validates engineering only; Dot owns real-source semantic acceptance.
+
+
+## Explicit proof for additional adjacent forms
+
+The automatic matcher is unchanged. For the following three additional forms, an external source-facing writer may put an optional `speaker_attributions` array **inside the analysis body**. This differs from top-level `listener_proofs`. It is accepted only through the native staged workflow; ordinary import or load without a genuine staged receipt fails closed. The array is carried in source/order/final body hashes without rebinding earlier approvals.
+
+Supported nomination kinds:
+
+- `named_tag`, `identity_scope:"known"`: the adjacent line begins with the exact canonical name plus a supported speech verb/delivery adverb and punctuation, and may continue with a physical/narrative clause. No embedded quotation is accepted on that line.
+- `witnessed_speech`, `identity_scope:"known"`: the adjacent narrative line literally names the actor's speech/words/voice and contains an explicit hearing/listening expression. It need not be the narrow standalone “NAME said” tag. A listener's report does not mechanically prove attribution; the independent readers must verify that it concerns these exact current utterances, rather than memory, history, imitation, another conversation or a later identity reveal.
+- `observed_caller`, `identity_scope:"source_local"`: an immediately observed, literally described local actor is proposed for the preceding shout. The adjacent line must contain a calling/shouting expression, or a visual observation following an exclamatory quote. The actor's canonical identity remains unknown, every same-label profile stays unknown with no aliases, and the observation-time snapshot is retained. An observed bystander is not automatically the caller.
+
+Minimal fictional A input shape (additional to the ordinary body fields):
+
+```json
+{"speaker_attributions":[{
+  "project_id":"harbor-demo","chapter_id":"arrival","source_sha256":"<exact original byte SHA256>",
+  "speaker":"林舟","identity_scope":"known","kind":"named_tag","attribution_line":3,
+  "utterances":[{"line":1,"start":0,"end":5,"quote":"“等等。”"}],
+  "evidence":[
+    {"chapter_id":"arrival","start_line":1,"end_line":1,"quote":"“等等。”"},
+    {"chapter_id":"arrival","start_line":3,"end_line":3,"quote":"林舟低声说道，随后把灯放下。"}
+  ]
+}]}
+```
+
+Use actual raw zero-based Unicode offsets, never this example's placeholders or assumed lengths. Every declared utterance must cover one entire standalone quote apart from optional narration-only indentation. The declaration must include the whole uninterrupted run and match the existing roles/spans; partial utterances, competing/unknown assignments and skipped quotes are held. Each quote needs complete raw single-line beat evidence; the character profile must cite the complete adjacent observation line. Keep true snapshot cutoffs; do not move identity/voice knowledge backward. Evidence contains all nonblank raw lines from the chosen window start through the observation, in order. The window is at most 16 physical lines and the observation must immediately follow the quoted run, ignoring blank separators. At most 128 proofs; no duplicate utterance/speaker binding. Known-speaker proofs do not authorize aliases, and local caller proofs do not establish a canonical actor, continuity or voice. Obvious explicit delayed-identity wording remains ineligible; other temporal and semantic ambiguity must be independently rejected.
+
+Inspect the generated `postposed_proof[i]@...` check and `attribution_targets`. Both source and final independent reviewers must adjudicate every complete evidence line with the ordinary line/quote/accept fields plus:
+
+- `actual_speaker`: exact proposed name/descriptor; `speech_scope:"actual"`; `same_utterances:true`.
+- `utterances`: exact full array from the target, including offsets and raw quotes.
+- `identity_scope`: exact proposed scope; `canonical_speaker`: proposed known name, or explicit `null` for source_local.
+- `identity_advanced:false`, `competing_speakers:[]`.
+- `rationale`: exactly six nonempty bounded explanations: `attribution`, `temporal`, `identity`, `uncertainty`, `alternatives`, `scope`.
+
+These are statements that genuine independent review must establish, not values to paste in to satisfy validation. Reject/abstain when attribution, observation timing, alternatives or identity scope is not supported. Missing, rejected, cropped, stale or same-author review cannot approve. Accepted reload revalidates exact source/body/proof/target bindings. POV, traits, knowledge, listener and voice timelines retain the original checks; this is a speaker-assignment exception only. In particular #36 listener proofs still need their own nonfuture observation/identity evidence and approval; this proof does not move their time boundary.
+
+Unsupported forms remain held: mixed quotations/new speech on the observation line, nonliteral descriptive labels, nonadjacent observations, nested or partial quotes, larger windows and ungrounded/cross-chapter identity links. Do not rewrite original source to match a pattern. Report the exact unsupported structure for engineering review. C remains an unknown canonical speaker: strict PRECAST/casting/Bible/writer/render checks may still hold; source acceptance is not voice readiness.
+
+Private replay: preserve original source bytes and intended attribution, add only accurate proof/citations to an unaccepted source draft or a properly reviewed ordered correction, and inspect all target lines. Obtain actual independent source and final review, accept/reload, compare exact spans and run existing PRECAST/voice checks. Replay all three private A/B/C cases plus the held controls. The synthetic matrix demonstrates contract behavior only, not actual chapter acceptance.

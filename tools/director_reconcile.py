@@ -28,10 +28,10 @@ def source_packet(project, chapter):
 
 
 def body_document(project, chapter, body):
-    if not isinstance(body, dict) or set(body) - {*prep.BODY_KEYS, "closing_state"}:
+    if not isinstance(body, dict) or set(body) - {*prep.BODY_KEYS, "closing_state", "speaker_attributions"}:
         raise ValueError("expected analysis body only")
     doc = prep.wrap(project, "chapter", chapter["id"], [chapter], body)
-    prep.validate_analysis(project, doc, "chapter", chapter["id"], [chapter], [], screen=False)
+    prep.validate_analysis(project, doc, "chapter", chapter["id"], [chapter], [], screen=False, staged=True)
     return doc
 
 
@@ -47,13 +47,16 @@ def review_fields(project, chapter, doc):
     contextual, listener_warnings, listener_targets = validate_listeners(project, chapter, doc, continuity_identity)
     validate(doc, project.source(chapter)[1].splitlines(), warnings=warnings, address_cases=cases,
              continuity_identity=continuity_identity, contextual_listeners=contextual)
+    from speaker_attribution_proofs import entries as attribution_entries
+    attribution_warnings, attribution_targets = attribution_entries(doc, project.source(chapter)[1].splitlines())
+    warnings.extend(w for w in attribution_warnings if not any(old.get("check") == w["check"] for old in warnings))
     extra = []
     for i, warning in enumerate(warnings):
         reason = warning["reason"]
         if reason == "lexical_hint":
             continue
         key = {"unit_unverified": "numeric_units", "mention_only": "mention_only",
-               "indirect_address": "indirect_address", "postposed_speaker": "postposed_speaker"}.get(reason, "claim")
+               "indirect_address": "indirect_address", "postposed_speaker": "postposed_speaker", "postposed_proof": "postposed_proof"}.get(reason, "claim")
         # Keep separate verdicts for distinct fields on the same line.
         numbers = ",".join(str(n) for n in warning.get("evidence_lines", [warning["line"]]))
         name = warning.get("check", f"{key}@{numbers}")
@@ -96,7 +99,8 @@ def review_fields(project, chapter, doc):
         warnings.append({'line':int(choices[0].partition('@')[2]),'reason':'voice_presentation','verify':'Independently verify each exact source span selects a previously approved presentation; preserve flashback time, local uncertainty and separate concurrent voices. Do not infer canonical identity or a new voice from the key.'})
     warnings.extend(listener_warnings)
     return {"checks": [*CHECKS, *extra], "warnings": warnings, "rubric": RUBRIC,
-            **({"listener_targets": listener_targets} if listener_targets else {})}
+            **({"listener_targets": listener_targets} if listener_targets else {}),
+            **({"attribution_targets": attribution_targets} if attribution_targets else {})}
 
 
 def packet(project, ref, stage):
@@ -118,7 +122,7 @@ def ordered(project, chapter, request, metrics):
     checks = review_fields(project, chapter, doc)
     check_review(request["source_review"], digest([source, draft["body"], draft["author"], checks]),
                  draft["author"], checks["checks"], lines=project.source(chapter)[1].splitlines(),
-                 listener_targets=checks.get("listener_targets"))
+                 listener_targets=checks.get("listener_targets"), attribution_targets=checks.get("attribution_targets"))
     validate_returned_ids(draft["body"]["threads"], set())
     prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter), require_all=True)
     history = prefix.values()
@@ -254,7 +258,7 @@ def run_stage(project, args, result):
             source_lines = validate_continuity(project, chapter, data["document"]["speaker_continuity"], data["document"])
         check_review(request["review"], data["target"], data["author"], data["checks"],
                      lines=project.source(chapter)[1].splitlines(), source_lines=source_lines,
-                     listener_targets=data.get("listener_targets"))
+                     listener_targets=data.get("listener_targets"), attribution_targets=data.get("attribution_targets"))
         doc = data["document"]
         doc["semantic_review"] = store(project, "semantic-reviews", {
             **request, "author": data["author"], "episodes": data["episodes"]})
