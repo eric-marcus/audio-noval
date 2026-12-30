@@ -10,6 +10,11 @@ The supplied PM waves used different ranges, so their 36.1% wall difference is o
 
 An immutable manifest is a list of exactly `{id,input:{path,sha256},depends_on:[id,...]}`. IDs are opaque ASCII identifiers, not source text. Limits: 1..256 tasks, each input file <=512000 bytes; no cyclic, missing or duplicate dependencies. Exact same payload/dependencies cannot be resubmitted under another ID to avoid its existing outcome. Project ID is part of the task key. Dependencies release only after explicit **work-unit** independent acceptance, not mere transport completion. This is not a native source/ordered receipt.
 
+An opt-in task may additionally declare immutable `provider` and
+`result_contract` fields as described below. Legacy manifests and keys remain
+unchanged. Recognized v1 ledgers migrate additively under the coordinator lock;
+historical tasks/attempts are retained, never relabeled with a provider or replayed.
+
 `source_tasks.py prepare` now additionally exports `<pack>.tasks/{people,scenes,continuity}.json` and `<pack>.manifest.json` for direct use. Only the single task's `payload.prompt` goes to the writer, never the outer pack, all tasks at once or full book. Task payloads retain source-field task_key; the outer harness task_key is a separate scheduling binding.
 
 ```sh
@@ -21,7 +26,23 @@ python tools/task_harness.py report --project project.json
 
 All paths/references are local to the project. `worker-v1.json` is `{ "argv":["/absolute/python","/absolute/book/authorized-worker.py"], "files":[{"path":"authorized-worker.py","sha256":"..."}] }`. Declare 1..8 exact code/nonsecret config refs; these and argv are hashed into worker_key, and files rechecked before each execution. No shell is used. Do not put credentials in argv or shared artifacts. The wrapper must use only the operator's currently authorized route and financial/native admission, with actual model identity checking, and must preserve raw request/provider receipts privately. No route/env is probed by the harness. Provider-specific authentication/rate semantics and genuine review remain external; the harness cannot prove the wrapper's declarations or full runtime dependency identity.
 
-The worker reads JSON on stdin: `{task_id,task_key,payload}`. It writes one bounded (<=16384 B) JSON receipt on stdout and saves any source-facing result to a private local file first. stderr is discarded, never copied to shared metrics. Exit error, timeout, malformed/oversize/unbound receipt or an exception means **unknown outcome**. Killing a local process cannot establish whether a provider completed; no automatic retry follows. This runner expects a small trusted wrapper receipt, not model text on stdout.
+The worker reads JSON on stdin: `{task_id,task_key,payload}`, plus `provider` and
+`result_contract` when explicitly bound by the task. These are local adapter
+instructions, not a reason to repeat source/context to the model. It writes one
+bounded (<=16384 B) JSON receipt on stdout and saves any source-facing result to
+a private local file first. stderr is discarded, never copied to shared metrics.
+Exit error, timeout, malformed/oversize/unbound receipt or an exception means
+**unknown outcome**. Killing a local process cannot establish whether a provider
+completed; no automatic retry follows. This runner expects a small trusted
+wrapper receipt, not model text on stdout.
+
+The CLI now saves worker stdout privately before parsing the receipt, including
+partial output after a subprocess timeout. It records a SHA reference in private
+attempt metrics, not its contents or path in reports. A failed/oversized worker
+output is bounded to a 16 MiB prefix with actual byte count and explicit
+truncation flag. This is wrapper evidence, **not** a fabricated provider receipt.
+It cannot recover a provider body the worker discarded or guarantee capture
+after a machine/coordinator crash before the subprocess runner returns.
 
 Worker receipt exact fields:
 
@@ -36,7 +57,86 @@ Worker receipt exact fields:
 }
 ```
 
-Use only actual usage/request bytes/request SHA/receipt identifiers, otherwise null. Reasoning tokens are a subset of completion/output; cache hits a subset of input, never extra tokens to sum. A source-field result file itself must have `{task_key:<inner field task key>,author,result:<assigned fields>}`, for later source_tasks assembly. Worker state may be candidate, denied, rate_limited, unknown, truncated or invalid_output; it cannot set accepted/native readiness. HTTP 408/504/524 are always unknown, 401/403 denied, 429 rate_limited, other HTTP errors conservatively unknown; finish_reason length is truncated and tool_calls invalid_output even if content parses. A candidate needs author, actual stop finish and matching result SHA. This is structural candidate status, not correct source interpretation. Native validators and independent semantic QA still decide.
+Use only actual usage/request bytes/request SHA/receipt identifiers, otherwise null. Reasoning tokens are a subset of completion/output; cache hits a subset of input, never extra tokens to sum. A source-field result file itself must have `{task_key:<inner field task key>,author,result:<assigned fields>}`, for later source_tasks assembly. Worker state may be candidate, denied, rate_limited, quota_limited, unknown, truncated or invalid_output; it cannot set accepted/native readiness. HTTP 408/504/524 are always unknown, 401/403 denied, 429 rate_limited (or quota_limited with explicit insufficient_quota code), other HTTP errors conservatively unknown; finish_reason length is truncated and tool_calls invalid_output even if content parses. A candidate needs author, actual stop finish and matching nonempty result SHA. This is structural candidate status, not correct source interpretation. Native validators and independent semantic QA still decide.
+
+Optional receipt fields are `error_code` (opaque actual provider error code),
+`quota_reset_at` (documented provider reset converted to absolute Unix **seconds**,
+or null), and `response_evidence` (exact local path/SHA). Quota observations require
+an explicitly provider-bound task. A complete HTTP200 with absent/empty output is
+`invalid_output`, not a usable candidate. A completed malformed model body must
+also be reported as `invalid_output`, retaining its actual terminal status,
+finish, usage and receipt; a truncated body with finish `length` is `truncated`.
+Do not call these unknown merely because model JSON failed to parse. A reset or
+lost response with no verified terminal receipt remains unknown.
+
+The actual authorized worker must save the provider response **before** parsing
+model content. It can call `task_harness.capture_response(project, raw_bytes)`
+(<=16 MiB, private fsynced file, exact SHA), then include that reference as
+`response_evidence`, and classify parsing failure without losing measured usage.
+Persist actual request metadata, selected nonsecret response headers and receipt
+ID separately as well; do not log Authorization, cookies or URL query secrets.
+No HTTP adapter or provider capability is inferred by this helper. Supplied raw
+references are checked on receipt and before candidate review/dependency use.
+
+## Separate provider queues and complete targets
+
+Add `"provider":"economy"` or `"provider":"flash"` to each **new**, already
+authorized task. Use opaque IDs consistently in the manifest and actual receipt.
+The harness does not discover endpoints, select accounts, route fallback or grant
+quota. One worker can dispatch explicitly by the bound ID; it must still enforce
+its real provider authorization. A mismatched provider receipt holds unknown.
+An existing task's provider cannot change. Duplicate exact work cannot switch
+providers, and denied/unknown/running payloads also cannot evade the hold by
+changing task ID or dependencies. This does not detect semantic resubmission in
+rewritten input: operators must never repackage policy-denied work to evade it.
+
+The worker config may add a `providers` map, for example:
+
+```json
+{"providers":{"economy":{"slots":2,"interval":0},
+              "flash":{"slots":3,"interval":6}}}
+```
+
+Merge this with its existing `argv` and exact `files` fields. These values are
+explicit operator-selected operating points, not detected limits, guaranteed
+availability, default brand settings or permission to spend. The global 1..3
+slot cap and global start interval still apply. A new provider queue defaults
+to one in-flight task and zero additional interval. Configured per-provider slots
+and minimum start intervals persist, as does the next permissible start time.
+Independent eligible queues can refill while another provider is in cooldown.
+
+Actual 429 `Retry-After` seconds persist a **provider-specific** deadline.
+An explicit 429 `insufficient_quota` persists its separate `quota_reset_at`;
+missing reset holds that provider indefinitely instead of guessing a daily time.
+Legacy unbound tasks retain their conservative global rate limiter. Do not mix
+legacy unbound work into a claimed fully isolated provider comparison.
+Known resets release admission only: no failed request is automatically retried.
+If availability is genuinely confirmed out of band, save an observation JSON
+`{"provider":"economy","available_at":<actual Unix seconds>}` and reference it
+through `quota-reset --provider economy --evidence observation-ref.json`.
+This records external evidence, clears only quota holds, and preserves any
+independent rate-limit deadline. It cannot unlock denied or unknown tasks.
+Do not use a fabricated observation or guessed reset to bypass limits.
+
+For bounded target writing, an optional immutable manifest `result_contract` is:
+
+```json
+{"collection":"items","id_field":"id","target_ids":["a","b"],
+ "required_fields":["text","emotion"]}
+```
+
+The result file must then be valid JSON containing exactly one item per target,
+no duplicate/missing/extra IDs and all required fields non-null (strings nonblank).
+Empty text, a clipped JSON tail or a missing last target holds `invalid_output`
+even with HTTP200/stop. This does not prove literary completeness, factual truth,
+valid emotion vocabulary or native acceptance. Existing native field schemas,
+source checks and independent semantic review remain necessary. This contract
+is opt-in; it does not impose an `items` schema on legacy source-field tasks.
+Incomplete packs remain held with their raw evidence. Do not silently publish a
+valid-looking subset or redo already approved targets. Prepare an explicit
+smaller correction packet through the existing writer feedback/native review
+path, preserving its prior accepted rows and accounting for every attempt.
+Never split or reroute policy-denied/unknown work to evade its hold.
 
 Do not treat default zero fields in an older aggregate/client error log as observed provider usage: if the underlying receipt did not report a value, use null here. Receipt author must identify the actual result producer, consistently with the inner field proposal, not merely the wrapper operator.
 
@@ -52,7 +152,7 @@ python tools/task_harness.py review --project project.json --task source-OPAQUE 
 
 Reviewer must differ from the actual author. Evidence hash and verdict events persist. This checkpoint is **work-unit quality only**, never substitutes native source/order/final/Bible/cast/listening acceptance. For raw field proposals, independent assembly/cross-field review may be more useful than acceptance of each part. Parts have no dependencies and can be assembled without claiming individual harness approval; native genuine source/final reviews still follow.
 
-There is no automatic retry. Explicit `retry --task ... --evidence evidence-ref.json` is available only for known rate_limited/truncated/invalid_output/rejected work and retains all attempt usage/history. An actual 429 Retry-After checkpoints a conservative harness-wide admission cooldown, in addition to the task deadline and configured minimum start interval. It does not sleep indefinitely while holding the operator: queued work remains until a later authorized run. A 429 with no known Retry-After still requires explicit task retry; the worker's actual provider limiter must supply any additional policy. Denied/accepted/running/unknown work cannot be retried. Denial remediation and new permissions are external, not fallback routing.
+There is no automatic retry. Explicit `retry --task ... --evidence evidence-ref.json` is available only for known rate_limited/quota_limited/truncated/invalid_output/rejected work and retains all attempt usage/history. Actual cooldowns apply as above. Future rate/quota deadlines remain checkpoints until a later authorized run. A 429 with no known Retry-After still requires explicit task retry; the worker's actual provider limiter must supply any additional policy. Denied/accepted/running/unknown work cannot be retried. An explicit content-policy 403 remains denied; no retry or provider-switch fallback is allowed. Denial remediation and new permissions are external, not fallback routing.
 
 For an unknown outcome, query existing authorized receipts out of band without resending the request. If a genuine terminal provider receipt is recovered, save it in the exact receipt shape above, then reference it via `resolve --task ... --evidence receipt-ref.json`. Resolution requires actual provider ID and request SHA (and equality with any previously known request SHA), persists its provenance and produces at most a candidate/known terminal failure. If no qualifying receipt is available, the task stays unknown and blocked; do not fabricate one or rename the same request to evade the hold. Native readiness remains unaffected.
 
