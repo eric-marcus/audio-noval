@@ -81,6 +81,15 @@ class PostposedProofTests(unittest.TestCase):
     def test_caller_visual_observation_does_not_require_repeated_shout_word(self):
         self.accept_case('observed_caller','循声望去，只见戴帽旅人站在门旁。')
 
+    def test_descriptive_subject_and_delivery_adverb(self):
+        self.accept_case('named_tag','坐在车上的林舟费力地说道，随后放下手。')
+
+    def test_reported_subject_prefix_is_not_a_simple_named_tag(self):
+        body,lines=self.fixture('named_tag')
+        self.retag(body,lines,'转述别人的林舟费力地说道，随后放下手。')
+        key=self.run_step('source','arrival')['source_key']
+        self.assertTrue(self.run_step('source','arrival',dict(source_key=key,author='writer',body=body),1))
+
     def test_named_tag_with_additional_clause(self):self.accept_case('named_tag')
     def test_witnessed_continuous_speech(self):self.accept_case('witnessed_speech')
     def test_observed_caller_keeps_unknown_identity_and_voice_hold(self):self.accept_case('observed_caller')

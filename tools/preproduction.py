@@ -100,7 +100,8 @@ def validate_analysis(project, document, scope, scope_id, chapters, inputs=None,
     if "speaker_attributions" in document:
         if scope != "chapter" or ("semantic_review" not in document and not staged):
             raise ValueError("speaker attribution proofs require staged independent review")
-        from speaker_attribution_proofs import entries
+        from speaker_attribution_proofs import entries, validate_aliases
+        validate_aliases(project, chapters[0], document)
         entries(document, project.source(chapters[0])[1].splitlines())
         if any(project.aliases.get(p["speaker"], p["speaker"]) != p["speaker"] for p in document["speaker_attributions"]):
             raise ValueError("speaker attribution cannot bind a global alias")

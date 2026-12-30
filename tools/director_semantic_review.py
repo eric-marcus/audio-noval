@@ -66,6 +66,11 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
             if attribution_target:
                 expected = attribution_target
                 reasons = row.get("rationale")
+                reason_keys = {"attribution", "temporal", "identity", "uncertainty", "alternatives", "scope"}
+                if "identity_binding" in expected:
+                    reason_keys.add("alias")
+                    if row.get("source_name") != expected["source_name"] or row.get("identity_binding") != expected["identity_binding"]:
+                        raise ValueError("missing independent exact prior alias adjudication")
                 if (quote != evidence_lines[line-1] or row.get("actual_speaker") != expected["speaker"]
                         or row.get("speech_scope") != "actual" or row.get("same_utterances") is not True
                         or row.get("identity_advanced") is not False or row.get("competing_speakers") != []
@@ -73,7 +78,7 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
                         or "canonical_speaker" not in row
                         or row["canonical_speaker"] != (None if expected["identity_scope"] == "source_local" else expected["speaker"])
                         or row.get("utterances") != expected["utterances"] or not isinstance(reasons, dict)
-                        or set(reasons) != {"attribution", "temporal", "identity", "uncertainty", "alternatives", "scope"}
+                        or set(reasons) != reason_keys
                         or any(not isinstance(v,str) or not v.strip() or not v.isprintable() or len(v)>500 for v in reasons.values())):
                     raise ValueError("missing or ambiguous independent adjacent speaker adjudication")
             cited.add(line)
@@ -238,6 +243,15 @@ def identity_windows(doc, lines):
             mentions[name] = literal
             names[name] = max(names[name], literal)
 
+    # Opt-in alias proofs are verified against prior accepted source/receipts by
+    # validate_analysis before use, and reverified at native review/load. Only the
+    # current literal alias observation establishes this chapter's boundary.
+    from speaker_attribution_proofs import entries as attribution_entries
+    for warning in attribution_entries(doc, lines)[0]:
+        target = warning['attribution_target']
+        if 'identity_binding' in target:
+            name = target['speaker']
+            names[name] = min(names.get(name, warning['later']), warning['later'])
     return names, mentions, unknown
 
 
@@ -495,6 +509,10 @@ def verify_receipt(project, doc, lines):
     continuity_identity = None
     from speaker_attribution_proofs import entries as attribution_entries
     _, attribution_targets = attribution_entries(doc, lines)
+    from speaker_attribution_proofs import validate_aliases
+    alias_lines, _, alias_targets = validate_aliases(project, project.chapter(doc["scope_id"]), doc)
+    source_lines = {**(source_lines or {}), **alias_lines} or None
+    attribution_targets.update(alias_targets)
     if attribution_targets and (packet.get("attribution_targets") != attribution_targets or not set(attribution_targets)<=set(packet["checks"])):
         raise ValueError("missing independent adjacent speaker proof checks")
     from postposed_attribution import required_checks as postposed_checks
@@ -508,7 +526,7 @@ def verify_receipt(project, doc, lines):
         raise ValueError('missing independent anonymous audible event review')
     if "speaker_continuity" in doc:
         from speaker_continuity import validate as validate_continuity
-        source_lines = validate_continuity(project, project.chapter(doc["scope_id"]), doc["speaker_continuity"], doc)
+        source_lines = {**(source_lines or {}), **validate_continuity(project, project.chapter(doc["scope_id"]), doc["speaker_continuity"], doc)}
         continuity_identity = doc["speaker_continuity"]["speaker"], doc["speaker_continuity"]["current_evidence"]["start_line"]
         required = {*source_lines, f"speaker_continuity@{doc['speaker_continuity']['current_evidence']['start_line']}"}
         if not required <= set(packet["checks"]):

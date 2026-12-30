@@ -27,6 +27,8 @@
       "required":["project_id","chapter_id","source_sha256","speaker","identity_scope","kind","attribution_line","utterances","evidence"],
       "properties":{"project_id":{"type":"string"},"chapter_id":{"type":"string"},
         "source_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"speaker":{"$ref":"#/$defs/short"},
+        "source_name":{"$ref":"#/$defs/short"},
+        "identity_binding":{"type":"object","additionalProperties":false,"required":["analysis","source","evidence"],"properties":{"analysis":{"$ref":"#/$defs/input"},"source":{"$ref":"#/$defs/source"},"evidence":{"type":"array","minItems":1,"maxItems":6,"items":{"$ref":"#/$defs/evidence/items"}}}},
         "identity_scope":{"enum":["known","source_local"]},"kind":{"enum":["named_tag","witnessed_speech","observed_caller"]},
         "attribution_line":{"$ref":"#/$defs/line"},
         "utterances":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","additionalProperties":false,"required":["line","start","end","quote"],"properties":{"line":{"$ref":"#/$defs/line"},"start":{"type":"integer","minimum":0},"end":{"type":"integer","minimum":1},"quote":{"type":"string","minLength":1}}}},

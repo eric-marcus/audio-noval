@@ -49,6 +49,10 @@ def review_fields(project, chapter, doc):
              continuity_identity=continuity_identity, contextual_listeners=contextual)
     from speaker_attribution_proofs import entries as attribution_entries
     attribution_warnings, attribution_targets = attribution_entries(doc, project.source(chapter)[1].splitlines())
+    from speaker_attribution_proofs import validate_aliases
+    _, alias_warnings, alias_targets = validate_aliases(project, chapter, doc)
+    attribution_warnings.extend(alias_warnings)
+    attribution_targets.update(alias_targets)
     warnings.extend(w for w in attribution_warnings if not any(old.get("check") == w["check"] for old in warnings))
     extra = []
     for i, warning in enumerate(warnings):
@@ -56,7 +60,7 @@ def review_fields(project, chapter, doc):
         if reason == "lexical_hint":
             continue
         key = {"unit_unverified": "numeric_units", "mention_only": "mention_only",
-               "indirect_address": "indirect_address", "postposed_speaker": "postposed_speaker", "postposed_proof": "postposed_proof"}.get(reason, "claim")
+               "indirect_address": "indirect_address", "postposed_speaker": "postposed_speaker", "postposed_proof": "postposed_proof", "prior_alias": "prior_alias"}.get(reason, "claim")
         # Keep separate verdicts for distinct fields on the same line.
         numbers = ",".join(str(n) for n in warning.get("evidence_lines", [warning["line"]]))
         name = warning.get("check", f"{key}@{numbers}")
@@ -120,9 +124,11 @@ def ordered(project, chapter, request, metrics):
     doc = body_document(project, chapter, draft["body"])
     attach_listeners(doc, draft.get("listener_proofs", []))
     checks = review_fields(project, chapter, doc)
+    from speaker_attribution_proofs import validate_aliases
+    alias_lines, _, _ = validate_aliases(project, chapter, doc)
     check_review(request["source_review"], digest([source, draft["body"], draft["author"], checks]),
                  draft["author"], checks["checks"], lines=project.source(chapter)[1].splitlines(),
-                 listener_targets=checks.get("listener_targets"), attribution_targets=checks.get("attribution_targets"))
+                 listener_targets=checks.get("listener_targets"), attribution_targets=checks.get("attribution_targets"), source_lines=alias_lines)
     validate_returned_ids(draft["body"]["threads"], set())
     prefix, prefix_sha = checked_history(project, prior_chapters(project, chapter), require_all=True)
     history = prefix.values()
@@ -256,6 +262,9 @@ def run_stage(project, args, result):
         if "speaker_continuity" in data["document"]:
             from speaker_continuity import validate as validate_continuity
             source_lines = validate_continuity(project, chapter, data["document"]["speaker_continuity"], data["document"])
+        from speaker_attribution_proofs import validate_aliases
+        alias_lines, _, _ = validate_aliases(project, chapter, data["document"])
+        source_lines = {**(source_lines or {}), **alias_lines}
         check_review(request["review"], data["target"], data["author"], data["checks"],
                      lines=project.source(chapter)[1].splitlines(), source_lines=source_lines,
                      listener_targets=data.get("listener_targets"), attribution_targets=data.get("attribution_targets"))
