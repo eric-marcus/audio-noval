@@ -32,6 +32,7 @@ def validate(project, chapter, document, continuity_identity=None):
         line, speaker, target = proof["line"], proof["speaker"], proof["to"]
         key = line, speaker, target
         observed = proof["kind"] == "observed_listener"
+        observed_speaker = proof["kind"] == "observed_speaker"
         unresolved = proof["kind"] == "unresolved_speaker" or (observed and speaker == "unknown")
         pronouns = {"unknown", "narrator", "he", "she", "they", "it", "you", "i", "他", "她", "你", "我", "他们", "她们"}
         if (proof["project_id"] != project.id or proof["chapter_id"] != chapter["id"]
@@ -55,18 +56,18 @@ def validate(project, chapter, document, continuity_identity=None):
                 or cited(observation) not in context):
             raise ValueError("observation must be complete cited nonfuture source evidence")
         for name in ((target,) if unresolved else (speaker, target)):
-            if observed and name == target:
-                local = [c for c in document["characters"] if c["name"] == target]
+            if (observed and name == target) or (observed_speaker and name == speaker):
+                local = [c for c in document["characters"] if c["name"] == name]
                 times = [c.get("as_of_line", max(r["end_line"] for r in c["evidence"])) for c in local]
                 eligible = [c for c, at in zip(local, times) if at <= line]
                 chosen = max(eligible, key=lambda c: c.get("as_of_line", max(r["end_line"] for r in c["evidence"]))) if eligible else None
                 if (not chosen or len(times) != len(set(times))
                         or any(c.get("identity_status") != "unknown" or c["aliases"] for c in local)
-                        or project.aliases.get(target, target) != target
+                        or project.aliases.get(name, name) != name
                         or any(r["end_line"] > line for r in chosen["evidence"])
-                        or not any((target in lines[n-1] if observation is None else n == observation["start_line"]) and any(r["start_line"] <= n <= r["end_line"]
+                        or not any((name in lines[n-1] if observation is None else n == observation["start_line"]) and any(r["start_line"] <= n <= r["end_line"]
                                    for r in chosen["evidence"]) for n in identity)):
-                    raise ValueError("observed listener needs unambiguous source-time unknown snapshots, no aliases or future binding")
+                    raise ValueError(f"observed {'listener' if observed else 'speaker'} needs unambiguous source-time unknown snapshots, no aliases or future binding")
                 continue
             known = [c for c in document["characters"] if c["name"] == name and c.get("identity_status") != "unknown"
                      and c.get("as_of_line", min(r["end_line"] for r in c["evidence"])) <= line
@@ -87,16 +88,18 @@ def validate(project, chapter, document, continuity_identity=None):
                      and r["start"] == lo and r["end"] == hi and r["speaker"] == speaker and r.get("mode") == "dialogue"]
             if (not 0 <= lo < hi <= len(lines[line-1]) or span["quote"] != lines[line-1][lo:hi] or len(exact) != 1):
                 raise ValueError("speech_span must bind one exact raw native dialogue span and speaker")
-        if unresolved and span is None and any(r["speaker"] != "unknown" or r.get("mode", "dialogue") != "dialogue"
+        if (unresolved or observed_speaker) and span is None and any(r["speaker"] != speaker or r.get("mode", "dialogue") != "dialogue"
                 for b in document["beats"] for r in [*b.get("spans", []), *b.get("scene", {}).get("roles", [])]
                 if r["line"] == line and r.get("mode", "dialogue") != "narration"):
-            raise ValueError("unresolved speaker proof cannot conceal a named or conflicting speech attribution")
+            raise ValueError("observed speaker proof cannot conceal a conflicting speech attribution" if observed_speaker else
+                             "unresolved speaker proof cannot conceal a named or conflicting speech attribution")
         if proof["kind"] not in ("dialogue_context", "interaction") and "anchor_line" in proof:
             raise ValueError("anchor_line belongs only to dialogue_context or interaction")
         if proof["kind"] != "interaction" and "relation" in proof:
             raise ValueError("relation belongs only to interaction")
-        if proof["kind"] in ("referent", "unresolved_speaker", "observed_listener"):
-            if (not proof.get("referent") or ((unresolved or observed) and proof["referent"].casefold() in pronouns)
+        if proof["kind"] in ("referent", "unresolved_speaker", "observed_listener", "observed_speaker"):
+            if (not proof.get("referent") or ((unresolved or observed or observed_speaker) and proof["referent"].casefold() in pronouns)
+                    or (observed_speaker and proof["referent"] != speaker)
                     or not any(proof["referent"] in lines[n-1] for n in context if n <= line)):
                 raise ValueError("referent must occur in the source context available by the cue")
         elif proof["kind"] == "question_response":
@@ -158,6 +161,8 @@ def validate(project, chapter, document, continuity_identity=None):
                 targets[check].update(speaker="unknown", relation="unresolved_speaker")
             if observed:
                 targets[check].update(speaker=speaker, relation="observed_listener")
+            if observed_speaker:
+                targets[check].update(speaker=speaker, relation="observed_speaker")
             warnings.append(dict(reason=label, check=check, line=line, evidence_lines=sorted(numbers), proof=proof,
                 known_persons=sorted({c["name"] for c in document["characters"] if c.get("identity_status") != "unknown"
                     and c.get("as_of_line", min(r["end_line"] for r in c["evidence"])) <= line
@@ -167,6 +172,8 @@ def validate(project, chapter, document, continuity_identity=None):
                     if proof["kind"] == "interaction" else
                     "; adjudicate a uniquely observed source-local audience only: true identity stays unknown; reject canonical/alias/voice binding and unresolved competing participants"
                     if observed else
+                    "; adjudicate the actual observed source-local speaker and known receiver separately; canonical speaker identity/voice stay unknown, reject aliases, later names, unobserved actors and competing attribution"
+                    if observed_speaker else
                     "; speaker remains unresolved: adjudicate the known listener only, preserve unknown attribution and reject any identity/voice inference"
                     if unresolved else "")))
     return roles, warnings, targets

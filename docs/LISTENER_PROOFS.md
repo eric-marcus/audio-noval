@@ -8,7 +8,7 @@
 {"project_id":"harbor-demo","chapter_id":"arrival","source_sha256":"<original UTF-8 bytes SHA256>","line":3,"speaker":"周宁","to":"林青","kind":"referent","referent":"蓝衣少年","identity_evidence":[{"chapter_id":"arrival","start_line":1,"end_line":1,"quote":"周宁与林青坐在桌前，林青穿着蓝衣。"}],"evidence":[{"chapter_id":"arrival","start_line":2,"end_line":2,"quote":"周宁看向蓝衣少年。"},{"chapter_id":"arrival","start_line":3,"end_line":3,"quote":"“你要走吗？”"}]}
 ```
 
-数组每项绑定项目、章、原始来源字节 SHA、当前行、精确 canonical speaker/to，以及两类完整单行原文证据（保留缩进，不含换行）。identity_evidence 至多六行，须位于当前 cue 或更早，并覆盖当前角色快照已有身份依据。除下述 unresolved_speaker 的显式未知发话人外，双方须已按原生规则具名稳定可知，不能把通用代词当 canonical ID、不能用当前后文或未见/unknown 身份补名。已经验证的 #17 speaker_continuity 仍只在其原有限定处生效，不扩展到新听话人身份。
+数组每项绑定项目、章、原始来源字节 SHA、当前行、精确 canonical speaker/to，以及两类完整单行原文证据（保留缩进，不含换行）。identity_evidence 至多六行，须位于当前 cue 或更早，并覆盖当前角色快照已有身份依据。除下述 unresolved_speaker、observed_listener、observed_speaker 的受限观察外，双方须已按原生规则具名稳定可知，不能把通用代词当 canonical ID、不能用当前后文或未见/unknown 身份补名。已经验证的 #17 speaker_continuity 仍只在其原有限定处生效，不扩展到新听话人身份。
 
 每章最多 128 项不同 cue/speaker/to 假设；这是资源上限，不是自动认可或审核预算。原 8 项上限不足以表示整章的多个待审听话人。每项仍分别产生两类逐行必审项，不能以抽样或全章一次 accept 代替。缺少证明的其它角色仍须满足原生规则。
 
@@ -88,3 +88,22 @@ observed_listener 可保留同一中性描述的多个 unknown 快照。按 as_o
 未知 speaker 对已知对象发话可沿用 unresolved_speaker；前文有群体时，审查必须核对完整窗口。原生 listener_status unknown 并省略 to/recipient_evidence 是真正歧义的正确表达，不应为继续生产而伪称 confirmed。
 
 mode reported 表示转述，不自动把历史引用中的受话人作为当前外部听众。若无当前听众，使用 listener_status none、省略 to/recipient_evidence，在有原文证据的 event/surface 等内容字段保留历史称呼/被劝告对象；保留原文及 reported 模式，不添加现在的 dialogue 或虚构声音。已存在的实际受话人信息不应删除，而应放在准确的来源时境里。若确有当前听众，其方向仍须按独立来源规则审核。以上转述表示无需放宽验证器。
+
+
+### 可观察本地发话人、稳定已知听话人（#36）
+
+原文能确定“此处戴帽旅人在对林青说话”，并不意味着已知旅人的 canonical 身份或声音。字面直接称呼已有原生支持，无需仅为通过而添加证明；若确需上下文裁决，可使用顶层 listener_proofs 的 `kind:"observed_speaker"`，speaker 保留原文可观察描述，to 使用当时稳定可知姓名，referent 必须精确等于 speaker。不添加 observation、anchor_line 或 relation，不改为 canonical 人物，不把明确的听话人降为叙事未知。
+
+其余来源绑定和完整窗口沿用本接口：project/chapter/原始 SHA、cue、非未来 identity_evidence、完整原始单行 quote；speaker 须有 cue 前可用的最新 unknown 快照，所有同描述版本都须保持 unknown、空 aliases、唯一快照时间，无全局 alias 映射；所选快照依据及 identity_evidence 须包含原文原样描述。to 仍必须满足稳定已知身份与原生时序。双方均未知、未观察到该人物、通用代词、同描述多人不唯一、借未来姓名、竞争发话或不确定 mode 均不能据此成立。
+
+角色保留 dialogue、confirmed、精确 recipient_evidence。没有 speech_span 时，该行所有非旁白发话标注须保持同一本地 speaker/dialogue；如使用已有 speech_span，必须匹配一个实际原生精确台词区间，审核也须回填，不放宽原生完整覆盖或 cue/span 一致性。
+
+source 与 final 的每条 identity/context 裁决除既有 identity/referent/dialogue/epistemic 四项外，还须有 audience、embedded_speech、uncertainty 七项完整理由，并显式给出：
+
+```json
+{"actual_speaker":"戴帽旅人","speech_scope":"actual","speaker_scope":"source_local","speaker_status":"observed_identity_unknown","canonical_speaker":null,"competing_speakers":[]}
+```
+
+这些字段补充既有 resolved_to、identity_cutoff、competing_targets、line/完整 quote/accept，不替换它们。独立读者必须真正分别排除发话人与听话人歧义，不能机械填空数组。两名相似本地人物仍有竞争时保持 ambiguous/reject；任何非空竞争列表、canonical 名称回填、缺项/拒绝/同作者或过期裁决均 hold。Python 只验证来源绑定和完整审核，不判定文学指代唯一性。
+
+私有回放：仅在未接纳的 source draft 或有依据的 ordered 纠正中选择该 kind，保留原描述与接受前后源字节；检查生成的 listener_targets 和全部必审行，完成真实独立 source/final 审核，再 accept/load。不能给旧证据改名或复制批准。接纳只记录来源关系：不建立角色身份、声线、跨章连续性或 alias；严格 PRECAST 对未批准 speaker 继续 hold，allow-unresolved 仍是部分准备，不能当成可编剧/可渲染。真实十二项关系须由 Dot 私有逐项回放并验收。
