@@ -122,6 +122,47 @@ class ProviderHarnessTests(unittest.TestCase):
         self.assertEqual(state,'invalid_output')
         with self.assertRaises(ValueError):self.h.add([dict(row,result_contract=dict(contract,target_ids=['a']))])
 
+    def test_native_span_ids_and_required_empty_risk_are_complete_not_optional(self):
+        contract=dict(collection='items',id_field='id',target_ids=['L1:0-2','L3:4-9'],
+                      required_fields=['text','risk'],empty_string_fields=['risk'])
+        harness.result_contract({k:v for k,v in contract.items() if k!='empty_string_fields'})
+        task=dict(id='native-targets',input=self.ref('native-targets.json',{}),depends_on=[],
+                  provider='economy',result_contract=contract)
+        self.h.add([task]);saved=self.h.db.execute('SELECT * FROM tasks').fetchone()
+        request=dict(task_id=task['id'],task_key=saved['key'])
+        valid=dict(items=[dict(id='L1:0-2',text='等等',risk=''),dict(id='L3:4-9',text='明天再走吧',risk='需要复核')])
+        state,_=self.h.normalize(saved,self.receipt(request,provider='economy',result=self.ref('native-valid.json',valid)))
+        self.assertEqual(state,'candidate')
+        for value in (None,42,False,[],{},'   '):
+            invalid=dict(items=[dict(valid['items'][0],risk=value),valid['items'][1]])
+            with self.subTest(value=value):
+                state,_=self.h.normalize(saved,self.receipt(request,provider='economy',result=self.ref('native-invalid.json',invalid)))
+                self.assertEqual(state,'invalid_output')
+        missing=dict(valid['items'][0]);missing.pop('risk')
+        for rows in ([missing,valid['items'][1]], [valid['items'][0]]*2,
+                     [valid['items'][0]], [dict(valid['items'][0],id='L1:0-3'),valid['items'][1]],
+                     [dict(valid['items'][0],text=''),valid['items'][1]]):
+            self.assertFalse(harness.complete_result(json.dumps(dict(items=rows)),contract))
+        self.assertFalse(harness.complete_result('{"items":[{"id":"L1:0-2","text":"x","risk":"","risk":""}]}',dict(contract,target_ids=['L1:0-2'])))
+        # Immutable existing contracts cannot silently acquire different semantics.
+        with self.assertRaisesRegex(ValueError,'immutable manifest'):
+            self.h.add([dict(task,result_contract={k:v for k,v in contract.items() if k!='empty_string_fields'})])
+
+    def test_contract_empty_string_option_is_explicit_bounded_and_required(self):
+        old=dict(collection='items',id_field='id',target_ids=['a'],required_fields=['risk'])
+        value=json.dumps(dict(items=[dict(id='a',risk='')]))
+        self.assertFalse(harness.complete_result(value,old))
+        harness.result_contract(old)
+        self.assertTrue(harness.complete_result(value,dict(old,empty_string_fields=['risk'])))
+        for option in (['missing'],['risk','risk'],'risk',[1],None):
+            with self.subTest(option=option),self.assertRaises(ValueError):
+                harness.result_contract(dict(old,empty_string_fields=option))
+        for key,values in (('target_ids',['L1:0-2','L1:0-2']),('target_ids',['L1:0-2\n']),
+                           ('target_ids',['../L1:0-2']),('target_ids',['x'*81]),
+                           ('required_fields',['risk:scope'])):
+            with self.subTest(key=key,values=values),self.assertRaises(ValueError):
+                harness.result_contract(dict(old,**{key:values}))
+
     def test_provider_bound_timeout_stays_unknown_and_cannot_switch(self):
         rows=self.manifest()
         self.h.run(lambda r:self.answer(r,http_status=524),'fixture',slots=1)
@@ -133,12 +174,12 @@ class ProviderHarnessTests(unittest.TestCase):
     def test_actual_cli_provider_config_contract_and_private_stdout_evidence(self):
         from contextlib import redirect_stdout
         import io
-        contract=dict(collection='items',id_field='id',target_ids=['a'],required_fields=['text'])
+        contract=dict(collection='items',id_field='id',target_ids=['L1:0-2'],required_fields=['text','risk'],empty_string_fields=['risk'])
         manifest=[dict(id='cli',input=self.ref('cli-input.json',{}),depends_on=[],provider='economy',result_contract=contract)]
         self.h.add(manifest)
-        template=self.receipt(dict(task_id='cli',task_key='dynamic'),provider='economy',result=self.ref('cli-complete.json',dict(items=[dict(id='a',text='complete')])) )
+        template=self.receipt(dict(task_id='cli',task_key='dynamic'),provider='economy',result=self.ref('cli-complete.json',dict(items=[dict(id='L1:0-2',text='等等',risk='')])) )
         script=self.root/'offline-provider.py'
-        script.write_text('import sys,json\nr=json.load(sys.stdin)\nassert r["provider"]=="economy"\nassert r["result_contract"]["target_ids"]==["a"]\nout='+repr(template)+'\nout["task_key"]=r["task_key"]\nprint(json.dumps(out))\n')
+        script.write_text('import sys,json\nr=json.load(sys.stdin)\nassert r["provider"]=="economy"\nassert r["result_contract"]["target_ids"]==["L1:0-2"]\nassert r["result_contract"]["empty_string_fields"]==["risk"]\nout='+repr(template)+'\nout["task_key"]=r["task_key"]\nprint(json.dumps(out))\n')
         self.ref('cli-worker.json',dict(argv=[sys.executable,str(script)],files=[dict(path=script.name,sha256=harness.sha256(script.read_bytes()))],
                                       providers={'economy':dict(slots=2,interval=0)}))
         output=io.StringIO()

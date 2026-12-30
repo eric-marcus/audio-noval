@@ -125,13 +125,26 @@ For bounded target writing, an optional immutable manifest `result_contract` is:
  "required_fields":["text","emotion"]}
 ```
 
+Target IDs are opaque exact strings (1–80 ASCII letters/digits/underscore/hyphen/colon), including native source spans such as `L1:0-2`. They are never normalized or interpreted as paths. Collection, ID-field and required-field names retain their narrower original syntax.
+
+A required string may explicitly permit the literal empty string while remaining mandatory:
+
+```json
+{"collection":"items","id_field":"id","target_ids":["L1:0-2"],
+ "required_fields":["text","risk"],"empty_string_fields":["risk"]}
+```
+
+`empty_string_fields` is optional and must be a distinct subset of `required_fields`. Those fields must contain strings: `""` or a nonblank string passes; missing, null, non-string and whitespace-only values fail. Thus `risk:""` means no risk, while omitted `risk` is incomplete. Other required fields retain their existing behavior; omitting this option changes no legacy manifest semantics.
+
 The result file must then be valid JSON containing exactly one item per target,
-no duplicate/missing/extra IDs and all required fields non-null (strings nonblank).
+no duplicate/missing/extra IDs or duplicate JSON object fields, and all required fields non-null (strings nonblank except the explicit empty-string option).
 Empty text, a clipped JSON tail or a missing last target holds `invalid_output`
 even with HTTP200/stop. This does not prove literary completeness, factual truth,
 valid emotion vocabulary or native acceptance. Existing native field schemas,
 source checks and independent semantic review remain necessary. This contract
 is opt-in; it does not impose an `items` schema on legacy source-field tasks.
+Contracts remain immutable, including the optional field list. Do not edit an existing task's contract or ledger, relabel an old hold, invent a new dispatch receipt, or retry/switch a denied or unknown request. To check an already retained terminal result without a provider call, construct the corrected contract locally and run `result_contract(contract)` followed by `complete_result(retained_result_bytes, contract)` from `tools/task_harness.py`. Use the exact result JSON bound by the existing receipt (not the outer provider envelope); this is read-only completeness verification, not a native approval or ledger state change. Keep original request/result hashes and usage. For newly scheduled authorized work, bind the appropriate contract before the first dispatch; continue existing feedback/recovery rules for prior attempts.
+
 Incomplete packs remain held with their raw evidence. Do not silently publish a
 valid-looking subset or redo already approved targets. Prepare an explicit
 smaller correction packet through the existing writer feedback/native review

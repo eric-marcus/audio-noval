@@ -51,24 +51,41 @@ class WorkerFailure(Exception):
 
 
 def result_contract(contract):
-    require(isinstance(contract,dict) and set(contract)=={'collection','id_field','target_ids','required_fields'},'exact target result contract required')
+    require(isinstance(contract,dict) and set(contract)-{'empty_string_fields'}=={'collection','id_field','target_ids','required_fields'},'exact target result contract required')
     require(all(isinstance(contract[k],str) and re.fullmatch(r'[A-Za-z0-9_-]{1,80}',contract[k]) for k in ('collection','id_field')),'opaque collection and ID field required')
     for key in ('target_ids','required_fields'):
         values=contract[key]
-        require(isinstance(values,list) and 1<=len(values)<=256 and all(isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9_-]{1,80}',x) for x in values)
+        pattern=r'[A-Za-z0-9_:-]{1,80}' if key=='target_ids' else r'[A-Za-z0-9_-]{1,80}'
+        require(isinstance(values,list) and 1<=len(values)<=256 and all(isinstance(x,str) and re.fullmatch(pattern,x) for x in values)
                 and len(set(values))==len(values),'distinct bounded target IDs/required field names required')
+
+    empty=contract.get('empty_string_fields',[])
+    require(isinstance(empty,list) and len(empty)<=256 and all(isinstance(x,str) for x in empty)
+            and len(set(empty))==len(empty) and set(empty)<=set(contract['required_fields']),
+            'empty string fields must be distinct required field names')
 
 
 def complete_result(raw,contract):
     if not raw.strip():return False
     if contract is None:return True
     try:
-        body=json.loads(raw);items=body[contract['collection']]
+        def unique_fields(pairs):
+            obj={}
+            for key,value in pairs:
+                require(key not in obj,'duplicate result object field')
+                obj[key]=value
+            return obj
+        body=json.loads(raw,object_pairs_hook=unique_fields);items=body[contract['collection']]
         if not isinstance(items,list) or len(items)!=len(contract['target_ids']):return False
         ids=[r[contract['id_field']] for r in items]
+        empty=set(contract.get('empty_string_fields',[]))
+        def field_ok(row,key):
+            if key not in row or row[key] is None:return False
+            value=row[key]
+            if key in empty:return isinstance(value,str) and (value=='' or bool(value.strip()))
+            return not isinstance(value,str) or bool(value.strip())
         return (all(isinstance(x,str) for x in ids) and len(set(ids))==len(ids) and set(ids)==set(contract['target_ids'])
-                and all(isinstance(row,dict) and all(k in row and row[k] is not None and
-                    (not isinstance(row[k],str) or bool(row[k].strip())) for k in contract['required_fields']) for row in items))
+                and all(isinstance(row,dict) and all(field_ok(row,k) for k in contract['required_fields']) for row in items))
     except (ValueError,TypeError,KeyError):return False
 
 
