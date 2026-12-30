@@ -46,7 +46,7 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
         evidence_lines = (source_lines or {}).get(name, lines)
         rows = review["checks"][name]
         target = (listener_targets or {}).get(name)
-        if legacy and not target and isinstance(rows, str) and rows.strip():
+        if legacy and not target and not name.startswith("postposed_speaker[") and isinstance(rows, str) and rows.strip():
             continue
         required_lines = {int(n) for n in name.partition("@")[2].split(",")} if "@" in name else set()
         if not isinstance(rows, list) or not rows:
@@ -60,6 +60,8 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
                     not isinstance(quote, str) or not any(c.isalnum() for c in quote)
                     or quote not in evidence_lines[line-1]):
                 raise ValueError(f"invalid independent source quote for {name}")
+            if name.startswith("postposed_speaker[") and quote != evidence_lines[line-1]:
+                raise ValueError("independent postposed attribution requires full raw source lines")
             cited.add(line)
             if target:
                 if "speech_span" in target and row.get("speech_span") != target["speech_span"]:
@@ -229,12 +231,19 @@ def consistency(doc, lines, first, warnings, continuity_identity=None):
     """Keep focal identity, speaker identity and their evidence windows separate."""
     names, mentions, unknown = identity_windows(doc, lines)
 
-    def check(text, line, path):
+    def check(text, line, path, attribution=None):
         for name, boundary in names.items():
             if (continuity_identity == (name, line) and text == name
                     and path.rsplit(".", 1)[-1] in ("name", "speaker")):
                 continue
             if line < boundary and (text == name or (len(name) >= 2 and name in text)):
+                if warnings is not None and attribution is not None and text == name:
+                    from postposed_attribution import candidate
+                    proof = candidate(doc, lines, attribution)
+                    if proof and proof["later"] == boundary:
+                        if not any(w.get("check") == proof["check"] for w in warnings):
+                            warnings.append(dict(proof, path=path))
+                        continue
                 # A name in the source can be discussed before the character appears.
                 # Do not advance the actor/voice boundary or infer an alias from it.
                 field = path.rsplit(".", 1)[-1]
@@ -310,7 +319,7 @@ def consistency(doc, lines, first, warnings, continuity_identity=None):
                 raise ValueError('presentation choice cannot resolve unknown identity/mode or reassign narration')
             for key, value in row.items():
                 if isinstance(value, str) and key not in ("mode", "listener_status"):
-                    check(value, row["line"], path + "." + key)
+                    check(value, row["line"], path + "." + key, row if key == "speaker" else None)
         for role in roles:
             speech = [s for s in spans if s["line"] == role["line"] and s["mode"] != "narration"]
             if speech and role["speaker"] != "narrator" and not any(
@@ -394,13 +403,15 @@ def validate(doc, lines, *, screen=True, warnings=None, address_cases=(), contin
         present[name] = min(present.get(name, seen), seen)
     if screen:
         consistency(doc, lines, first, warnings, continuity_identity)
+    from postposed_attribution import candidate as postposed_candidate
     ends = {}
     for beat in doc["beats"]:
         for span in beat.get("spans", []):
             line = span["line"]
             if (line > len(lines) or span["start"] != ends.get(line, 0)
                     or not span["start"] < span["end"] <= len(lines[line-1])
-                    or present.get(span["speaker"], line+1) > line
+                    or (present.get(span["speaker"], line+1) > line
+                        and not postposed_candidate(doc, lines, span))
                     or not any(ref["start_line"] <= line <= ref["end_line"] for ref in beat["evidence"])):
                 raise ValueError("invalid mixed line spans or unsupported speaker")
             ends[line] = span["end"]
@@ -462,6 +473,9 @@ def verify_receipt(project, doc, lines):
     source_lines = None
     listener_targets = None
     continuity_identity = None
+    from postposed_attribution import required_checks as postposed_checks
+    if not postposed_checks(doc, lines) <= set(packet['checks']):
+        raise ValueError('missing independent postposed speaker review')
     from voice_stages import presentation_checks
     if not set(presentation_checks(doc))<=set(packet['checks']):
         raise ValueError('missing independent source-span presentation review')

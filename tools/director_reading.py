@@ -88,7 +88,7 @@ def proposals(chapters):
     return notes
 
 
-def validate_notes(notes, chapters, citations):
+def validate_notes(notes, chapters, citations, *, source_lines=None):
     index = {key: i for i, key in enumerate(chapters)}
     for key, rows in notes.items():
         if key not in chapters:
@@ -118,6 +118,10 @@ def validate_notes(notes, chapters, citations):
                 participants.append(row["to"])
             for name in participants:
                 if name not in present or present[name] > line:
+                    from postposed_attribution import candidate
+                    if (name == speaker and row.get("to") != name and source_lines and key in source_lines
+                            and candidate(chapter, source_lines[key], row)):
+                        continue  # Structural eligibility only; staged semantic review is still compulsory.
                     raise ValueError("scene role unknown at cue line")
             revisit = row.get("revisit")
             if revisit and not set(revisit["evidence"]) <= citations.keys():
@@ -136,13 +140,14 @@ def anchors(beat):
     return {r["start_line"] for r in beat["evidence"] if r["start_line"] == r["end_line"]}
 
 
-def validate_scenes(doc):
+def validate_scenes(doc, lines=None):
     for beat in doc["beats"]:
         scene = beat.get("scene")
         if scene and "turn_line" in scene and scene["turn_line"] not in anchors(beat):
             raise ValueError("scene turn needs a single-line beat quote")
     chapters = {doc["scope_id"]: doc}
-    validate_notes(proposals(chapters), chapters, {})
+    source_lines = {doc["scope_id"]: lines} if lines is not None else None
+    validate_notes(proposals(chapters), chapters, {}, source_lines=source_lines)
 
 
 def visible_cues(notes, chapter, start, end, aliases, active):

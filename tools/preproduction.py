@@ -105,7 +105,7 @@ def validate_analysis(project, document, scope, scope_id, chapters, inputs=None,
         from director_reading import validate_memory, validate_scenes
         if check_memory:
             validate_memory(project, chapters[0], document)
-        validate_scenes(document)
+        validate_scenes(document, texts[scope_id])
         for character in document["characters"]:
             line = character.get("as_of_line")
             if line is not None and (line > len(texts[scope_id]) or any(

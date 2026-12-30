@@ -240,7 +240,9 @@ def review_outline(project, args, result):
     validate_voice_groups(review.get("casting_voice_groups", []), bible["characters"], citations)
     validate_merges(review.get("thread_merges", {}), thread_catalog(project.id, chapters))
     notes = review.get("scene_notes", {})
-    validate_notes(notes, chapters, citations)
+    note_sources = {key: project.source(project.chapter(key))[1].splitlines()
+                    for key in notes if key in chapters}
+    validate_notes(notes, chapters, citations, source_lines=note_sources)
     result["metrics"]["scene_cues"] = sum(map(len, notes.values()))
     if evidence != {"project_id": project.id, "inputs_sha256": outline["inputs_sha256"],
                     "chapters": list(bible["chapters"]), "groups": groups, "citations": citations}:
