@@ -44,10 +44,12 @@ def validate(project, doc):
     claimed=[]
     for name,role in doc['roles'].items():
         if 'audition_trials' not in role:continue
-        rows=role['audition_trials'];errors=list(validator.iter_errors(rows))
+        single=role.get('anonymous_event',{}).get('audition_scope')=='single_event'
+        scoped=Draft202012Validator(dict(shape,minItems=1,maxItems=1,**{'$defs':schema['$defs']})) if single else validator
+        rows=role['audition_trials'];errors=list(scoped.iter_errors(rows))
         require(not errors,'invalid reviewed audition trials: '+'; '.join(e.message for e in errors[:3]))
         emotions=[r['emotion'] for r in rows]
-        require('neutral' in emotions and len(set(emotions))==len(emotions), 'reviewed trials require neutral and distinct expressive deliveries')
+        require(single or 'neutral' in emotions and len(set(emotions))==len(emotions), 'reviewed trials require neutral and distinct expressive deliveries')
         for row in rows:
             text=row['text'];kind=row['kind'];proof=row['attribution']
             require(text.isprintable() and not UNSAFE.search(text), 'reviewed audition text must be plain single-line source text')

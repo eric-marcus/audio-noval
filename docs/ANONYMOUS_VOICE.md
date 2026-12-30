@@ -33,6 +33,46 @@ source event are not. This narrow path requires explicit suitable trial text;
 it does not extract a scream automatically from prose. If the source cannot
 supply suitable exact vocalization text, hold for an explicit production decision.
 
+### Optional single-event audition scope
+
+For a genuinely one-time performance with no person continuity or expressive
+range claim, the independently reviewed `anonymous_event` may additionally set
+`"audition_scope":"single_event"`. This opt-in requires **exactly one** reviewed
+source trial, with its source-supported desired delivery. It need not be a
+neutral delivery. It does not apply to ordinary character roles, narrator,
+presentation pools or legacy event roles without the flag. Those retain their
+existing multi-trial requirements. The ordinary catalog trial schema is unchanged;
+supply this material in the macro role's `audition_trials`, not a one-trial
+unreviewed catalog override.
+
+The native plan and hearing prompt bind this scope. Genuine independent full-clip
+hearing must report `event_count` (actual nonnegative integer, including repetitions)
+and `event_match` (`pass`, `conflict` or `uncertain` for source-event fidelity).
+Only one event with `event_match: pass`, passing required audible traits/identity
+verdict and integer fit/clarity/naturalness scores each at least 3 can be selected.
+Here the identity verdict concerns the supplied audible requirements, never an
+inferred canonical person. Unknown age/person identity stays unknown. The fields
+`range` and `consistency` must both be explicitly **null**, not fabricated good
+scores or poor scores silently waived after rejection. Timed trial evidence
+within the complete actual clip remains mandatory. The decision records that no
+range, consistency or identity-continuity assessment was established.
+
+A short WAV duration is neither proof of a complete event nor proof of truncation.
+The reviewer must distinguish one complete source-faithful vocalization from
+silence, clipping, repeated/extra sounds, unrelated delivery or uncertain traits.
+Missing/rejected/uncertain evidence holds, as do all existing exact request/audio,
+authorization, allocation, ensemble, Bible and local source/final gates.
+
+**Do not reinterpret an old two-delivery take as a successful single-event audition.**
+One heard event after requesting two is missing-trial evidence under that plan.
+Keep that hold and the original reviewer verdict. Either obtain both genuinely
+requested trials under the existing plan, or independently review a new one-event
+scope, rebuild the native plan and obtain exact matching request/audio and hearing
+evidence. Reuse via external admission is allowed only when its current exact
+bindings genuinely match; a changed request cannot inherit an old receipt. No
+automatic re-synthesis, re-labeling, repeated text, voice reuse or identity inference
+is provided.
+
 The actual independent macro reviewer must establish single-voice evidence,
 source-supported vocal traits, anonymity and audition suitability. The role
 cannot be a source character/alias, join a shared-actor group, or have identity

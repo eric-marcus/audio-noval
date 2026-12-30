@@ -10,7 +10,9 @@ def validate_macro(project,doc):
         if 'anonymous_event' not in role:continue
         event=role['anonymous_event']
         require(name not in ('unknown','narrator') and not {'voice_stages','voice_presentations'} & role.keys(),'anonymous event needs its own casting-only role, not an identity/presentation')
-        require(set(event)=={'source','start','end','voices','canonical_identity'} and event['voices']==1 and type(event['voices']) is int and event['canonical_identity'] is None,'anonymous event requires independently established single voice and no canonical identity')
+        require(set(event)-{'audition_scope'}=={'source','start','end','voices','canonical_identity'} and event['voices']==1 and type(event['voices']) is int and event['canonical_identity'] is None,'anonymous event requires independently established single voice and no canonical identity')
+        require('audition_scope' not in event or event['audition_scope']=='single_event','unsupported anonymous audition scope')
+        if event.get('audition_scope')=='single_event':require(len(role.get('audition_trials',[]))==1,'single-event audition needs exactly one reviewed trial')
         ref=event['source'];chapter=project.chapter(ref['chapter_id']);lines=project.source(chapter)[1].splitlines()
         require(ref['start_line']==ref['end_line'] and 1<=ref['start_line']<=len(lines) and ref['quote']==lines[ref['start_line']-1],'anonymous event requires one exact complete source line')
         lo,hi=event['start'],event['end'];require(type(lo) is int and type(hi) is int and 0<=lo<hi<=len(ref['quote']) and ref['quote'][lo:hi].strip(),'anonymous event span invalid')

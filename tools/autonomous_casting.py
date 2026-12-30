@@ -388,6 +388,7 @@ def build_plan(project, catalog_path, *, model, candidate_limit, request_limit, 
             raise ValueError(f'audition trial set exceeds S3 byte limit for {name}')
         prepared[name]={'tier':'core' if name in core else 'supporting','profile':profile,'trials':selected,
                         'compiled':compiled,'candidates':candidates,'limited_source':len({t['text'] for t in selected})<2}
+        if role.get('anonymous_event',{}).get('audition_scope')=='single_event':prepared[name]['audition_scope']='single_event'
         if 'voice_stage' in role:
             prepared[name].update(canonical_role=role['canonical_role'],voice_stage=role['voice_stage'])
             if role.get('presentation_pool'):prepared[name]['presentation_pool']=True
@@ -420,11 +421,18 @@ def build_plan(project, catalog_path, *, model, candidate_limit, request_limit, 
             'voices':voices,'co_scene_pairs':audition_pairs,'all_co_scene_pairs':all_pairs}
 
 
-def candidate_quality(row):
+def dimensions(role=None):
+    return ('fit','clarity','naturalness') if (role or {}).get('audition_scope')=='single_event' else DIMENSIONS
+
+
+def candidate_quality(row,role=None):
     if row['identity']!='pass' or any(v['verdict']!='pass' for v in row['hard'].values()):
         return None
-    if any(row[key]<3 for key in DIMENSIONS):
+    if any(row[key]<3 for key in dimensions(role)):
         return None
+    if (role or {}).get('audition_scope')=='single_event':
+        if row.get('event_count')!=1 or row.get('event_match')!='pass':return None
+        return 4*row['fit']+3*row['naturalness']+row['clarity']
     return 4*row['fit']+3*row['naturalness']+2*row['range']+2*row['consistency']+row['clarity']
 
 
@@ -535,7 +543,7 @@ def candidates_prompt(plan,name,rows):
     role=plan['roles'][name]
     # No Fish title, rank, provider ID, or candidate metadata enters listening prompt.
     rows=[{'slot':slot,'duration':row['duration']} for slot,row in rows]
-    return ('Listen to each complete audio in the exact ordered slot list. Never infer an audible feature '
+    prompt=('Listen to each complete audio in the exact ordered slot list. Never infer an audible feature '
             'from text or filenames. Compare candidates on the identical audition material. Reject identity mismatches '
             'before scoring performance; if age, vocal character or identity cannot be judged, use uncertain. '
             'Each candidate must have a pass/conflict/uncertain identity verdict, a hard object keyed by every supplied '
@@ -551,6 +559,13 @@ def candidates_prompt(plan,name,rows):
                          'trials':[{'trial':i,'text':t['text'],'emotion':t['emotion'],'scene':t['scene'],
                                     'voice_test':{k:v for k,v in t['voice_test'].items() if k not in ('preferences','basis','evidence')},'kind':t['kind']} for i,t in enumerate(role['trials'],1)],
                          'clips_in_order':rows},ensure_ascii=False))
+    if role.get('audition_scope')=='single_event':
+        prompt=prompt.replace('five integer 1–5 scores fit,range,clarity,naturalness,consistency',
+            'three integer 1–5 scores fit,clarity,naturalness; range and consistency must be null (not assessed from one event)')
+        prompt=prompt.replace('if age, vocal character or identity cannot be judged, use uncertain.',
+            'for this event assess only supplied required traits. Unknown person identity and unknown age remain unknown; do not infer either. If a required trait or event fidelity cannot be judged, use uncertain.')
+        prompt+='\nThis is one source-confirmed single audible event, not an ordinary multi-trial person role. Hear the complete clip. Return event_count (actual integer count of audible events, including repetitions) and event_match (pass/conflict/uncertain for the exact source event) on each candidate. Only exactly one suitable event can pass. Reject missing, clipped, extra or unsupported vocalization; never invent timing, canonical identity, range or cross-trial consistency. Approval applies to this exact source span only.'
+    return prompt
 
 
 def _number(value):
@@ -567,6 +582,8 @@ def validate_scores(plan,name,rows,answer):
     expected=dict(rows)
     seen=set()
     n=len(plan['roles'][name]['trials'])
+    single=plan['roles'][name].get('audition_scope')=='single_event'
+    if single and n!=1:raise ValueError('single-event review cannot omit or merge requested trials')
     hard=plan['roles'][name]['profile']['hard']
     for row in answer['candidates']:
         if not isinstance(row,dict) or row.get('slot') not in expected or row['slot'] in seen:
@@ -574,8 +591,13 @@ def validate_scores(plan,name,rows,answer):
         seen.add(row['slot'])
         if row.get('identity') not in ('pass','conflict','uncertain') or not _note(row.get('reason')):
             raise ValueError('candidate identity verdict and reasons required')
-        if any(type(row.get(k)) is not int or not 1<=row[k]<=5 for k in DIMENSIONS):
+        if any(type(row.get(k)) is not int or not 1<=row[k]<=5 for k in dimensions(plan['roles'][name])):
             raise ValueError('candidate score must be integer 1..5')
+        if single and any(k not in row or row[k] is not None for k in ('range','consistency')):
+            raise ValueError('single-event range and consistency must be explicitly null, never inferred scores')
+        if single and (type(row.get('event_count')) is not int or not 0<=row['event_count']<=100
+                       or row.get('event_match') not in ('pass','conflict','uncertain')):
+            raise ValueError('single-event review needs actual complete-clip event count and source fidelity verdict')
         checks=row.get('hard')
         if not isinstance(checks,dict) or set(checks)!=set(hard):
             raise ValueError('candidate hard trait evidence incomplete')
@@ -777,7 +799,7 @@ def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
                 ranked=[]
                 for slot,take in round_rows:
                     row=scores[slot]
-                    quality=candidate_quality(row)
+                    quality=candidate_quality(row,role)
                     if quality is None:
                         info['rejected'].append({'voice':take['voice'],'reason':'identity, required vocal trait or quality floor not met','score':ref,'slot':slot})
                     elif conflicts(name,used_audio.get(take['audio']['sha256'],[])):
@@ -817,7 +839,8 @@ def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
                         risk.append('role-source rehearsal used because direct dialogue attribution unavailable')
                     if role['limited_source']:
                         risk.append('one distinct source excerpt; alternate delivery is not multiple representative lines')
-                    if min(row[k] for k in DIMENSIONS)==3:
+                    if role.get('audition_scope')=='single_event':risk.append('one approved audible event only; no range, consistency or identity-continuity assessment')
+                    if min(row[k] for k in dimensions(role))==3:
                         risk.append('one or more quality dimensions only meet minimum')
                     if take['voice'] in used:
                         from voice_stages import same_character
