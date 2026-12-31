@@ -162,13 +162,22 @@ def validate(project, chapter, proof, document, *, descriptor_terms=None):
             or any(r["speaker"] != speaker or r.get("mode") != "dialogue" for r in spans)):
         raise ValueError("speaker continuity must preserve dialogue and an unknown listener")
     if local and descriptor_terms is not None:
+        # Match native legacy semantics: omitted identity_status is known, while
+        # explicit unknown and unnamed/focal labels never establish a person.
+        from director_semantic_review import identity_windows
+        prior_names, _, _ = identity_windows(prior, old_lines)
         for name in {c['name'] for c in prior['characters'] if c['name'] != speaker and c['name'] in speaker}:
-            observations=[c for c in prior['characters'] if c['name']==name]
-            if (observations and all(c.get('identity_status')=='confirmed' and c['as_of_line']<=quoted_line
-                    and all(r['chapter_id']==previous['id'] and set(range(r['start_line'],r['end_line']+1))<=set(numbers)
-                            for r in c['evidence']) for c in observations)
-                    and any(name in r['quote'] for r in evidence)
-                    and not any(c['name']!=name and name in c.get('aliases',[]) for c in prior['characters'])):
+            if name not in prior_names or prior_names[name] > quoted_line:
+                continue
+            observations=[c for c in prior['characters'] if c['name']==name
+                          and c.get('identity_status')!='unknown'
+                          and (c.get('as_of_line') or max(r['end_line'] for r in c['evidence']))<=quoted_line]
+            # Reuse only a literal, cited observation of the established name.
+            # Other historical snapshots/facts are neither imported nor reviewed.
+            supported = any(name in ref['quote'] and ref['start_line']<=quoted_line
+                            and any(r['chapter_id']==previous['id'] and r['start_line']<=ref['start_line']<=r['end_line']
+                                    for c in observations for r in c['evidence']) for ref in evidence)
+            if supported and not any(c['name']!=name and name in c.get('aliases',[]) for c in prior['characters']):
                 descriptor_terms.add(name)
     return {f"{'prior_event_speaker' if local else 'prior_speaker'}[{previous['id']}]@" + ",".join(map(str, sorted(numbers))): old_lines}
 

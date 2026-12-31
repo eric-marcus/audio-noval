@@ -359,3 +359,10 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   independently established by cited prior confirmed-profile evidence. No global
   identity/voice/knowledge/POV or later-line exception; current named-person
   timeline unchanged. Synthetic native accept/reload and negative paths tested.
+
+- #39 fourth QA follow-up: reuse native legacy known-identity semantics for
+  descriptor terms and select relevant already-cited named observations instead
+  of requiring the union of all historical snapshots. Six-line cap and complete
+  local-actor evidence remain; no history rewrite or generic temporal exception.
+  Combined legacy/multi-observation native fixture and explicit-history controls
+  pass; actual private full-gate acceptance remains pending.

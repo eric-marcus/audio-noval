@@ -158,10 +158,12 @@ class EventContinuity(unittest.TestCase):
             elif kind=='mode':bad[1]['mode']='inner'
             else:bad[1]['end']-=1
             with self.subTest(kind=kind):self.assertFalse(event_partition(bad,source,'box voice'))
-    def descriptor_proposal(self, prior_donor_status="confirmed"):
+    def descriptor_proposal(self, prior_donor_status="confirmed", legacy_many=False):
         descriptor="voice from Marden's box"
         (self.book.root/'sources/arrival.txt').write_text('Marden sets down a box. A strange voice comes from it.\n“Wait here.\n')
         (self.book.root/'sources/loss.txt').write_text('“Wait here.”\nThe box hums.\nMarden returns.\n')
+        if legacy_many:
+            (self.book.root/'sources/arrival.txt').write_text('Marden sets down a box. A strange voice comes from it.\n'+''.join(f'Marden waits at marker {i}.\n' for i in range(2,9))+'The box hums.\n“Wait here.\n')
         self.project=Project(self.book.config)
         def body(key,label):
             doc=self.body(key)
@@ -169,6 +171,14 @@ class EventContinuity(unittest.TestCase):
             donor=copy.deepcopy(doc['characters'][0]);n=1 if key=='arrival' else 3
             donor.update(name='Marden',identity_status=prior_donor_status if key=='arrival' else 'confirmed',as_of_line=n,evidence=[self.ref(key,n)])
             doc['characters'].append(donor)
+            if legacy_many and key=='arrival':
+                for n in range(2,9):doc['characters'].append(dict(donor,as_of_line=n,evidence=[self.ref(key,n)]))
+                if legacy_many!='confirmed_many':
+                    for c in doc['characters'][1:]:
+                        c.pop('identity_status');c.pop('as_of_line')
+                doc['beats'][0]['evidence']=[self.ref(key,n) for n in (1,10)]
+                doc['beats'][0]['scene']['roles'][0]['line']=10
+                doc['beats'][0]['spans'][0].update(line=10,end=len(self.ref(key,10)['quote']))
             for beat in doc['beats']:
                 for row in [*beat.get('spans',[]),*beat.get('scene',{}).get('roles',[])]:row['speaker']=label
             return doc
@@ -177,6 +187,7 @@ class EventContinuity(unittest.TestCase):
         self.run_step('accept','arrival',dict(packet=packet,review=self.approval(packet)))
         order=self.draft_body('loss',body('loss','box voice'))
         proof=known.SpeakerContinuityTests.proof(self);proof.update(speaker=descriptor,identity_scope='source_local')
+        if legacy_many:proof['prior_evidence']=[self.ref('arrival',n) for n in (1,10)]
         return dict(order=order,action='replace',author='director',changes=body('loss',descriptor),speaker_continuity=proof)
     def test_descriptor_can_retain_prior_known_donor_without_advancing_donor(self):
         proposal=self.descriptor_proposal()
@@ -203,3 +214,25 @@ class EventContinuity(unittest.TestCase):
     def test_embedded_name_requires_prior_confirmed_identity_not_just_a_label(self):
         proposal=self.descriptor_proposal(prior_donor_status='unknown')
         self.run_step('review','loss',proposal,1)
+
+    def test_legacy_named_snapshots_use_relevant_citations_not_history_union(self):
+        proposal=self.descriptor_proposal(legacy_many=True)
+        previous=prep.analysis_path(self.project,'chapter','arrival');original=previous.read_bytes()
+        packet=self.run_step('review','loss',proposal)
+        self.run_step('accept','loss',dict(packet=packet,review=self.verdict(packet)))
+        doc,_=prep.load_chapter(self.project,self.project.chapter('loss'))
+        self.assertEqual(previous.read_bytes(),original)
+        self.assertEqual(doc['characters'][0]['identity_status'],'unknown')
+        self.assertEqual(doc['characters'][1]['as_of_line'],3)
+
+    def test_explicit_known_history_also_selects_relevant_evidence_without_raising_cap(self):
+        proposal=self.descriptor_proposal(legacy_many='confirmed_many')
+        packet=self.run_step('review','loss',proposal)
+        self.run_step('accept','loss',dict(packet=packet,review=self.verdict(packet)))
+        prep.load_chapter(self.project,self.project.chapter('loss'))
+    def test_legacy_history_does_not_permit_extra_uncited_or_overbound_context(self):
+        proposal=self.descriptor_proposal(legacy_many=True)
+        for numbers in ((1,2,10),(1,2,3,4,5,6,10)):
+            candidate=copy.deepcopy(proposal)
+            candidate['speaker_continuity']['prior_evidence']=[self.ref('arrival',n) for n in numbers]
+            self.run_step('review','loss',candidate,1)
