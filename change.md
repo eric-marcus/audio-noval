@@ -341,3 +341,9 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   exact no-tools wire request verification and full-ledger outcome cohorts in
   task_harness. Existing schedulers, native gates and retry/unknown/denial behavior
   remain. Offline synthetic tests only; actual held-out quality/savings unverified.
+
+- #39 whitespace QA follow-up: require complete raw span partition while allowing
+  narrator-only leading indentation as formatting before event-local dialogue.
+  No source trimming/history rewrite; gaps, overlaps, nonspace narration and
+  competing speaker/mode stay held. Native synthetic accept/reload and focused
+  continuity/PRECAST regressions pass; real acceptance remains independent.

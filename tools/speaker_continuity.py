@@ -20,6 +20,26 @@ def quote_text(text, *, closed=False):
     return text
 
 
+def leading_format(row, text):
+    return ((row.get('speaker'), row.get('mode')) == ('narrator', 'narration')
+            and 0 <= row['start'] < row['end'] <= len(text)
+            and text[:row['end']].isspace())
+
+
+def event_partition(rows, text, speaker):
+    """Exact raw coverage: only leading formatting may precede local dialogue."""
+    cursor, spoken = 0, False
+    for row in sorted(rows, key=lambda r: r['start']):
+        if row['start'] != cursor or not cursor < row['end'] <= len(text):
+            return False
+        if (row.get('speaker'),row.get('mode')) == (speaker,'dialogue'):
+            spoken = spoken or bool(text[row['start']:row['end']].strip())
+        elif not leading_format(row,text):
+            return False
+        cursor = row['end']
+    return spoken and cursor == len(text)
+
+
 def validate(project, chapter, proof, document):
     from director_reading import prior_chapters
     from director_semantic_review import verify_receipt
@@ -113,19 +133,14 @@ def validate(project, chapter, proof, document):
         prior_rows = [r for b in prior['beats'] for r in [*b.get('spans',[]),*b.get('scene',{}).get('roles',[])] if r['line']==quoted_line]
         # A generic narration cue is not another speaking actor when exact
         # accepted spans already assign every nonspace source character to speech.
-        dialogue_spans = sorted([r for b in prior['beats'] for r in b.get('spans',[])
-                                 if r['line']==quoted_line and r.get('mode')=='dialogue'],key=lambda r:r['start'])
-        cursor, full_speech = 0, bool(dialogue_spans)
-        for row in dialogue_spans:
-            if (row['start'] != cursor or row.get('speaker')!=speaker
-                    or not cursor < row['end'] <= len(old_lines[quoted_line-1])):
-                full_speech = False
-                break
-            cursor = row['end']
-        full_speech = full_speech and cursor == len(old_lines[quoted_line-1])
+        quote_line = old_lines[quoted_line-1]
+        accepted_spans = [r for b in prior['beats'] for r in b.get('spans',[]) if r['line']==quoted_line]
+        full_speech = event_partition(accepted_spans,quote_line,speaker)
+        if accepted_spans and not full_speech:
+            raise ValueError('event continuity has incomplete or competing span coverage')
         def generic_narration(row):
             return (full_speech and (row.get('speaker'),row.get('mode'))==('narrator','narration')
-                    and 'start' not in row)
+                    and ('start' not in row or leading_format(row,quote_line)))
         if (any((r.get('speaker'),r.get('mode')) != (speaker,'dialogue')
                 and not generic_narration(r) for r in prior_rows)
                 or any(c['as_of_line']>quoted_line for c in prior['characters'] if c['name']==speaker)):

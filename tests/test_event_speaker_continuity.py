@@ -33,7 +33,7 @@ class EventContinuity(unittest.TestCase):
         (self.book.root/'sources/arrival.txt').write_text('An unidentified box voice speaks.\n“Wait here.\n')
         (self.book.root/'sources/loss.txt').write_text('“Wait here.”\nThe strange box continues sounding.\n')
         if observed:
-            (self.book.root/'sources/arrival.txt').write_text('A rasp issues from an old metal box.\n'+'A listener waits.\n'*13+'“Wait here.\n')
+            (self.book.root/'sources/arrival.txt').write_text('A rasp issues from an old metal box.\n'+'A listener waits.\n'*13+('    ' if observed=='indent' else '')+'“Wait here.\n')
         self.project=Project(self.book.config)
         prior_body=self.body('arrival')
         if observed:
@@ -43,6 +43,9 @@ class EventContinuity(unittest.TestCase):
             beat['scene']['roles'][0]['line']=15
             beat['scene']['roles'].append(dict(beat['scene']['roles'][0],speaker='narrator',mode='narration'))
             beat['spans'][0].update(line=15,end=len(self.ref('arrival',15)['quote']))
+            if observed=='indent':
+                beat['spans'][0]['start']=4
+                beat['spans'].insert(0,dict(line=15,start=0,end=4,speaker='narrator',mode='narration'))
             if observed=='competing':beat['scene']['roles'][-1]['mode']='dialogue'
         order=self.draft_body('arrival',prior_body)
         packet=self.run_step('review','arrival',dict(order=order,action='unchanged',author='director'))
@@ -130,3 +133,28 @@ class EventContinuity(unittest.TestCase):
     def test_competing_prior_speech_is_not_generic_narration(self):
         proposal=self.proposal(observed='competing')
         self.run_step('review','loss',proposal,1)
+
+    def test_whitespace_prefix_is_exact_coverage_not_a_competing_voice(self):
+        proposal=self.proposal(observed='indent')
+        prior=prep.analysis_path(self.project,'chapter','arrival')
+        original=prior.read_bytes()
+        packet=self.run_step('review','loss',proposal)
+        self.run_step('accept','loss',dict(packet=packet,review=self.verdict(packet)))
+        doc,_=prep.load_chapter(self.project,self.project.chapter('loss'))
+        self.assertEqual(prior.read_bytes(),original)
+        self.assertEqual(doc['characters'][0]['identity_status'],'unknown')
+
+    def test_partition_rejects_nonspace_gaps_overlaps_and_competing_speech(self):
+        from speaker_continuity import event_partition
+        text='    “Wait here.”'
+        rows=[dict(start=0,end=4,speaker='narrator',mode='narration'),dict(start=4,end=len(text),speaker='box voice',mode='dialogue')]
+        self.assertTrue(event_partition(rows,text,'box voice'))
+        for kind in ('nonspace','gap','overlap','competing','mode','tail'):
+            bad=copy.deepcopy(rows);source=text
+            if kind=='nonspace':source=' X  '+text[4:]
+            elif kind=='gap':bad[0]['end']=3
+            elif kind=='overlap':bad[1]['start']=3
+            elif kind=='competing':bad[1]['speaker']='another voice'
+            elif kind=='mode':bad[1]['mode']='inner'
+            else:bad[1]['end']-=1
+            with self.subTest(kind=kind):self.assertFalse(event_partition(bad,source,'box voice'))

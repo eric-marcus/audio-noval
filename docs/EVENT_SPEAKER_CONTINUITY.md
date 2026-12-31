@@ -21,8 +21,12 @@ and precede the repeated quote. They may lie earlier than the closing 12 lines;
 no arbitrary earlier prose, new chapter context or uncited profile is admitted.
 The same six-line review budget and complete-line independent verdicts apply.
 An accepted generic narrator/narration whole-line role cue is not competing speech
-only when exact accepted dialogue spans fully cover the quote for the local
-speaker. Other speaker/mode claims, partial or overlapping spans remain held;
+only when exact accepted spans partition the entire raw quoted line: narrator
+spans may cover leading indentation whitespace only, and all other characters
+must be covered by the same local speaker's dialogue spans. Unicode/raw offsets
+are never trimmed or rewritten. A gap (even whitespace), overlap, nonspace
+narration, another speaker or another mode remains held. Other speaker/mode
+claims, partial or overlapping spans remain held;
 no accepted source body is rewritten to make it fit.
 Only adjacent chapters, an exact repeated closing utterance and the current
 opening utterance qualify; intervening story text, different/competing
