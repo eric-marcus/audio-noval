@@ -128,7 +128,7 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers,owners=None):
         refs.extend([row['audio'],row['request_receipt']])
     if human:
         from human_casting import inspect_decisions
-        refs.extend(inspect_decisions(project,plan,packet,owners or [],verifier,takes,durations))
+        refs.extend(inspect_decisions(project,plan,packet,owners or [],verifier,takes,durations,reviewers))
     seen=set()
     for row in packet['reviews']:
         require(set(row)-{'answer_pointer'}=={'kind','criterion','reviewer','session','receipt','answer','targets','usage'},'strict external review fields required')
@@ -195,7 +195,12 @@ class Evidence:
     def human_judgment(self,name):
         row=self.human[name]
         record=dict(origin=self.packet['schema_version'],admission=self.admission,decision=row)
-        return casting.publish(self.project,'human-casting-decisions',record),answer(self.project,row)
+        if 'qualification' in row:
+            record['qualification']=row['qualification']
+            verdict=answer(self.project,row['qualification'])
+            verdict=dict(verdict,reason=answer(self.project,row)['reason'])
+        else:verdict=answer(self.project,row)
+        return casting.publish(self.project,'human-casting-decisions',record),verdict
 
     def take(self,name,voice):
         from autonomous_casting import wave_data

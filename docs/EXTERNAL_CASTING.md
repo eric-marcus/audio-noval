@@ -184,7 +184,10 @@ numeric review and allocation path. Every human row binds one selected take:
 }
 ```
 
-The qualitative object has exactly:
+For an existing combined full owner/hearing record, the qualitative object has
+exactly the fields below. A brief owner choice with separate independent
+qualification uses the additional form documented later; do not attribute a
+hearer's detailed findings to the owner.
 
 ```text
 {
@@ -270,3 +273,102 @@ waive later listening/delivery gates. Nothing here certifies acoustic improvemen
    unchanged other roles, and every required actual-clip ensemble comparison.
    Try stale/mismatched copies: they must fail. Check the normal Bible gate
    separately on the private copy; selection is not production acceptance.
+
+### Brief owner selection with separate independent qualification
+
+A brief genuine selection is not a detailed hearing report. In v2 a human row
+can add `qualification` to keep the two authorities separate. This is additive;
+existing admitted v1 and combined v2 records remain unchanged. For the separate
+form the owner's `answer` has **only**:
+
+```json
+{"decision":"select","reason":"actual owner preference/feedback","quality_approval":false}
+```
+
+Retain the original owner statement/session in its original `receipt`; a faithful
+structured transcription can reference it. The record does not assert identity,
+pronunciation, complete hearing, trait findings or invented timestamps on the
+owner's behalf. Authenticate that the owner selected this exact role and clip.
+The new field on that same human row is:
+
+```text
+qualification: {
+  reviewer: actual authorized independent hearer,
+  session: actual retained hearing session,
+  receipt: ref to original hearing provenance,
+  answer: ref to genuine structured qualification,
+  answer_pointer: optional pointer into that answer,
+  targets: identical to the human row's exact selected target
+}
+```
+
+Its answer contains exactly `heard_complete`, `identity`, `role_fit`,
+`pronunciation`, `hard`, `reason`, `findings`, `trials`, `residual_defects`, with
+all the actual hearing requirements and formats above. It contains neither
+`decision` nor `quality_approval` nor numeric autonomous ratings. The owner
+selects; this hearer supplies actual qualification, observations and retained
+limitations. The hearer must be explicitly `--authorized-reviewer` and distinct
+from **all named owners**, producer and admitting operator. Hashes do not
+establish identity: authenticate both original sessions before attesting.
+
+Reuse exact matching independent hearing observations with truthful provenance;
+a faithful transcription may organize actual findings, but cannot infer a
+missing pronunciation verdict, trait, trial range or complete hearing. Only
+those gaps need a genuine supplemental hearing. A new/changed clip needs its
+own qualification. Missing/uncertain/conflicting evidence holds admission; the
+brief owner choice never supplies it. Single-event and ensemble gates are
+unchanged. Selected risks retain qualifier defects, while the immutable human
+record retains separate owner and qualification refs. No blanket quality or
+final Bible approval is implied.
+
+### Adding an existing stock voice without rewriting reviewed material
+
+The catalog, not the macro artistic input, nominates provider candidates.
+`build_plan` reads the independently reviewed macro role/trials and separately
+checks catalog metadata and eligibility. Do **not** hand-edit a stored plan or
+put an out-of-plan voice in a packet. On a private copy with an unapproved draft
+Bible:
+
+1. Preserve old catalogs, metadata, plans, packets, receipts and ledger bytes.
+   Write a **new catalog file**. Add genuinely retained provider metadata evidence
+   for each new stock ID and nominate it in the relevant role `candidates`, or
+   `stage_candidates` for an already reviewed presentation. Metadata is not
+   audition qualification. Do not invent it or fetch new data in DEV.
+2. Generate a new offline preview using the previous engine/model/limits, e.g.:
+
+   ```bash
+   python tools/audiobook.py casting-auto --project "$project" \
+     --input "$new_catalog" --model "$existing_audio_model" \
+     --max-requests 0 --max-audio-seconds 0 --max-model-calls 0
+   ```
+
+   Preserve the previous candidate-limit and other limits when applicable. Check
+   the actual output: IDs can be excluded by conflicting metadata or truncated
+   by candidate-limit. Resolve the nomination honestly, never bypass eligibility.
+3. Compare old/new plans. Candidate/catalog-only changes do not change the
+   reviewed macro brief, source, role profile or audition trial approval and
+   require no fresh **macro artistic** sign-off. Changed artistic direction,
+   role/profile, trial source/attribution, stage/presentation bounds or shared
+   actor permissions do require genuine updated independent macro review and a
+   regenerated draft. Actual owner-selected revised delivery can use the narrow
+   unchanged-words `delivery_revision` path above plus separate qualification;
+   it must not be represented as the original compiled request.
+4. Write a **new packet** referencing the new plan. Copy unchanged take/review
+   rows only after exact comparison: current role digest, original audio and
+   actual request, slots/order, pair criterion and current source must still
+   match. Adding a candidate to one role changes that role's full digest; a
+   different plan SHA can also change multi-candidate blind ordering. Do not
+   relabel old observations to fit. Evidence for the other unchanged roles is
+   reusable; verify all previous selections and any missing pair dependencies.
+   Retain the old packet/admission separately: no global migration or revocation.
+5. For the two new choices, supply the actual request/clip, owner target and
+   separate qualification described above. Preview/attest with both owner and
+   independent hearer flags. Check zero dispatches, exact retained other role
+   decisions and required ensemble findings. Only genuine missing evidence needs
+   supplemental review; no automatic resynthesis, scores or provider fallback.
+   `approve-bible` remains a separate final gate.
+
+An already approved Bible cannot be silently reopened through this command.
+Use the established versioned draft/reapproval procedure on a private copy;
+never alter an accepted lock to admit a different actor. This change adds no
+Bible invalidation exception and grants no production activation.
