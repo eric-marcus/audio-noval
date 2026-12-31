@@ -7,7 +7,7 @@ rewritten. No provider is called. A processed audition is **not** a raw response
 a prompt experiment, an automatic effect, blanket quality approval or proof of
 full-book suitability.
 
-This version supports only exact `interval-gain/1` processing of complete strict
+This version supports exact `interval-gain/1` linear processing and the separately versioned [raised-cosine recipe](INTERVAL_GAIN_COSINE.md) of complete strict
 PCM16 mono 44100 WAVs within that utility's bounds. It does not infer breaths,
 convert unknown processing scripts, round earlier markers to fit a different
 recipe, edit spoken source or permit unexplained waveform changes. See
@@ -27,7 +27,7 @@ field to a take that has controlled processing:
 ```text
 processing: {
   version: "controlled-processing/1",
-  implementation_sha256: SHA256 of current tools/interval_gain.py bytes,
+  implementation_sha256: exact version-specific processor fingerprint (see cosine guide),
   recipe: exact {path,sha256} of the reviewed full-input interval-gain recipe,
   derived_audio: exact {path,sha256} of the actual processed WAV,
   scope: {

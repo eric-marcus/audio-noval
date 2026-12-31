@@ -16,8 +16,21 @@ def heard_audio(row):
     return row['processing']['derived_audio'] if 'processing' in row else row['audio']
 
 
+def processor(project,row):
+    from external_casting import checked_json
+    recipe=checked_json(project,row['processing']['recipe'],'exact reviewed processing recipe')
+    require(isinstance(recipe,dict),'processing recipe object required')
+    linear_sha=sha256(Path(interval_gain.__file__).read_bytes())
+    if recipe.get('schema_version')==interval_gain.VERSION:return interval_gain,linear_sha,CLASS
+    import interval_gain_cosine
+    require(recipe.get('schema_version')==interval_gain_cosine.VERSION,'unsupported processing recipe version')
+    fingerprint=digest(dict(cosine_sha256=sha256(Path(interval_gain_cosine.__file__).read_bytes()),linear_validation_sha256=linear_sha))
+    return interval_gain_cosine,fingerprint,'manual-interval-gain-cosine/1'
+
+
 def target(project,plan,plan_ref,row):
-    return dict(version=PROCESS,implementation_sha256=sha256(Path(interval_gain.__file__).read_bytes()),
+    _,implementation,_=processor(project,row)
+    return dict(version=PROCESS,implementation_sha256=implementation,
                 raw_audio=row['audio'],binding=row['binding'],recipe=row['processing']['recipe'],
                 derived_audio=row['processing']['derived_audio'],scope=dict(plan_sha256=plan_ref['sha256'],
                 role=row['role'],role_sha256=digest(plan['roles'][row['role']]),voice=row['voice']))
@@ -37,7 +50,8 @@ def verify(project,plan,plan_ref,row,owners,verifier):
     raw=audio(row['audio'],'raw processed-candidate take')
     recipe=checked_json(project,proc['recipe'],'exact reviewed processing recipe')
     derived=audio(proc['derived_audio'],'processed audition')
-    computed,proof=interval_gain.transform(raw,recipe)
+    backend,_,processing_class=processor(project,row)
+    computed,proof=backend.transform(raw,recipe)
     require(computed==derived,'derived audio is not exact approved transformation; unintended bytes changed')
     approval=proc['approval']
     require(isinstance(approval,dict) and set(approval)-{'answer_pointer'}=={'owner','session','receipt','answer'},'processing approval provenance required')
@@ -52,7 +66,7 @@ def verify(project,plan,plan_ref,row,owners,verifier):
             and value['target_sha256']==digest(expected) and value['future_use']==FUTURE and text(value['reason']),
             'exact processing and conditional future-use approval required')
     refs=[proc['recipe'],proc['derived_audio'],approval['receipt'],approval['answer']]
-    return refs,dict(version=PROCESS,processing_class=CLASS,future_use=FUTURE,
+    return refs,dict(version=PROCESS,processing_class=processing_class,future_use=FUTURE,
                      processing_sha256=digest(proc),scope=proc['scope'],proof=proof)
 
 

@@ -225,3 +225,47 @@ class ProcessedCasting(unittest.TestCase):
             bad=copy.deepcopy(good);bad[field]=value;write_json(path,bad)
             h['qualification']['answer']=file_ref(p,path);self.save()
             self.cli('casting-reuse',*self.human_args(),status=1)
+
+    def cosine_candidate(self):
+        import interval_gain_cosine as cosine
+        p=self.processed();take=self.packet['takes'][0];processing=take['processing']
+        recipe=read_json(self.root/processing['recipe']['path']);recipe['schema_version']=cosine.VERSION
+        recipe['intervals'][0]['gain_db']=-8
+        write_json(self.root/'cosine-recipe.json',recipe)
+        raw=(self.root/take['audio']['path']).read_bytes();derived,_=cosine.transform(raw,recipe)
+        (self.root/'cosine-derived.wav').write_bytes(derived)
+        processing.update(recipe=file_ref(p,self.root/'cosine-recipe.json'),derived_audio=file_ref(p,self.root/'cosine-derived.wav'))
+        processing['implementation_sha256']=proc.processor(p,take)[1]
+        self.refresh_approval()
+        write_json(self.root/'cosine-authorization.json',dict(synthetic=True,exact_target=proc.target(p,self.plan,self.plan_ref,take)))
+        processing['approval']['receipt']=file_ref(p,self.root/'cosine-authorization.json')
+        self.refresh_targets();self.save();return p
+
+    def test_explicit_cosine_candidate_admission_and_future_hold(self):
+        p=self.cosine_candidate();take=self.packet['takes'][0]
+        self.assertNotEqual(take['processing']['implementation_sha256'],sha256(Path(interval_gain.__file__).read_bytes()))
+        result=self.admit_human();choice=read_json(self.root/result['artifacts']['casting_decision'])['selected']['narrator']
+        self.assertEqual(choice['processing_requirement']['processing_class'],'manual-interval-gain-cosine/1')
+        self.assertEqual(choice['processing_requirement']['proof']['schema_version'],'interval-gain-cosine/1')
+        self.cli('approve-bible','--input',result['artifacts']['casting_approval'])
+        with self.assertRaisesRegex(ValueError,'controlled processing required'):
+            proc.guard_future_use(Project(self.config),dict(scenes=[dict(segments=[dict(speaker='narrator')])]))
+
+    def test_cosine_wrong_fingerprint_version_and_protection_hold(self):
+        p=self.cosine_candidate();good=copy.deepcopy(self.packet);take=self.packet['takes'][0]
+        take['processing']['implementation_sha256']=sha256(Path(interval_gain.__file__).read_bytes());self.save()
+        self.cli('casting-reuse',*self.human_args(),status=1)
+        self.packet=good;take=self.packet['takes'][0];path=self.root/'cosine-recipe.json';original=read_json(path)
+        for mutate in (lambda r:r.update(schema_version='unsupported-cosine/9'),
+                       lambda r:r.update(protected_ranges=[dict(start_frame=4001,end_frame=4010,reason='Protected consonant')])):
+            recipe=copy.deepcopy(original);mutate(recipe);write_json(path,recipe)
+            take['processing']['recipe']=file_ref(p,path);self.save()
+            self.cli('casting-reuse',*self.human_args(),status=1)
+
+    def test_cosine_reapproved_metadata_cannot_hide_mismatching_waveform(self):
+        p=self.cosine_candidate();take=self.packet['takes'][0];path=self.root/'cosine-derived.wav'
+        raw=bytearray(path.read_bytes());raw[44+8000*2]^=1;path.write_bytes(raw)
+        take['processing']['derived_audio']=file_ref(p,path)
+        self.refresh_approval();self.refresh_targets();self.save()
+        result=self.cli('casting-reuse',*self.human_args(),status=1)
+        self.assertIn('exact approved transformation',str(result['errors']))
