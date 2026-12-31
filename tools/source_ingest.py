@@ -38,6 +38,7 @@ def author_notices(source):
     """Narrow standalone editorial form; never classify quotations or story prose."""
     records = []
     offset = 0
+    quote_stack=[];ascii_quote=False
     for n, raw in enumerate(source.splitlines(keepends=True), 1):
         text = raw.rstrip("\r\n")
         # Whole-line editorial language only: no keyword-wide story filtering.
@@ -54,12 +55,25 @@ def author_notices(source):
             r"(?:谢谢|謝謝|感谢|感謝)"+reader+r"的"
             r"[0-9０-９零〇一二三四五六七八九十百千万亿兩两]+个?(?:平台币|起点币)打赏[。.!！]?"
         )
+        # Explicit platform currency + reward + fixed courtesy; not generic story titles.
+        rank_reward = (
+            r"(?:谢谢|謝謝|感谢|感謝)(?:白银|黄金|白銀|黃金)?盟主的"
+            r"[0-9０-９零〇一二三四五六七八九十百千万亿兩两]{1,24}(?:个|個)?"
+            r"(?:起点币|起點幣)(?:打赏|打賞)[，,](?:承蒙关照|承蒙關照)[。.!！]?"
+        )
+        ranked = (not quote_stack and not ascii_quote and re.fullmatch(
+            r"[ \t\u3000]*"+rank_reward+r"[ \t\u3000]*",text))
         informal = re.fullmatch(r"[ \t\u3000]*(?:"+schedule+"|"+gratitude+r")[ \t\u3000]*", text)
-        if informal or re.fullmatch(
+        if informal or ranked or re.fullmatch(
                 r"[ \t\u3000]*作者公告[：:](?:今晚|今天|明天|本章|今日|明日)的?更新"
                 r"(?:推迟|推遲|延迟|延遲|暂停|暫停|取消)[，,](?:感谢支持|感謝支持|敬请谅解|敬請諒解)[。.!！]?[ \t\u3000]*", text):
             records.append(dict(line=n, quote=text, char_start=offset, char_end=offset+len(text),
                                 kind="author_announcement"))
+        # New rank forms inside an open multi-line quotation remain spoken/held.
+        for char in text:
+            if char=='"':ascii_quote=not ascii_quote
+            elif char in '“「『':quote_stack.append({'“':'”','「':'」','『':'』'}[char])
+            elif quote_stack and char==quote_stack[-1]:quote_stack.pop()
         offset += len(raw)
     return records
 

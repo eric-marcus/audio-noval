@@ -26,7 +26,8 @@ class AuthorNoticeTests(unittest.TestCase):
     def test_informal_update_and_reader_gratitude(self):
         positives=['稍晚还会加更两章，大家稍等。','谢谢读者甲的两万个平台币打赏。',
                    '明天晚些还有两章加更，请稍等。','感谢ExampleReader的20万起点币打赏。',
-                   '今晚稍晚还会有3章加更，请大家稍等！','谢谢Reader_42的2000起点币打赏。']
+                   '今晚稍晚还会有3章加更，请大家稍等！','谢谢Reader_42的2000起点币打赏。',
+                   '谢谢盟主的六千起点币打赏，承蒙关照！']
         for notice in positives:
             for indent in ['', '  ', '\u3000']:
                 text=indent+notice
@@ -53,22 +54,24 @@ class AuthorNoticeTests(unittest.TestCase):
         from preproduction import load_chapter
         doc,_=load_chapter(project,project.chapter("arrival"))
         raw,source=project.source(project.chapter('arrival'))
-        source=source.replace('林青点了点头。','作者公告：今晚的更新推迟，感谢支持。')
-        # Only substitute synthetic accepted input to exercise deterministic preparation.
-        with patch('precast.load_chapter',return_value=(doc,{})), patch.object(Project,'source',return_value=(source.encode(),source)):
-            packet=precast.prepare(project,['arrival'],selection=[])
-        chapter=packet['chapters'][0]
-        self.assertEqual(chapter['nonspoken_source'][0]['line'],5)
-        import copy
-        conflict=copy.deepcopy(doc)
-        conflict['beats'][0]['scene']['roles'].append(dict(line=5,speaker='周宁',mode='dialogue'))
-        with patch('precast.load_chapter',return_value=(conflict,{})), patch.object(Project,'source',return_value=(source.encode(),source)):
-            with self.assertRaisesRegex(ValueError,'conflicts with native attribution'):
-                precast.prepare(project,['arrival'],selection=[])
-        from precast_preflight import scan
-        report=scan(conflict,source,project.chapter('arrival'))
-        self.assertIn('author_notice_attribution_conflict',str(report))
-        self.assertFalse(any('作者公告' in s['text'] for s in chapter['source_segments']))
+        original_source=source
+        for notice in ('作者公告：今晚的更新推迟，感谢支持。','谢谢盟主的六千起点币打赏，承蒙关照！'):
+            source=original_source.replace('林青点了点头。',notice)
+            # Only substitute synthetic accepted input to exercise deterministic preparation.
+            with patch('precast.load_chapter',return_value=(doc,{})), patch.object(Project,'source',return_value=(source.encode(),source)):
+                packet=precast.prepare(project,['arrival'],selection=[])
+            chapter=packet['chapters'][0]
+            self.assertEqual(chapter['nonspoken_source'][0]['line'],5)
+            import copy
+            conflict=copy.deepcopy(doc)
+            conflict['beats'][0]['scene']['roles'].append(dict(line=5,speaker='周宁',mode='dialogue'))
+            with patch('precast.load_chapter',return_value=(conflict,{})), patch.object(Project,'source',return_value=(source.encode(),source)):
+                with self.assertRaisesRegex(ValueError,'conflicts with native attribution'):
+                    precast.prepare(project,['arrival'],selection=[])
+            from precast_preflight import scan
+            report=scan(conflict,source,project.chapter('arrival'))
+            self.assertIn('author_notice_attribution_conflict',str(report))
+            self.assertFalse(any(notice in s['text'] for s in chapter['source_segments']))
 
 class NoticePlanTests(unittest.TestCase):
     from test_pipeline import PipelineTests
@@ -80,15 +83,51 @@ class NoticePlanTests(unittest.TestCase):
         source=self.root/'sources/arrival.txt'
         notice='作者公告：今晚的更新推迟，感谢支持。'
         extra=['  稍晚还会加更两章，大家稍等。','　谢谢读者甲的两万个平台币打赏。',
-               '　明天晚些还有两章加更，请稍等。','  感谢ExampleReader的20万起点币打赏。']
+               '　明天晚些还有两章加更，请稍等。','  感谢ExampleReader的20万起点币打赏。',
+               '　谢谢盟主的六千起点币打赏，承蒙关照！']
         source.write_text(source.read_text()+'\n'+notice+'\n'+'\n'.join(extra)+'\n')
         result=self.cli('import-plan','--input','input-plan.json')
         path=self.root/result['artifacts']['plan'];plan=read_json(path)
         self.assertEqual([r['quote'] for r in plan['nonspoken_source']],[notice,*extra])
         self.assertEqual(self.cli('render','--dry-run')['metrics']['to_synthesize'],3)
-        bad=copy.deepcopy(plan);bad['nonspoken_source'][0]['quote']='changed';write_json(path,bad)
-        self.cli('validate',status=1)
-        bad=copy.deepcopy(plan);bad['scenes'][-1]['segments'].append(dict(speaker='narrator',text=notice));write_json(path,bad)
-        self.cli('validate',status=1)
+        for index in (0,-1):
+            bad=copy.deepcopy(plan);bad['nonspoken_source'][index]['quote']='changed';write_json(path,bad)
+            self.cli('validate',status=1)
+        for text in (notice,extra[-1]):
+            bad=copy.deepcopy(plan);bad['scenes'][-1]['segments'].append(dict(speaker='narrator',text=text));write_json(path,bad)
+            self.cli('validate',status=1)
         write_json(path,plan);source.write_text(source.read_text()+'后来的叙述。')
         self.cli('validate',status=1)
+
+class PlatformRewardTests(unittest.TestCase):
+    def test_explicit_rank_reward_courtesy_and_traceable_offsets(self):
+        notice='谢谢盟主的六千起点币打赏，承蒙关照！'
+        for indent in ('','  ','　'):
+            source='他问：“明天还走吗？”\r\n\r\n'+indent+notice+'\r\n\r\n(本章完)\r\n'
+            rows=author_notices(source)
+            self.assertEqual(len(rows),1)
+            row=rows[0]
+            self.assertEqual(row['line'],3)
+            self.assertEqual(source[row['char_start']:row['char_end']],indent+notice)
+            view=spoken_source(source,None)
+            self.assertEqual(len(source),len(view))
+            self.assertEqual(view[:row['char_start']],source[:row['char_start']])
+            self.assertEqual(view[row['char_end']:],source[row['char_end']:])
+            self.assertEqual(view[row['char_start']:row['char_end']],' '*len(indent+notice))
+        # Editorial recognition does not depend on a closing marker.
+        self.assertEqual(len(author_notices(notice)),1)
+        for variant in ['感谢白银盟主的3000起点币打赏，承蒙关照。','謝謝黃金盟主的六千起點幣打賞，承蒙關照！']:
+            self.assertEqual(len(author_notices(variant)),1)
+
+    def test_story_quotes_open_quote_blocks_and_ambiguous_apology_preserved(self):
+        notice='谢谢盟主的六千起点币打赏，承蒙关照！'
+        controls=['“'+notice+'”他说。','谢谢师父赏的银两，承蒙关照！',
+                  '不好意思，来迟了\n(本章完)','“不好意思，来迟了。”',
+                  '他进了屋。\n不好意思，来迟了\n众人抬起头。',
+                  '他说：“\n'+notice+'\n”', '他说："\n'+notice+'\n"',
+                  '谢谢盟主的六千金币打赏，承蒙关照！','谢谢盟主的六千起点币打赏，承蒙关照！他拔出剑。',
+                  '他看着公告：'+notice,'谢谢盟主的打赏，承蒙关照！']
+        for source in controls:
+            with self.subTest(source=source):
+                self.assertEqual(author_notices(source),[])
+                self.assertEqual(spoken_source(source,None),source)
