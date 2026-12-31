@@ -153,7 +153,7 @@ class Harness:
             payload=json.loads(read_ref(self.project, row['input']))
             if isinstance(payload,dict) and 'writer_inference' in payload:
                 from writer_inference import request, wire_matches
-                request(self.project,payload['writer_inference'])
+                request(self.project,payload['writer_inference'],row.get('result_contract'))
                 require(row.get('provider')==payload['writer_inference']['provider'],'inference policy requires exact provider queue')
             proposed[row['id']] = row
         visited, active = set(), set()
@@ -229,7 +229,7 @@ class Harness:
         inference={}
         if isinstance(payload,dict) and 'writer_inference' in payload:
             from writer_inference import request, wire_matches
-            body,summary=request(self.project,payload['writer_inference'])
+            body,summary=request(self.project,payload['writer_inference'],json.loads(row['result_contract'] or 'null'))
             actual=read_ref(self.project,receipt.get('request_evidence'),16*1024*1024)
             require(sha256(actual)==receipt['request_sha256'] and wire_matches(actual,body)
                     and receipt['provider']==summary['provider'] and receipt['model']==summary['model'],
@@ -301,7 +301,7 @@ class Harness:
                     request = dict(task_id=row['id'], task_key=row['key'], payload=json.loads(payload))
                     if isinstance(request['payload'],dict) and 'writer_inference' in request['payload']:
                         from writer_inference import request as inference_request
-                        request['inference_request'],request['inference_binding']=inference_request(self.project,request['payload']['writer_inference'])
+                        request['inference_request'],request['inference_binding']=inference_request(self.project,request['payload']['writer_inference'],json.loads(row['result_contract'] or 'null'))
                     if row['provider']:request['provider']=row['provider']
                     if row['result_contract'] and row['result_contract']!='null':request['result_contract']=json.loads(row['result_contract'])
                     now = time.time(); started = time.monotonic()
@@ -364,7 +364,7 @@ class Harness:
         read_ref(self.project, metrics['result'])
         if isinstance(payload,dict) and 'writer_inference' in payload:
             from writer_inference import request, wire_matches
-            body,summary=request(self.project,payload['writer_inference'])
+            body,summary=request(self.project,payload['writer_inference'],json.loads(row['result_contract'] or 'null'))
             actual=read_ref(self.project,metrics['request_evidence'],16*1024*1024)
             require(sha256(actual)==metrics['request_sha256'] and wire_matches(actual,body) and metrics['inference']==summary,'stale inference request or policy')
         for field in ('response_evidence','worker_output','request_evidence'):

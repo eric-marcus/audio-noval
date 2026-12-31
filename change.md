@@ -347,3 +347,9 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   No source trimming/history rewrite; gaps, overlaps, nonspace narration and
   competing speaker/mode stay held. Native synthetic accept/reload and focused
   continuity/PRECAST regressions pass; real acceptance remains independent.
+
+- #41 QA follow-up: require exact inference/result target agreement and a valid
+  complete result contract for opt-in tasks; policy v2 binds result shape plus
+  current project/chapter/source hash to prevent bare span-ID scope reuse. Recheck
+  at enqueue/dispatch/receipt/acceptance; ordinary legacy tasks unchanged. No
+  historical receipt relabeling or unknown/denied retry. Offline tests only.

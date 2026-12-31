@@ -13,26 +13,34 @@ An immutable task input may contain `writer_inference` with exact keys:
   Tools, tool_choice and arbitrary extra provider parameters are rejected.
 - `task_class`: explicit operator-scoped writer work class.
 - `target_ids`: exact current source span IDs, maximum 256.
+- `source_scope`: exact `{project_id,chapter_id,source_sha256}` for the current
+  local project chapter bytes. Python verifies these against Project, so the same
+  bare span ID cannot silently carry a policy into another chapter/source.
 - `risk_flags`: explicit source/reveal/audience/complexity risk inventory. Any
   nonempty list keeps provider default reasoning. Python does not judge literary
   ambiguity or infer that a task is safe merely because flags are empty.
 - `policy`: null (default) or exact local `{path,sha256}` reference.
 
 The task manifest must bind provider queue `adaption`. Keep the normal exact
-`result_contract` target IDs/required fields as well. The coordinator validates
+`result_contract` as a required contract for every opt-in task, even default
+reasoning. Its target list/order must exactly equal inference target_ids. Its
+collection/id_field/required_fields/empty_string_fields shape is policy-bound;
+missing or downgraded fields cannot borrow an evaluation for a richer contract. The coordinator validates
 policy before queuing and again before dispatch. The worker receives
 `inference_request` and `inference_binding` beside its existing payload/task keys.
-`writer_inference.request(project,spec)` is the same offline builder for private
+`writer_inference.request(project,spec,result_contract)` is the same offline builder for private
 adapters. It omits reasoning_effort by default. Explicit none/low/medium/high
 requires a scoped approved policy; compatibility is provider-specific, not
 assumed for other endpoints or future models.
 
-A policy JSON has exact keys `version: writer-inference/1`, `provider`, `model`,
+A policy JSON has exact keys `version: writer-inference/2`, `provider`, `model`,
 `task_class`, `target_ids` (explicit rollout allowlist), `effort`, `author`,
-`reviewer`, `decision: approved`, and `evaluation: {path,sha256}`. Reviewer must
+`reviewer`, `source_scope`, `result_shape`, `decision: approved`, and
+`evaluation: {path,sha256}`. `result_shape` is the exact result_contract excluding
+only target_ids; policy target_ids remains the explicit rollout allowlist. Reviewer must
 be distinct from author. Evaluation evidence must contain the same reviewer,
 `decision: approved`, `quality_pass: true`, `serious_errors: 0`, and
-`scope_sha256 = execution_control.digest({provider,model,task_class,target_ids,effort})`
+`scope_sha256 = execution_control.digest({provider,model,task_class,target_ids,effort,source_scope,result_shape})`
 of the policy scope. The evaluation file may retain additional matched receipts,
 blind scores, sample limits/cache confounds and held-out results privately.
 These are claims backed by actual independent work, not fields to fabricate.
@@ -79,3 +87,16 @@ for new work uses policy null/new immutable input under existing authority; it
 never overwrites history or retries an existing unknown/denied/accepted task.
 The provisional three-in-flight cohort is not a universal concurrency limit;
 existing explicit provider limits remain unchanged. No training is involved.
+
+## Scope repair migration (#41 QA)
+
+Ordinary tasks without writer_inference retain their existing optional generic
+result contract and default behavior. Pre-fix opt-in tasks/policies cannot prove
+this stronger scope and now fail closed; do not rewrite or relabel old requests,
+receipts or approvals. Preserve archived comparisons as legacy evidence. For new
+known-not-dispatched work create correctly scoped immutable input, manifest and
+v2 policy/evaluation backed by actual independent scope review. Do not use new
+scope metadata as a retry or alternate route for unknown/denied/accepted work.
+Default reasoning still requires explicit source/result scope when opted in.
+This binds bookkeeping and rollout scope; it does not parse a prompt to prove
+that all source semantics are faithfully represented or replace native QA.
