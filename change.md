@@ -379,3 +379,15 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   bound to the same native accepted source/receipt; no new relation inference,
   citation growth, source/history rewrite or broader temporal exception. Synthetic
   disjoint full-gate accept/reload, history tamper and missing-fact controls pass.
+
+- Add default-off `joint-writer-research/1` standalone protocol (Refs #23): one
+  source-facing writer can propose local analysis and screenplay together;
+  Python copies/validates source coverage and binds current scoped guidance,
+  approved voices and ordered dependencies. Native publication is unavailable.
+  Identical full independent QA in both authoring arms; frozen ordinary/risk
+  sampling is shadow-only, with explicit miss/false-hold/escalation accounting.
+  Six synthetic scenario families, two ordered pairs and focused native boundary/
+  casting regressions verify isolation only, not real quality, safety or savings.
+  Validation: 120 targeted tests passed; six-family configured-card comparison
+  is a byte/workflow proxy only (zero provider calls). Live production/selective
+  acceptance remains disabled pending matched private QA and further PO approval.
