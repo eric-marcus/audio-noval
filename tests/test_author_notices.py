@@ -106,7 +106,7 @@ class PlatformRewardTests(unittest.TestCase):
         notice='谢谢盟主的六千起点币打赏，承蒙关照！'
         for indent in ('','  ','　'):
             source='他问：“明天还走吗？”\r\n\r\n'+indent+notice+'\r\n\r\n(本章完)\r\n'
-            rows=author_notices(source)
+            rows=[r for r in author_notices(source) if r['kind']=='author_announcement']
             self.assertEqual(len(rows),1)
             row=rows[0]
             self.assertEqual(row['line'],3)
@@ -114,7 +114,7 @@ class PlatformRewardTests(unittest.TestCase):
             view=spoken_source(source,None)
             self.assertEqual(len(source),len(view))
             self.assertEqual(view[:row['char_start']],source[:row['char_start']])
-            self.assertEqual(view[row['char_end']:],source[row['char_end']:])
+            self.assertEqual(view[row['char_end']:],spoken_source(source[row['char_end']:],None))
             self.assertEqual(view[row['char_start']:row['char_end']],' '*len(indent+notice))
         # Editorial recognition does not depend on a closing marker.
         self.assertEqual(len(author_notices(notice)),1)
@@ -124,7 +124,7 @@ class PlatformRewardTests(unittest.TestCase):
     def test_story_quotes_open_quote_blocks_and_ambiguous_apology_preserved(self):
         notice='谢谢盟主的六千起点币打赏，承蒙关照！'
         controls=['“'+notice+'”他说。','谢谢师父赏的银两，承蒙关照！',
-                  '不好意思，来迟了\n(本章完)','“不好意思，来迟了。”',
+                  '“不好意思，来迟了。”',
                   '他进了屋。\n不好意思，来迟了\n众人抬起头。',
                   '他说：“\n'+notice+'\n”', '他说："\n'+notice+'\n"',
                   '谢谢盟主的六千金币打赏，承蒙关照！','谢谢盟主的六千起点币打赏，承蒙关照！他拔出剑。',
@@ -142,12 +142,12 @@ class CompoundCourtesyTests(unittest.TestCase):
                    '謝謝白銀盟主的六千起點幣打賞，感謝支持，多謝！！！']
         for text in positives:
             source='前面的故事：“明白了。”\r\n\r\n　'+text+'\r\n(本章完)\r\n'
-            rows=author_notices(source)
+            rows=[r for r in author_notices(source) if r['kind']=='author_announcement']
             self.assertEqual(len(rows),1,text)
             row=rows[0];self.assertEqual(source[row['char_start']:row['char_end']],'　'+text)
             view=spoken_source(source,None)
             self.assertEqual(view[:row['char_start']],source[:row['char_start']])
-            self.assertEqual(view[row['char_end']:],source[row['char_end']:])
+            self.assertEqual(view[row['char_end']:],spoken_source(source[row['char_end']:],None))
             self.assertEqual(len(view),len(source))
 
     def test_composed_courtesy_matrix_is_bounded_and_never_arbitrary_prose(self):
@@ -163,7 +163,7 @@ class CompoundCourtesyTests(unittest.TestCase):
         for bad in [prefix+'感谢，'*4+'感谢',prefix+'感谢'+'！'*9,
                     prefix+'感谢支持，但是他举起剑。',prefix+'感谢大家今晚走出城门。',
                     '谢谢师父赏的银两，多谢支持，感谢！！',
-                    '不好意思，来迟了\n(本章完)']:
+                    '不好意思，来迟了']:
             self.assertEqual(author_notices(bad),[],bad)
             self.assertEqual(spoken_source(bad,None),bad)
 
@@ -171,3 +171,51 @@ class CompoundCourtesyTests(unittest.TestCase):
         multiline=prefix+'感谢\n多谢'
         self.assertEqual([r['line'] for r in author_notices(multiline)],[1])
         self.assertEqual(spoken_source(multiline,None).splitlines()[1],'多谢')
+
+class TerminalMetadataTests(unittest.TestCase):
+    def test_exact_terminal_marker_only_and_apology_retained(self):
+        for marker in ('(本章完)','（本章完）','本章完','　(章完)  '):
+            source='前文：“到此为止。”\r\n不好意思，来迟了\r\n'+marker+'\r\n\r\n'
+            rows=author_notices(source)
+            self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]['kind'],'chapter_closure')
+            self.assertEqual(rows[0]['quote'],marker)
+            self.assertEqual(source[rows[0]['char_start']:rows[0]['char_end']],marker)
+            view=spoken_source(source,None)
+            self.assertEqual(len(view),len(source));self.assertIn('不好意思，来迟了',view)
+            self.assertEqual(view[:rows[0]['char_start']],source[:rows[0]['char_start']])
+
+    def test_terminal_marker_cannot_override_character_attribution(self):
+        from source_ingest import validate_notice_scope
+        rows=author_notices('叙述。\n(本章完)')
+        doc={'beats':[{'scene':{'roles':[dict(line=2,speaker='林青',mode='dialogue')]}}]}
+        with self.assertRaisesRegex(ValueError,'conflicts with native attribution'):
+            validate_notice_scope(doc,rows)
+
+    def test_quoted_narrative_nonterminal_or_malformed_uses_stay_spoken(self):
+        for source in ['她说：“(本章完)”','他说本章完，然后离开。','(本章完)\n故事继续。',
+                       '他说：“\n(本章完)','(本章完）','（本章未完）']:
+            self.assertEqual(author_notices(source),[],source)
+            self.assertEqual(spoken_source(source,None),source)
+
+class TerminalPlanTests(unittest.TestCase):
+    from test_pipeline import PipelineTests
+    setUp=PipelineTests.setUp
+    cli=PipelineTests.cli
+    def test_formal_plan_retains_nonspoken_marker_and_rejects_speech_tamper(self):
+        import copy
+        from pipeline_contract import read_json,write_json
+        path=self.root/'sources/arrival.txt';original=path.read_bytes()
+        path.write_bytes(original+b'\n'+ '　（本章完）\n'.encode())
+        frozen=path.read_bytes()
+        result=self.cli('import-plan','--input','input-plan.json')
+        plan_path=self.root/result['artifacts']['plan'];plan=read_json(plan_path)
+        self.assertEqual(plan['nonspoken_source'][-1]['kind'],'chapter_closure')
+        self.assertEqual(plan['nonspoken_source'][-1]['quote'],'　（本章完）')
+        self.assertEqual(self.cli('render','--dry-run')['metrics']['to_synthesize'],3)
+        self.assertEqual(path.read_bytes(),frozen)
+        for mutate in (lambda p:p.pop('nonspoken_source'),
+                       lambda p:p['nonspoken_source'][0].update(char_start=0),
+                       lambda p:p['scenes'][-1]['segments'].append(dict(speaker='narrator',text='本章完'))):
+            bad=copy.deepcopy(plan);mutate(bad);write_json(plan_path,bad)
+            self.cli('validate',status=1)

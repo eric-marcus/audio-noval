@@ -82,8 +82,9 @@ class PrecastTests(unittest.TestCase):
         chapter = packet["chapters"][0]
         self.assertEqual(chapter["source_text"], "\r\n".join(self.lines)+"\r\n")
         segments = chapter["scenes"][0]["segments"]
-        self.assertEqual("".join(s["text"] for s in segments), "".join(self.lines[2:]))
-        self.assertEqual(segments[-1]["text"], "（本章完）")
+        self.assertEqual("".join(s["text"] for s in segments), "".join(self.lines[2:-1]))
+        self.assertNotIn("（本章完）",[s["text"] for s in segments])
+        self.assertEqual(chapter["nonspoken_source"][-1]["quote"],"（本章完）")
         task, = packet["tasks"]
         self.assertEqual(task["structure"]["review_span"], dict(setup_segment=1, pivot_segment=3, response_segment=4))
         self.assertEqual(task["anchors"]["pivot"]["speaker"], "周宁")
@@ -258,13 +259,14 @@ class PrecastTests(unittest.TestCase):
         self.assertEqual(formatting["source_span"]["end"], 4)
         self.assertTrue(all(s["text"].strip() for s in chapter["source_segments"]))
         pieces = sorted(chapter["source_segments"]+chapter["formatting"], key=lambda s: s["source_span"]["char_start"])
-        self.assertEqual("".join(s["text"] for s in pieces), "".join(self.lines[2:]))
+        self.assertEqual("".join(s["text"] for s in pieces), "".join(self.lines[2:-1]))
         raw = project.source(project.chapter("arrival"))[0]
         for s in pieces:
             pos = s["source_span"]
             self.assertEqual(raw[pos["byte_start"]:pos["byte_end"]].decode(), s["text"])
         self.assertEqual(chapter["scenes"][0]["source_range"]["end_line"], 5)
-        self.assertEqual(chapter["coverage_only"][0]["kind"], "editorial")
+        self.assertEqual(chapter["coverage_only"],[])
+        self.assertEqual(chapter["nonspoken_source"][-1]["kind"],"chapter_closure")
         self.assertEqual(packet["tasks"][0]["structure"]["review_span"]["response_segment"], 3)
 
     def test_narrative_coverage_requires_exact_map_and_cannot_supply_response(self):
@@ -276,9 +278,9 @@ class PrecastTests(unittest.TestCase):
         packet = precast.prepare(project, ["arrival"], coverage=mapping)
         chapter = packet["chapters"][0]
         self.assertEqual(chapter["scenes"][0]["source_range"]["end_line"], 4)
-        self.assertEqual({r["kind"] for r in chapter["coverage_only"]}, {"explicit", "editorial"})
+        self.assertEqual({r["kind"] for r in chapter["coverage_only"]}, {"explicit"})
         self.assertEqual(packet["tasks"], [])
-        self.assertEqual(len(chapter["source_segments"]), 4)
+        self.assertEqual(len(chapter["source_segments"]), 3)
         write_json(project.root / "coverage.json", mapping)
         output = io.StringIO()
         with redirect_stdout(output):
@@ -313,6 +315,7 @@ class PrecastTests(unittest.TestCase):
         doc, _ = load_chapter(project, project.chapter("arrival"))
         coverage = {"arrival":[dict(line=5, quote=self.lines[4])]}
         packet = precast.prepare(project, ["arrival"], coverage=coverage)
+        self.assertEqual(packet["chapters"][0]["nonspoken_beats"][0]["beat_ids"],["closing"])
         self.assertEqual(packet["tasks"], [])
         with self.assertRaisesRegex(ValueError, "semantic gap"):
             precast.prepare(project, ["arrival"], coverage=coverage,

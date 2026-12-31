@@ -39,7 +39,9 @@ def author_notices(source):
     records = []
     offset = 0
     quote_stack=[];ascii_quote=False
-    for n, raw in enumerate(source.splitlines(keepends=True), 1):
+    raw_lines=source.splitlines(keepends=True)
+    terminal=next((n for n in range(len(raw_lines),0,-1) if raw_lines[n-1].strip()),0)
+    for n, raw in enumerate(raw_lines, 1):
         text = raw.rstrip("\r\n")
         # Whole-line editorial language only: no keyword-wide story filtering.
         count = r"[0-9０-９一二三四五六七八九十两兩]+章"
@@ -68,11 +70,13 @@ def author_notices(source):
         ranked = (not quote_stack and not ascii_quote and re.fullmatch(
             r"[ \t\u3000]*"+rank_reward+r"[ \t\u3000]*",text))
         informal = re.fullmatch(r"[ \t\u3000]*(?:"+schedule+"|"+gratitude+r")[ \t\u3000]*", text)
-        if informal or ranked or re.fullmatch(
+        closure=(n==terminal and not quote_stack and not ascii_quote and re.fullmatch(
+            r"[ \t\u3000]*(?:本章完|章完|\((?:本章完|章完)\)|（(?:本章完|章完)）)[ \t\u3000]*",text))
+        if closure or informal or ranked or re.fullmatch(
                 r"[ \t\u3000]*作者公告[：:](?:今晚|今天|明天|本章|今日|明日)的?更新"
                 r"(?:推迟|推遲|延迟|延遲|暂停|暫停|取消)[，,](?:感谢支持|感謝支持|敬请谅解|敬請諒解)[。.!！]?[ \t\u3000]*", text):
             records.append(dict(line=n, quote=text, char_start=offset, char_end=offset+len(text),
-                                kind="author_announcement"))
+                                kind="chapter_closure" if closure else "author_announcement"))
         # New rank forms inside an open multi-line quotation remain spoken/held.
         for char in text:
             if char=='"':ascii_quote=not ascii_quote

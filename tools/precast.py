@@ -96,6 +96,7 @@ def chapter_skeleton(project, chapter, grouping, coverage=(), *, allow_unresolve
             or [key for group in groups for key in group] != list(beats)):
         raise ValueError("grouping must cover every native beat once in native source order")
     scenes, tasks, last = [], [], start-1
+    nonspoken_beats = []
     metadata = next((n for n in range(start, len(lines)+1) if editorial(lines[n-1])), len(lines)+1)
     for number, group in enumerate(groups, 1):
         native = [beats[key] for key in group]
@@ -110,6 +111,10 @@ def chapter_skeleton(project, chapter, grouping, coverage=(), *, allow_unresolve
             raise ValueError("grouping crosses a native semantic gap; keep separate groups and supply exact coverage or hold")
         selected = [s for s in segments if lo <= s["source_span"]["line"] <= hi]
         if not selected:
+            if all(not lines[n-1].strip() or n in notice_lines for n in range(lo, hi+1)) and any(n in notice_lines for n in range(lo,hi+1)):
+                nonspoken_beats.append(dict(beat_ids=group, source_range=dict(start_line=lo,end_line=hi), kind="editorial_metadata_only"))
+                last = hi
+                continue
             raise ValueError("native beat group has no narrative segments")
         scene_id = f"sc{number:04d}"
         scene = dict(id=scene_id, beat_ids=group, source_range=dict(start_line=lo, end_line=hi), segments=selected)
@@ -191,6 +196,7 @@ def chapter_skeleton(project, chapter, grouping, coverage=(), *, allow_unresolve
                 bom_bytes=3 if raw.startswith(b"\xef\xbb\xbf") else 0, scenes=scenes,
                 source_segments=segments, formatting=formatting, coverage_only=coverage_only,
                 **(dict(nonspoken_source=notices) if notices else {}),
+                **(dict(nonspoken_beats=nonspoken_beats) if nonspoken_beats else {}),
                 **(dict(unresolved=[s["id"] for s in segments if s["status"] == "unresolved_vocalization"]) if allow_unresolved else {})), tasks
 
 

@@ -198,7 +198,7 @@ class ContextBuilder:
         from source_ingest import author_notices
         notices = [r for r in author_notices(self.project.source(chapter)[1]) if start <= r["line"] <= end]
         if notices:
-            required_rules["nonspoken_source"] = dict(records=notices, instruction="Retain these exact author announcements as nonspoken coverage; no spoken segment. Hold for review if narrative context contradicts editorial classification.")
+            required_rules["nonspoken_source"] = dict(records=notices, instruction="Retain these exact editorial metadata records as nonspoken coverage; no spoken segment. Hold for review if narrative context contradicts editorial classification.")
         if assignments:
             required_rules["attribution"] = ("Respect attribution spans [start,end) on each source line. "
                 "Keep thoughts private. Never infer missing listeners.")
