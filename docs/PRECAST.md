@@ -139,7 +139,10 @@ validation. Existing plans containing these notices require a new reviewed
 version; no receipt or approval is transferred automatically.
 
 This conservative recognizer covers explicit dated update postponement notices
-with a short thanks/apology closure. Other author notes, vote requests, mixed
+with a short thanks/apology closure, standalone extra-chapter/wait announcements
+(e.g. `稍晚还会加更两章，大家稍等。`), and bounded reader/platform-currency
+donation gratitude (e.g. `谢谢读者甲的两万个平台币打赏。`), including indentation.
+Other author notes, vote requests, mixed
 story/editorial lines and ambiguous notifications are not automatically omitted;
 hold them for independent scope review. Quoted or narrated notices remain story.
 Dot: replay the saved chapter with `precast prepare --skeleton-only` and existing

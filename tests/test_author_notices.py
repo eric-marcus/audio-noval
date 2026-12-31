@@ -23,6 +23,25 @@ class AuthorNoticeTests(unittest.TestCase):
         self.assertEqual(view.splitlines(),['叙述。',' '*len(notice),'后文。'])
         for text in ['他说：“作者公告：今晚更新推迟。”','作者公告：他走入大厅。','更新通知响起。','作者公告可能影响更新。','作者公告：更新城门上的告示。']:
             self.assertEqual(author_notices(text),[],text)
+    def test_informal_update_and_reader_gratitude(self):
+        positives=['稍晚还会加更两章，大家稍等。','谢谢读者甲的两万个平台币打赏。']
+        for notice in positives:
+            for indent in ['', '  ', '\u3000']:
+                text=indent+notice
+                source='故事前文。\r\n'+text+'\r\n故事后文。'
+                rows=author_notices(source)
+                self.assertEqual(len(rows),1,text)
+                self.assertEqual(rows[0]['quote'],text)
+                self.assertEqual(rows[0]['line'],2)
+                self.assertEqual(source[rows[0]['char_start']:rows[0]['char_end']],text)
+                self.assertEqual(spoken_source(source,None).splitlines(),['故事前文。',' '*len(text),'故事后文。'])
+        controls=['他说：“稍晚还会加更两章，大家稍等。”','“谢谢读者甲的两万个平台币打赏。”',
+                  '她看着公告：稍晚还会加更两章，大家稍等。','谢谢客人的两万枚金币打赏。',
+                  '谢谢读者甲的支持。','稍晚也许会更新。','稍晚还会加更两章，大家稍等。他关上门。',
+                  '谢谢读者甲的两万个平台币打赏。他转身离开。']
+        for text in controls:
+            self.assertEqual(author_notices(text),[],text)
+
     def test_native_preparation_retains_exact_notice_without_spoken_segment(self):
         project=self.fixture()
         from preproduction import load_chapter
@@ -54,10 +73,11 @@ class NoticePlanTests(unittest.TestCase):
         from pipeline_contract import read_json,write_json
         source=self.root/'sources/arrival.txt'
         notice='作者公告：今晚的更新推迟，感谢支持。'
-        source.write_text(source.read_text()+'\n'+notice+'\n')
+        extra=['  稍晚还会加更两章，大家稍等。','　谢谢读者甲的两万个平台币打赏。']
+        source.write_text(source.read_text()+'\n'+notice+'\n'+'\n'.join(extra)+'\n')
         result=self.cli('import-plan','--input','input-plan.json')
         path=self.root/result['artifacts']['plan'];plan=read_json(path)
-        self.assertEqual(plan['nonspoken_source'][0]['quote'],notice)
+        self.assertEqual([r['quote'] for r in plan['nonspoken_source']],[notice,*extra])
         self.assertEqual(self.cli('render','--dry-run')['metrics']['to_synthesize'],3)
         bad=copy.deepcopy(plan);bad['nonspoken_source'][0]['quote']='changed';write_json(path,bad)
         self.cli('validate',status=1)

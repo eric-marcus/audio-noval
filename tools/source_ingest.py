@@ -40,8 +40,17 @@ def author_notices(source):
     offset = 0
     for n, raw in enumerate(source.splitlines(keepends=True), 1):
         text = raw.rstrip("\r\n")
-        # Explicit author heading plus a bounded schedule announcement, no quoted story.
-        if re.fullmatch(
+        # Whole-line editorial language only: no keyword-wide story filtering.
+        schedule = (
+            r"(?:稍晚|晚些|今晚|今天|明天|今日|明日)(?:还会|還會|会|會)?加更"
+            r"[0-9０-９一二三四五六七八九十两兩]+章[，,](?:大家|请大家|請大家)稍等[。.!！]?"
+        )
+        gratitude = (
+            r"(?:谢谢|謝謝|感谢|感謝)读者[^，,。.!！：:；;“”「」『』\\\"\r\n]{1,32}的"
+            r"[0-9０-９零〇一二三四五六七八九十百千万亿兩两]+个?平台币打赏[。.!！]?"
+        )
+        informal = re.fullmatch(r"[ \t\u3000]*(?:"+schedule+"|"+gratitude+r")[ \t\u3000]*", text)
+        if informal or re.fullmatch(
                 r"[ \t\u3000]*作者公告[：:](?:今晚|今天|明天|本章|今日|明日)的?更新"
                 r"(?:推迟|推遲|延迟|延遲|暂停|暫停|取消)[，,](?:感谢支持|感謝支持|敬请谅解|敬請諒解)[。.!！]?[ \t\u3000]*", text):
             records.append(dict(line=n, quote=text, char_start=offset, char_end=offset+len(text),

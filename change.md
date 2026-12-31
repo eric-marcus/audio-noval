@@ -303,3 +303,9 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   bytes, offsets, narrative controls and existing approval gates. Writer inputs
   expose the scope; unknown/ambiguous forms remain for review. Offline targeted
   regression only; private production acceptance pending Dot replay.
+
+- #37 QA follow-up: remove the headed-notice-only limitation for bounded standalone
+  extra-chapter/wait and reader/platform-currency gratitude forms. Preserve exact
+  raw offsets, source records, attribution-conflict holds and native approvals.
+  Synthetic controls cover indentation, quoted/narrative/ambiguous forms and
+  native import/dry-run; real chapter classification awaits independent replay.
