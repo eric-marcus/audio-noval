@@ -121,3 +121,9 @@ class WriterInference(unittest.TestCase):
         path.write_bytes(path.read_bytes()+b'Changed source.')
         with self.assertRaises(ValueError):self.h.run(lambda req:self.fail('stale source must never dispatch'),'offline')
         self.assertEqual(self.h.db.execute('SELECT count(*) FROM attempts').fetchone()[0],0)
+
+    def test_stricter_writer_schema_cannot_reuse_different_evaluated_shape(self):
+        spec=self.spec();spec['policy']=self.policy(spec)
+        contract=dict(collection='items',id_field='id',target_ids=spec['target_ids'],
+                      required_fields=['text','intent','risk'],empty_string_fields=['risk'],output_schema='writer-items/1')
+        with self.assertRaisesRegex(ValueError,'scope mismatch'):request(self.project,spec,contract)

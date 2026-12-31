@@ -180,3 +180,75 @@ Default stdout is bounded to six task details/recent attempts/waves/events, with
 Start with a small immutable set of actual already-authorized packs, same model, prompt, source ranges, caps, worker code, rate policy and independent rubric. Compare the prior barrier dispatcher against rolling on that **same** set with defined repeat authorization and unknown-outcome exclusions; never duplicate an unresolved request for comparison. Account for all retries, queue time, actual input/cache/output/reasoning tokens, worker wall and independent usable/accepted units. Keep failure/unknown cases in the denominator; do not compare only fastest successes. For #25 compare complete whole-body cost vs all field tasks rather than pretending repeated input is free. Do not resubmit merely to obtain a benchmark if quota/authorization is absent. Existing actual execution evidence may support a descriptive comparison with its confounds stated.
 
 DEV tests use only local synthetic workers and fixed tasks: rolling refill before a slow unrelated completion, max-three/start interval, Retry-After admission checkpoint, dependencies after independent review, immutable input/result/review, partial success preservation, explicit retry, timeout/interruption unknown holds and external-receipt recovery, invalid usage/binding/tool_calls/length/HTTP errors, plus exported field task → rolling worker → exact assembly → native source import. No real model, novel, paid call, V5 scheduler change or native approval is performed. Dot owns actual private replay and acceptance. Keep #23 baseline and all #16–22/S3/Bible/casting gates unchanged.
+
+## Strict writer items and terminal diagnostics (Refs #43)
+
+An HTTP200 JSON object is not evidence of a usable writer result. The existing
+bound target contract already rejects an input-shaped `scenes`/`targets` echo
+without the required collection; `finish_reason=length` always holds the whole
+attempt as `truncated`, even if its content looks parseable. Unknown dispatches
+and unverified worker receipts remain distinct and cannot be blindly replayed.
+Native `writer_handoff.record` separately validates its own exact `proposals`
+format, source/particle permissions and provenance; `items` is not a replacement
+for that native contract or an independently accepted asset.
+
+For workers whose assigned output is precisely `id/text/intent/risk`, opt into:
+
+```json
+{"collection":"items","id_field":"id",
+ "target_ids":["L1:0-2","L2:0-2"],
+ "required_fields":["text","intent","risk"],
+ "empty_string_fields":["risk"],"output_schema":"writer-items/1"}
+```
+
+This additionally requires exactly one top-level `items` key, exact ordered
+unique target IDs, exactly those four fields per row, and string values. `text`
+and `intent` must be nonblank; `risk` may be the literal empty string only when
+explicitly allowed as above. No missing, extra, duplicated or clipped rows/keys,
+input echo or wrongly typed values qualify. There is no partial salvage. This
+is a structural **candidate** only: source fidelity, identity/reveal boundaries,
+independent literary QA and all native Bible/casting/final gates still apply.
+
+The schema is opt-in, not an automatic reinterpretation of old generic/source
+field contracts. Existing contracts keep their former semantics. Changing it
+requires a new immutable task scope; do not rewrite an old task/ledger or
+retroactively mark a held result successful. #41 binds the full result shape
+into the evaluated inference policy: a policy for a different shape cannot
+silently authorize this one. No model, output limit, reasoning effort, provider
+routing, concurrency or prompt is changed by this schema.
+
+`output_validation_reason` is an opaque diagnostic in attempt metrics. Examples:
+`missing_collection` for an input echo without items, `malformed_json` for an
+incomplete JSON body, `target_count`, `target_ids`, `target_order`,
+`unexpected_fields`, `field_type`, `required_field`, `empty_output` or
+`missing_result`. It is null when output validation passed or was not applicable;
+null by itself never proves success. Terminal transport/finish precedence still
+applies: a malformed length-limited result is `truncated`/`output_length` **with**
+`malformed_json`; HTTP524 remains `unknown`, policy403 remains `denied`, and a
+worker-declared invalid result is never promoted just because the shape passes.
+The attempted result SHA/byte count is retained for verified terminal results;
+actual finish, request/response refs, usage and author remain recorded without
+placing raw text in the shared report. Reasoning tokens remain part of output
+tokens, not additional tokens to sum.
+
+Workers must capture the complete raw provider body with `capture_response`
+**before** parsing, then emit the existing verified receipt with real terminal
+HTTP/finish/usage and exact `result` bytes when available. On a confirmed terminal
+body that cannot parse, return `invalid_output` (or actual `length`) plus retained
+raw `response_evidence`; do not throw and disguise it as an unknown dispatch.
+Conversely malformed worker stdout alone does not prove that a provider finished:
+the harness keeps that receipt-unverified outcome unknown and saves its stdout.
+No provider adapter or fabricated terminal receipt is introduced here.
+
+For private read-only replay, call `result_contract(contract)` and
+`result_failure(exact_retained_result_bytes,contract)` locally. Preserve the
+outer response/request/usage receipts and use the exact retained inner content,
+not a repaired JSON tail or manually relabeled output. This performs no provider
+call, approval or ledger transition. Compare the echo, malformed-length response
+and a valid unchanged control under the same declared scope. Verify the exact
+state and diagnostic with a genuine worker receipt on a private harness copy.
+Do not alter original history or unapproved inference settings. A known held
+attempt may receive an explicitly authorized bounded correction with its own
+receipt through existing retry/feedback paths; retain all failed-attempt cost,
+keep approved targets frozen, and review the result independently. Never retry
+unknown/policy-denied work or infer a generally suitable budget from one recovery.

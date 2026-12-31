@@ -51,7 +51,7 @@ class WorkerFailure(Exception):
 
 
 def result_contract(contract):
-    require(isinstance(contract,dict) and set(contract)-{'empty_string_fields'}=={'collection','id_field','target_ids','required_fields'},'exact target result contract required')
+    require(isinstance(contract,dict) and set(contract)-{'empty_string_fields','output_schema'}=={'collection','id_field','target_ids','required_fields'},'exact target result contract required')
     require(all(isinstance(contract[k],str) and re.fullmatch(r'[A-Za-z0-9_-]{1,80}',contract[k]) for k in ('collection','id_field')),'opaque collection and ID field required')
     for key in ('target_ids','required_fields'):
         values=contract[key]
@@ -65,9 +65,16 @@ def result_contract(contract):
             'empty string fields must be distinct required field names')
 
 
-def complete_result(raw,contract):
-    if not raw.strip():return False
-    if contract is None:return True
+    if 'output_schema' in contract:
+        require(contract['output_schema']=='writer-items/1' and contract['collection']=='items'
+                and contract['id_field']=='id' and set(contract['required_fields'])=={'text','intent','risk'}
+                and set(empty)<={'risk'},'writer-items/1 requires exact items/id/text/intent/risk string contract')
+
+
+def result_failure(raw,contract):
+    """Opaque diagnostics only; never echo provider/source text into reports."""
+    if not raw.strip():return 'empty_output'
+    if contract is None:return None  # Legacy nonempty generic work remains unchanged.
     try:
         def unique_fields(pairs):
             obj={}
@@ -75,18 +82,33 @@ def complete_result(raw,contract):
                 require(key not in obj,'duplicate result object field')
                 obj[key]=value
             return obj
-        body=json.loads(raw,object_pairs_hook=unique_fields);items=body[contract['collection']]
-        if not isinstance(items,list) or len(items)!=len(contract['target_ids']):return False
-        ids=[r[contract['id_field']] for r in items]
-        empty=set(contract.get('empty_string_fields',[]))
-        def field_ok(row,key):
-            if key not in row or row[key] is None:return False
-            value=row[key]
-            if key in empty:return isinstance(value,str) and (value=='' or bool(value.strip()))
-            return not isinstance(value,str) or bool(value.strip())
-        return (all(isinstance(x,str) for x in ids) and len(set(ids))==len(ids) and set(ids)==set(contract['target_ids'])
-                and all(isinstance(row,dict) and all(field_ok(row,k) for k in contract['required_fields']) for row in items))
-    except (ValueError,TypeError,KeyError):return False
+        body=json.loads(raw,object_pairs_hook=unique_fields)
+    except (ValueError,TypeError):return 'malformed_json'
+    if not isinstance(body,dict):return 'result_shape'
+    if contract['collection'] not in body:return 'missing_collection'
+    items=body[contract['collection']]
+    if not isinstance(items,list):return 'collection_type'
+    if len(items)!=len(contract['target_ids']):return 'target_count'
+    if not all(isinstance(row,dict) for row in items):return 'item_type'
+    ids=[row.get(contract['id_field']) for row in items]
+    if not all(isinstance(x,str) for x in ids) or len(set(ids))!=len(ids) or set(ids)!=set(contract['target_ids']):return 'target_ids'
+    strict=contract.get('output_schema')=='writer-items/1'
+    if strict:
+        if ids!=contract['target_ids']:return 'target_order'
+        if set(body)!={'items'} or any(set(row)!={'id','text','intent','risk'} for row in items):return 'unexpected_fields'
+        if any(not isinstance(row[k],str) for row in items for k in ('id','text','intent','risk')):return 'field_type'
+    empty=set(contract.get('empty_string_fields',[]))
+    def field_ok(row,key):
+        if key not in row or row[key] is None:return False
+        value=row[key]
+        if key in empty:return isinstance(value,str) and (value=='' or bool(value.strip()))
+        return not isinstance(value,str) or bool(value.strip())
+    if not all(all(field_ok(row,k) for k in contract['required_fields']) for row in items):return 'required_field'
+    return None
+
+
+def complete_result(raw,contract):
+    return result_failure(raw,contract) is None
 
 
 class Harness:
@@ -214,14 +236,16 @@ class Harness:
         elif status is not None and status >= 400: state = 'unknown'
         elif finish == 'length': state = 'truncated'
         elif finish == 'tool_calls': state = 'invalid_output'
-        result_bytes = None
+        result_bytes = None; validation_reason = None
+        if state in ('candidate','truncated','invalid_output'):
+            if receipt['result'] is None:validation_reason='missing_result'
+            else:
+                raw=read_ref(self.project,receipt['result']);result_bytes=len(raw)
+                validation_reason=result_failure(raw,json.loads(row['result_contract'] or 'null'))
         if state=='quota_limited':require(row['provider'],'quota observations require an explicitly bound provider queue')
         if state == 'candidate':
             require(receipt['author'] and finish == 'stop', 'candidate needs actual author and stop finish')
-            if receipt['result'] is None:state='invalid_output'
-            else:
-                raw=read_ref(self.project,receipt['result']);result_bytes=len(raw)
-                if not complete_result(raw,json.loads(row['result_contract'] or 'null')):state='invalid_output'
+            if validation_reason is not None:state='invalid_output'
         error_class = {'unknown':'provider_unknown', 'denied':'explicit_denial', 'rate_limited':'rate_limit','quota_limited':'quota_limit',
                        'truncated':'output_length', 'invalid_output':'invalid_output'}.get(state)
         if status in (408, 504, 524): error_class = 'http_timeout_unknown'
@@ -235,7 +259,7 @@ class Harness:
                     and receipt['provider']==summary['provider'] and receipt['model']==summary['model'],
                     'actual wire request differs from immutable inference policy')
             inference=dict(inference=summary)
-        return state, dict(receipt, state=state, result_bytes=result_bytes, error_class=error_class,**inference)
+        return state, dict(receipt, state=state, result_bytes=result_bytes, error_class=error_class,output_validation_reason=validation_reason,**inference)
 
     def cooldown(self,row,state,metrics):
         deadline=0
