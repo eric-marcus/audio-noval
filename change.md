@@ -321,3 +321,10 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   and voice remain unknown. Exact prior/current evidence plus structured distinct
   independent event adjudication and receipt revalidation required. Canonical
   continuity remains compatible; no provider calls or private production claim.
+
+- #40: add bounded read-only audition technical prescreen CLI using existing
+  measurements, exact raw/listening hashes and separate context flags. Decode
+  issues hold integrity investigation without alleging audible corruption;
+  low-level nonzero signals stay contextual. No hearing/voice/role approval,
+  asset mutation, provider dispatch or native gate changes. Synthetic offline
+  controls and adjacent objective-QC tests pass; private benefit unverified.
