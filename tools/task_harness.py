@@ -150,7 +150,11 @@ class Harness:
             deps = row['depends_on']
             require(isinstance(deps, list) and all(isinstance(x, str) and x in ids and x != row['id'] for x in deps)
                     and len(set(deps)) == len(deps), 'dependencies must be distinct manifest tasks')
-            read_ref(self.project, row['input'])
+            payload=json.loads(read_ref(self.project, row['input']))
+            if isinstance(payload,dict) and 'writer_inference' in payload:
+                from writer_inference import request, wire_matches
+                request(self.project,payload['writer_inference'])
+                require(row.get('provider')==payload['writer_inference']['provider'],'inference policy requires exact provider queue')
             proposed[row['id']] = row
         visited, active = set(), set()
         def visit(key):
@@ -180,7 +184,7 @@ class Harness:
     def normalize(self, row, receipt):
         required = {'task_key', 'state', 'author', 'provider_receipt', 'finish_reason', 'http_status',
                     'usage', 'result', 'retry_after_seconds', 'model_input_bytes', 'request_sha256', 'provider', 'model'}
-        require(isinstance(receipt, dict) and set(receipt)-{'quota_reset_at','error_code','response_evidence','worker_output'} == required and receipt['task_key'] == row['key'], 'invalid worker receipt binding')
+        require(isinstance(receipt, dict) and set(receipt)-{'quota_reset_at','error_code','response_evidence','worker_output','request_evidence'} == required and receipt['task_key'] == row['key'], 'invalid worker receipt binding')
         require(receipt['state'] in STATES, 'worker cannot approve quality or native stages')
         require(receipt['author'] is None or isinstance(receipt['author'], str) and receipt['author'].strip()
                 and len(receipt['author']) <= 160 and receipt['author'].isprintable(), 'actual author identity or null required')
@@ -190,7 +194,7 @@ class Harness:
         require(not row['provider'] or receipt['provider']==row['provider'],'worker provider differs from immutable queue')
         require(receipt.get('quota_reset_at') is None or number(receipt['quota_reset_at']),'absolute quota reset Unix seconds or null required')
         require(receipt.get('error_code') is None or isinstance(receipt['error_code'],str) and re.fullmatch(r'[A-Za-z0-9_-]{1,80}',receipt['error_code']),'opaque error code required')
-        for field in ('response_evidence','worker_output'):
+        for field in ('response_evidence','worker_output','request_evidence'):
             if field in receipt:read_ref(self.project,receipt[field],16*1024*1024)
         require(receipt['http_status'] is None or type(receipt['http_status']) is int and 100 <= receipt['http_status'] <= 599, 'invalid HTTP status')
         require(receipt['retry_after_seconds'] is None or number(receipt['retry_after_seconds']), 'invalid retry interval')
@@ -221,7 +225,17 @@ class Harness:
         error_class = {'unknown':'provider_unknown', 'denied':'explicit_denial', 'rate_limited':'rate_limit','quota_limited':'quota_limit',
                        'truncated':'output_length', 'invalid_output':'invalid_output'}.get(state)
         if status in (408, 504, 524): error_class = 'http_timeout_unknown'
-        return state, dict(receipt, state=state, result_bytes=result_bytes, error_class=error_class)
+        payload=json.loads(read_ref(self.project,json.loads(row['input'])))
+        inference={}
+        if isinstance(payload,dict) and 'writer_inference' in payload:
+            from writer_inference import request, wire_matches
+            body,summary=request(self.project,payload['writer_inference'])
+            actual=read_ref(self.project,receipt.get('request_evidence'),16*1024*1024)
+            require(sha256(actual)==receipt['request_sha256'] and wire_matches(actual,body)
+                    and receipt['provider']==summary['provider'] and receipt['model']==summary['model'],
+                    'actual wire request differs from immutable inference policy')
+            inference=dict(inference=summary)
+        return state, dict(receipt, state=state, result_bytes=result_bytes, error_class=error_class,**inference)
 
     def cooldown(self,row,state,metrics):
         deadline=0
@@ -285,6 +299,9 @@ class Harness:
                         self.checked_candidate(next(r for r in rows if r['id'] == dep))
                     payload = read_ref(self.project, json.loads(row['input']))
                     request = dict(task_id=row['id'], task_key=row['key'], payload=json.loads(payload))
+                    if isinstance(request['payload'],dict) and 'writer_inference' in request['payload']:
+                        from writer_inference import request as inference_request
+                        request['inference_request'],request['inference_binding']=inference_request(self.project,request['payload']['writer_inference'])
                     if row['provider']:request['provider']=row['provider']
                     if row['result_contract'] and row['result_contract']!='null':request['result_contract']=json.loads(row['result_contract'])
                     now = time.time(); started = time.monotonic()
@@ -341,11 +358,16 @@ class Harness:
             self.db.execute('INSERT INTO events(task,kind,evidence) VALUES(?,?,?)', (task, decision, json.dumps(dict(reviewer=reviewer,reference=evidence))))
 
     def checked_candidate(self, row):
-        read_ref(self.project, json.loads(row['input']))
+        payload=json.loads(read_ref(self.project, json.loads(row['input'])))
         last = self.db.execute('SELECT metrics FROM attempts WHERE task=? ORDER BY id DESC LIMIT 1', (row['id'],)).fetchone()
         metrics = json.loads(last['metrics'])
         read_ref(self.project, metrics['result'])
-        for field in ('response_evidence','worker_output'):
+        if isinstance(payload,dict) and 'writer_inference' in payload:
+            from writer_inference import request, wire_matches
+            body,summary=request(self.project,payload['writer_inference'])
+            actual=read_ref(self.project,metrics['request_evidence'],16*1024*1024)
+            require(sha256(actual)==metrics['request_sha256'] and wire_matches(actual,body) and metrics['inference']==summary,'stale inference request or policy')
+        for field in ('response_evidence','worker_output','request_evidence'):
             if field in metrics:read_ref(self.project,metrics[field],16*1024*1024)
         if row['state'] == 'accepted':
             review = self.db.execute("SELECT evidence FROM events WHERE task=? AND kind='accepted' ORDER BY id DESC LIMIT 1", (row['id'],)).fetchone()
@@ -395,7 +417,23 @@ class Harness:
         accepted = sum(t['state'] == 'accepted' for t in tasks)
         for row in rows:
             m = json.loads(row.pop('metrics') or '{}')
-            row['metrics'] = {k:v for k,v in m.items() if k not in ('result', 'author','response_evidence','worker_output')}
+            row['metrics'] = {k:v for k,v in m.items() if k not in ('result', 'author','response_evidence','worker_output','request_evidence')}
+        cohorts = {}
+        accepted_ids={t['id'] for t in tasks if t['state']=='accepted'}
+        for attempt in rows:
+            m=attempt['metrics'];binding=m.get('inference')
+            if not binding:continue
+            key=digest(binding)
+            cohort=cohorts.setdefault(key,dict(binding=binding,attempts=0,states={},worker_elapsed_ms=0,accepted_tasks=set(),usage={k:dict(known_subtotal=0,unknown_attempts=0) for k in USAGE}))
+            cohort['attempts']+=1
+            cohort['states'][attempt['state']]=cohort['states'].get(attempt['state'],0)+1
+            cohort['worker_elapsed_ms']+=m.get('elapsed_ms',0)
+            if attempt['task'] in accepted_ids:cohort['accepted_tasks'].add(attempt['task'])
+            for k in USAGE:
+                v=m.get('usage',{}).get(k)
+                cohort['usage'][k]['unknown_attempts']+=v is None
+                if v is not None:cohort['usage'][k]['known_subtotal']+=v
+        for cohort in cohorts.values():cohort['accepted_tasks']=len(cohort['accepted_tasks'])
         waves = [dict(r) for r in self.db.execute('SELECT * FROM waves ORDER BY id')]
         for wave in waves:
             occupied = sum(r['metrics'].get('elapsed_ms', 0) for r in rows if r['wave'] == wave['id'])
@@ -408,6 +446,8 @@ class Harness:
                     omitted={**{k:max(0,len(v)-detail_limit) for k,v in dict(tasks=tasks,attempts=rows,waves=waves,events=events).items()},
                              'provider_queues':max(0,self.db.execute('SELECT count(*) FROM providers').fetchone()[0]-detail_limit)},
                     accepted_units=accepted, usage=totals,
+                    inference_cohorts=list(cohorts.values())[:detail_limit],omitted_inference_cohorts=max(0,len(cohorts)-detail_limit),
+                    unattributed_inference_attempts=sum('inference' not in r['metrics'] for r in rows),
                     next_admission_at=self.db.execute("SELECT value FROM control WHERE key='next_admission'").fetchone()[0],
                     provider_queues=[dict(r) for r in self.db.execute('SELECT * FROM providers ORDER BY id LIMIT ?',(detail_limit,))],
                     tokens_per_accepted_unit={k:(v['known_subtotal']/accepted if accepted and not v['unknown_attempts'] else None) for k,v in totals.items()})

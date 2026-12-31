@@ -335,3 +335,9 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   descriptions are not playback IDs. Generic narration role metadata is allowed
   only with exact complete local dialogue spans; competing speech/invalid spans,
   stale evidence, canonical aliases and unapproved voice remain held.
+
+- #41: opt-in scoped Adaption writer reasoning builder with provider default
+  retained, independently evaluated immutable policies, risk-to-default handling,
+  exact no-tools wire request verification and full-ledger outcome cohorts in
+  task_harness. Existing schedulers, native gates and retry/unknown/denial behavior
+  remain. Offline synthetic tests only; actual held-out quality/savings unverified.
