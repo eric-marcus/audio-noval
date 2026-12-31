@@ -55,11 +55,15 @@ def author_notices(source):
             r"(?:谢谢|謝謝|感谢|感謝)"+reader+r"的"
             r"[0-9０-９零〇一二三四五六七八九十百千万亿兩两]+个?(?:平台币|起点币)打赏[。.!！]?"
         )
-        # Explicit platform currency + reward + fixed courtesy; not generic story titles.
+        # Compose only conventional courtesy atoms, never an arbitrary trailing clause.
+        courtesy = (r"(?:承蒙(?:关照|關照)|(?:非常|十分|万分|萬分)?"
+                    r"(?:谢谢|謝謝|感谢|感謝|多谢|多謝)(?:支持|厚爱|厚愛|关照|關照)?)")
+        courtesy_sequence = courtesy+r"(?:[，,]"+courtesy+r"){0,3}[。.!！]{0,8}"
+        # Explicit platform currency + reward remains mandatory for this form.
         rank_reward = (
             r"(?:谢谢|謝謝|感谢|感謝)(?:白银|黄金|白銀|黃金)?盟主的"
             r"[0-9０-９零〇一二三四五六七八九十百千万亿兩两]{1,24}(?:个|個)?"
-            r"(?:起点币|起點幣)(?:打赏|打賞)[，,](?:承蒙关照|承蒙關照)[。.!！]?"
+            r"(?:起点币|起點幣)(?:打赏|打賞)[，,]"+courtesy_sequence
         )
         ranked = (not quote_stack and not ascii_quote and re.fullmatch(
             r"[ \t\u3000]*"+rank_reward+r"[ \t\u3000]*",text))

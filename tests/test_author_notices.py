@@ -55,7 +55,7 @@ class AuthorNoticeTests(unittest.TestCase):
         doc,_=load_chapter(project,project.chapter("arrival"))
         raw,source=project.source(project.chapter('arrival'))
         original_source=source
-        for notice in ('作者公告：今晚的更新推迟，感谢支持。','谢谢盟主的六千起点币打赏，承蒙关照！'):
+        for notice in ('作者公告：今晚的更新推迟，感谢支持。','谢谢盟主的六千起点币打赏，承蒙关照！','感谢盟主的三千起点币打赏，多谢支持，感谢！！'):
             source=original_source.replace('林青点了点头。',notice)
             # Only substitute synthetic accepted input to exercise deterministic preparation.
             with patch('precast.load_chapter',return_value=(doc,{})), patch.object(Project,'source',return_value=(source.encode(),source)):
@@ -84,7 +84,9 @@ class NoticePlanTests(unittest.TestCase):
         notice='作者公告：今晚的更新推迟，感谢支持。'
         extra=['  稍晚还会加更两章，大家稍等。','　谢谢读者甲的两万个平台币打赏。',
                '　明天晚些还有两章加更，请稍等。','  感谢ExampleReader的20万起点币打赏。',
-               '　谢谢盟主的六千起点币打赏，承蒙关照！']
+               '　谢谢盟主的六千起点币打赏，承蒙关照！',
+               '  感谢盟主的三千起点币打赏，多谢支持，感谢！！',
+               '　谢谢黄金盟主的七百起点币打赏，感谢支持，多谢！']
         source.write_text(source.read_text()+'\n'+notice+'\n'+'\n'.join(extra)+'\n')
         result=self.cli('import-plan','--input','input-plan.json')
         path=self.root/result['artifacts']['plan'];plan=read_json(path)
@@ -131,3 +133,41 @@ class PlatformRewardTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(author_notices(source),[])
                 self.assertEqual(spoken_source(source,None),source)
+
+class CompoundCourtesyTests(unittest.TestCase):
+    def test_multiple_courtesy_clauses_and_repeated_punctuation(self):
+        positives=['感谢盟主的三千起点币打赏，多谢支持，感谢！！',
+                   '谢谢黄金盟主的七百起点币打赏，感谢支持，多谢！',
+                   '感谢盟主的三千起点币打赏，感谢，多谢支持，承蒙关照，万分感谢！！',
+                   '謝謝白銀盟主的六千起點幣打賞，感謝支持，多謝！！！']
+        for text in positives:
+            source='前面的故事：“明白了。”\r\n\r\n　'+text+'\r\n(本章完)\r\n'
+            rows=author_notices(source)
+            self.assertEqual(len(rows),1,text)
+            row=rows[0];self.assertEqual(source[row['char_start']:row['char_end']],'　'+text)
+            view=spoken_source(source,None)
+            self.assertEqual(view[:row['char_start']],source[:row['char_start']])
+            self.assertEqual(view[row['char_end']:],source[row['char_end']:])
+            self.assertEqual(len(view),len(source))
+
+    def test_composed_courtesy_matrix_is_bounded_and_never_arbitrary_prose(self):
+        import itertools
+        prefix='感谢盟主的三千起点币打赏，'
+        atoms=['感谢','多谢','谢谢支持','多谢支持','承蒙关照','万分感谢厚爱']
+        for left,right in itertools.product(atoms,repeat=2):
+            for punctuation in ('','！','！！。'):
+                text=prefix+left+'，'+right+punctuation
+                self.assertEqual(len(author_notices(text)),1,text)
+                for bad in ('“'+text+'”他说。',text+'他离开了。',text+'，众人起身。'):
+                    self.assertEqual(author_notices(bad),[],bad)
+        for bad in [prefix+'感谢，'*4+'感谢',prefix+'感谢'+'！'*9,
+                    prefix+'感谢支持，但是他举起剑。',prefix+'感谢大家今晚走出城门。',
+                    '谢谢师父赏的银两，多谢支持，感谢！！',
+                    '不好意思，来迟了\n(本章完)']:
+            self.assertEqual(author_notices(bad),[],bad)
+            self.assertEqual(spoken_source(bad,None),bad)
+
+        # A valid first line never consumes a later free courtesy/story line.
+        multiline=prefix+'感谢\n多谢'
+        self.assertEqual([r['line'] for r in author_notices(multiline)],[1])
+        self.assertEqual(spoken_source(multiline,None).splitlines()[1],'多谢')

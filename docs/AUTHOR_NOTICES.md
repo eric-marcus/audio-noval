@@ -15,7 +15,17 @@ can match this narrow combination:
 - 谢谢/感谢 (including the supported traditional variants), followed by 盟主
   or its 白银/黄金 variants;
 - 的, a bounded written amount, explicit 起点币/起點幣, and 打赏/打賞;
-- a comma and the fixed courtesy 承蒙关照/承蒙關照, with optional final punctuation.
+- a comma and **one to four comma-separated courtesy clauses**, followed by
+  zero to eight final `。.!！` punctuation characters. A courtesy clause is
+  承蒙关照/承蒙關照, or 谢谢/感谢/多谢 (supported traditional variants), optionally
+  prefixed by 非常/十分/万分 and optionally followed by 支持/厚爱/关照.
+
+This is a bounded composition of courtesy words, not arbitrary text after a
+reward keyword. For example, these wholly invented suffixes are supported:
+`多谢支持，感谢！！` and `感谢支持，多谢！`. A fifth clause, unknown/narrative
+words, speech tags, embedded quotations, or an appended story sentence prevents
+the whole-line match. A valid first line does not consume any following free
+line; another `多谢` on the next line remains untouched.
 
 Wholly invented example:
 
@@ -31,7 +41,7 @@ Only the explicit reward line is nonspoken. Blank lines and indentation retain
 their exact source offsets. The closing marker is **not** evidence for this
 classification, and is not removed by the new rule; the reward expression also
 matches without one. Whole-line boundaries reject speech tags, introductory
-story prose, arbitrary courtesy suffixes and appended narrative. An open
+story prose, unrecognized courtesy/prose suffixes and appended narrative. An open
 multiline quotation conservatively prevents this new form matching, even if the
 focused line itself has no quote marks. An earlier completed unrelated quote
 is compatible with a subsequent standalone notice. Existing detection forms
@@ -87,8 +97,8 @@ Offline checks:
 PYTHONPATH=tools:tests /workspace/audio-noval/.venv/bin/python -m unittest test_author_notices test_precast_preflight test_source_workflow
 ```
 
-40 tests passed in 2.143 s, including the new explicit reward fixture (failed
-before repair), indented/CRLF exact offsets, quotation/story/apology controls,
+42 tests passed in 2.153 s, including the new compound-courtesy fixtures (failed
+before this extension), 108 composed two-clause variations with quote/story controls, indented/CRLF exact offsets, quotation/story/apology controls,
 old/new native PRECAST trace and attribution guards, import/TTS preview,
 nonspoken/spoken reinsertion tamper and source freshness. No full suite, private
 novel/audio, provider calls or production activation. Actual acceptance is Dot's.
