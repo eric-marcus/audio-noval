@@ -9,7 +9,16 @@ import preproduction as prep
 class EventContinuity(unittest.TestCase):
     setUp=known.SpeakerContinuityTests.setUp
     run_step=known.SpeakerContinuityTests.run_step
-    approval=known.SpeakerContinuityTests.approval
+    def approval(self,ref):
+        review=known.staged.Ordered.approval(self,ref)
+        packet=checked(Project(self.book.config),ref)
+        key=packet['source']['chapter'] if 'source' in packet else packet['document']['scope_id']
+        project=Project(self.book.config)
+        lines=project.source(project.chapter(key))[1].splitlines()
+        for check in review['checks']:
+            if '@' in check and not check.startswith(('prior_speaker[','prior_event_speaker[')):
+                review['checks'][check]=[dict(line=int(n),quote=lines[int(n)-1],decision='accept') for n in check.partition('@')[2].split(',')]
+        return review
     ref=known.SpeakerContinuityTests.ref
     draft_body=known.SpeakerContinuityTests.draft_body
     def body(self,key):
@@ -20,16 +29,28 @@ class EventContinuity(unittest.TestCase):
             for row in [*beat.get('spans',[]),*beat.get('scene',{}).get('roles',[])]:
                 row['speaker']='box voice'
         return body
-    def proposal(self):
+    def proposal(self, observed=False):
         (self.book.root/'sources/arrival.txt').write_text('An unidentified box voice speaks.\n“Wait here.\n')
         (self.book.root/'sources/loss.txt').write_text('“Wait here.”\nThe strange box continues sounding.\n')
+        if observed:
+            (self.book.root/'sources/arrival.txt').write_text('A rasp issues from an old metal box.\n'+'A listener waits.\n'*13+'“Wait here.\n')
         self.project=Project(self.book.config)
-        order=self.draft_body('arrival',self.body('arrival'))
+        prior_body=self.body('arrival')
+        if observed:
+            prior_body['characters'][0]['voice_profile']='A rasp through a borrowed metal opening; identity remains unknown.'
+            beat=prior_body['beats'][0]
+            beat['evidence']=[self.ref('arrival',n) for n in (1,15)]
+            beat['scene']['roles'][0]['line']=15
+            beat['scene']['roles'].append(dict(beat['scene']['roles'][0],speaker='narrator',mode='narration'))
+            beat['spans'][0].update(line=15,end=len(self.ref('arrival',15)['quote']))
+            if observed=='competing':beat['scene']['roles'][-1]['mode']='dialogue'
+        order=self.draft_body('arrival',prior_body)
         packet=self.run_step('review','arrival',dict(order=order,action='unchanged',author='director'))
         self.run_step('accept','arrival',dict(packet=packet,review=self.approval(packet)))
         # Current source-only acceptance stays local; continuity is proposed at order/review.
         order=self.draft_body('loss',self.body('loss'))
         proof=known.SpeakerContinuityTests.proof(self)
+        if observed:proof['prior_evidence']=[self.ref('arrival',n) for n in (1,15)]
         proof.update(speaker='box voice',identity_scope='source_local')
         return dict(order=order,action='replace',author='director',changes=self.body('loss'),speaker_continuity=proof)
     def test_candidate_requires_unknown_event_scope(self):
@@ -40,7 +61,7 @@ class EventContinuity(unittest.TestCase):
         review=self.approval(packet)
         for key in review['checks']:
             if key.startswith('prior_event_speaker['):
-                review['checks'][key]=[dict(line=n,quote=self.ref('arrival',n)['quote'],decision='accept') for n in (1,2)]
+                review['checks'][key]=[dict(line=n,quote=self.ref('arrival',n)['quote'],decision='accept') for n in map(int,key.partition('@')[2].split(','))]
             if key.startswith(('prior_event_speaker[','event_speaker_continuity@')):
                 for row in review['checks'][key]:
                     row.update(same_event_speaker=True,canonical_speaker=None,voice_assigned=False,competing_speakers=[],
@@ -75,7 +96,7 @@ class EventContinuity(unittest.TestCase):
         for kind in ('known','voice','alias','generic','source','analysis','citation','later','different_speaker'):
             candidate=copy.deepcopy(proposal);proof=candidate['speaker_continuity'];char=candidate['changes']['characters'][0]
             if kind=='known':char['identity_status']='known'
-            elif kind=='voice':char['voice_profile']='keeper'
+            elif kind=='voice':char['voice_id']='keeper'
             elif kind=='alias':char['aliases']=['keeper']
             elif kind=='generic':proof['speaker']='unknown'
             elif kind in ('source','analysis'):proof[kind]['sha256']='a'*64
@@ -90,3 +111,22 @@ class EventContinuity(unittest.TestCase):
         data['chapters'].insert(1,dict(data['chapters'][0],id='intervening'))
         with patch.object(self.project,'data',data):
             with self.assertRaises(ValueError):validate(self.project,self.project.chapter('loss'),proposal['speaker_continuity'],prep.wrap(self.project,'chapter','loss',[self.project.chapter('loss')],proposal['changes']))
+
+    def test_observed_profile_is_not_playback_voice_and_narration_is_not_competing_speech(self):
+        proposal=self.proposal(observed=True)
+        packet=self.run_step('review','loss',proposal)
+        self.run_step('accept','loss',dict(packet=packet,review=self.verdict(packet)))
+        doc,_=prep.load_chapter(self.project,self.project.chapter('loss'))
+        self.assertEqual(doc['characters'][0]['identity_status'],'unknown')
+        from precast import prepare
+        with self.assertRaisesRegex(ValueError,'unknown speaker or mode'):prepare(self.project,['loss'],selection=[])
+
+    def test_missing_or_unrelated_prior_observation_is_not_a_bridge(self):
+        proposal=self.proposal(observed=True)
+        for refs in ([self.ref('arrival',15)], [self.ref('arrival',1),self.ref('arrival',2),self.ref('arrival',15)]):
+            candidate=copy.deepcopy(proposal)
+            candidate['speaker_continuity']['prior_evidence']=refs
+            self.run_step('review','loss',candidate,1)
+    def test_competing_prior_speech_is_not_generic_narration(self):
+        proposal=self.proposal(observed='competing')
+        self.run_step('review','loss',proposal,1)

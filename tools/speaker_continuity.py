@@ -69,21 +69,18 @@ def validate(project, chapter, proof, document):
     if not isinstance(evidence, list) or not 1 <= len(evidence) <= 6:
         raise ValueError("speaker continuity requires bounded prior evidence")
     numbers = [cited(ref, previous["id"], old_lines) for ref in evidence]
-    if len(set(numbers)) != len(numbers) or min(numbers) < max(1, len(old_lines)-11):
+    if len(set(numbers)) != len(numbers) or (not local and min(numbers) < max(1, len(old_lines)-11)):
         raise ValueError("speaker continuity requires distinct closing evidence")
     speaker = proof["speaker"]
     if local:
         for body in (prior, document):
             profiles = [c for c in body['characters'] if c['name'] == speaker]
-            if (not profiles or any(c.get('identity_status') != 'unknown' or c.get('aliases')
-                    or c.get('voice_profile') != 'unknown' for c in profiles)
+            if (not profiles or any(c.get('identity_status') != 'unknown' or c.get('aliases') for c in profiles)
                     or any(c['name'] != speaker and speaker in c.get('aliases',[]) for c in body['characters'])
                     or speaker.casefold() in {'unknown','narrator','he','she','they','it','you','i','他','她','你','我'}):
-                raise ValueError('event continuity needs observed unknown profiles without canonical aliases or voice')
-        if not any(speaker in r['quote'] for r in evidence):
-            raise ValueError('event continuity needs literal observed local speaker evidence')
+                raise ValueError('event continuity needs observed unknown profiles without canonical aliases')
         cited_lines = set(numbers)
-        if any(r['chapter_id'] != previous['id'] or r['start_line'] not in cited_lines
+        if any(r['chapter_id'] != previous['id'] or not set(range(r['start_line'],r['end_line']+1)) <= cited_lines
                for c in prior['characters'] if c['name']==speaker for r in c['evidence']):
             raise ValueError('event continuity needs cited prior observation evidence')
     else:
@@ -114,9 +111,29 @@ def validate(project, chapter, proof, document):
             raise ValueError('event continuity must repeat the closing utterance without intervening text')
     if local:
         prior_rows = [r for b in prior['beats'] for r in [*b.get('spans',[]),*b.get('scene',{}).get('roles',[])] if r['line']==quoted_line]
-        if (any(r.get('speaker') != speaker or r.get('mode') != 'dialogue' for r in prior_rows)
+        # A generic narration cue is not another speaking actor when exact
+        # accepted spans already assign every nonspace source character to speech.
+        dialogue_spans = sorted([r for b in prior['beats'] for r in b.get('spans',[])
+                                 if r['line']==quoted_line and r.get('mode')=='dialogue'],key=lambda r:r['start'])
+        cursor, full_speech = 0, bool(dialogue_spans)
+        for row in dialogue_spans:
+            if (row['start'] != cursor or row.get('speaker')!=speaker
+                    or not cursor < row['end'] <= len(old_lines[quoted_line-1])):
+                full_speech = False
+                break
+            cursor = row['end']
+        full_speech = full_speech and cursor == len(old_lines[quoted_line-1])
+        def generic_narration(row):
+            return (full_speech and (row.get('speaker'),row.get('mode'))==('narrator','narration')
+                    and 'start' not in row)
+        if (any((r.get('speaker'),r.get('mode')) != (speaker,'dialogue')
+                and not generic_narration(r) for r in prior_rows)
                 or any(c['as_of_line']>quoted_line for c in prior['characters'] if c['name']==speaker)):
             raise ValueError('event continuity has competing attribution or later observation')
+        observation_lines = {n for c in prior['characters'] if c['name']==speaker
+                             for r in c['evidence'] for n in range(r['start_line'],r['end_line']+1)}
+        if not set(numbers) <= observation_lines | {quoted_line} or any(n>quoted_line for n in observation_lines):
+            raise ValueError('event continuity cites unrelated or future observation evidence')
     # Accepted body attribution is necessary as well as literal source overlap.
     attributed = {r["speaker"] for b in prior["beats"]
                   for r in [*b.get("spans", []), *b.get("scene", {}).get("roles", [])]

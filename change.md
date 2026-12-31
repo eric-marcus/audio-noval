@@ -328,3 +328,10 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   low-level nonzero signals stay contextual. No hearing/voice/role approval,
   asset mutation, provider dispatch or native gate changes. Synthetic offline
   controls and adjacent objective-QC tests pass; private benefit unverified.
+
+- #39 QA follow-up: bind local continuity to accepted profile observation
+  evidence instead of literal descriptor spelling/closing-12 proximity; retain
+  six cited-line budget and exact prior/current review. Source voice_profile
+  descriptions are not playback IDs. Generic narration role metadata is allowed
+  only with exact complete local dialogue spans; competing speech/invalid spans,
+  stale evidence, canonical aliases and unapproved voice remain held.
