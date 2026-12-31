@@ -24,7 +24,9 @@ class AuthorNoticeTests(unittest.TestCase):
         for text in ['他说：“作者公告：今晚更新推迟。”','作者公告：他走入大厅。','更新通知响起。','作者公告可能影响更新。','作者公告：更新城门上的告示。']:
             self.assertEqual(author_notices(text),[],text)
     def test_informal_update_and_reader_gratitude(self):
-        positives=['稍晚还会加更两章，大家稍等。','谢谢读者甲的两万个平台币打赏。']
+        positives=['稍晚还会加更两章，大家稍等。','谢谢读者甲的两万个平台币打赏。',
+                   '明天晚些还有两章加更，请稍等。','感谢ExampleReader的20万起点币打赏。',
+                   '今晚稍晚还会有3章加更，请大家稍等！','谢谢Reader_42的2000起点币打赏。']
         for notice in positives:
             for indent in ['', '  ', '\u3000']:
                 text=indent+notice
@@ -38,7 +40,11 @@ class AuthorNoticeTests(unittest.TestCase):
         controls=['他说：“稍晚还会加更两章，大家稍等。”','“谢谢读者甲的两万个平台币打赏。”',
                   '她看着公告：稍晚还会加更两章，大家稍等。','谢谢客人的两万枚金币打赏。',
                   '谢谢读者甲的支持。','稍晚也许会更新。','稍晚还会加更两章，大家稍等。他关上门。',
-                  '谢谢读者甲的两万个平台币打赏。他转身离开。']
+                  '谢谢读者甲的两万个平台币打赏。他转身离开。',
+                  '“明天晚些还有两章加更，请稍等。”','他说感谢ExampleReader的20万起点币打赏。',
+                  '感谢ExampleReader的20万金币打赏。','感谢ExampleReader的打赏。',
+                  '明天晚些可能还有两章加更，请稍等。','明天晚些还有两章加更，请稍等。他笑了。',
+                  '感谢ExampleReader的20万起点币打赏。她转身。']
         for text in controls:
             self.assertEqual(author_notices(text),[],text)
 
@@ -73,7 +79,8 @@ class NoticePlanTests(unittest.TestCase):
         from pipeline_contract import read_json,write_json
         source=self.root/'sources/arrival.txt'
         notice='作者公告：今晚的更新推迟，感谢支持。'
-        extra=['  稍晚还会加更两章，大家稍等。','　谢谢读者甲的两万个平台币打赏。']
+        extra=['  稍晚还会加更两章，大家稍等。','　谢谢读者甲的两万个平台币打赏。',
+               '　明天晚些还有两章加更，请稍等。','  感谢ExampleReader的20万起点币打赏。']
         source.write_text(source.read_text()+'\n'+notice+'\n'+'\n'.join(extra)+'\n')
         result=self.cli('import-plan','--input','input-plan.json')
         path=self.root/result['artifacts']['plan'];plan=read_json(path)

@@ -41,13 +41,18 @@ def author_notices(source):
     for n, raw in enumerate(source.splitlines(keepends=True), 1):
         text = raw.rstrip("\r\n")
         # Whole-line editorial language only: no keyword-wide story filtering.
+        count = r"[0-9０-９一二三四五六七八九十两兩]+章"
         schedule = (
-            r"(?:稍晚|晚些|今晚|今天|明天|今日|明日)(?:还会|還會|会|會)?加更"
-            r"[0-9０-９一二三四五六七八九十两兩]+章[，,](?:大家|请大家|請大家)稍等[。.!！]?"
+            r"(?:稍晚|晚些|今晚|今天|明天|今日|明日)(?:稍晚|晚些)?"
+            r"(?:还会有|還會有|还有|還有|还会|還會|会有|會有|会|會)?"
+            r"(?:加更"+count+"|"+count+r"加更)[，,]"
+            r"(?:大家|请大家|請大家|请|請)稍等[。.!！]?"
         )
+        # Unprefixed handles are bounded ASCII account names, not arbitrary prose.
+        reader = r'(?:读者[^，,。.!！：:；;“”「」『』\\"\r\n]{1,32}|[A-Za-z][A-Za-z0-9_.-]{0,31})'
         gratitude = (
-            r"(?:谢谢|謝謝|感谢|感謝)读者[^，,。.!！：:；;“”「」『』\\\"\r\n]{1,32}的"
-            r"[0-9０-９零〇一二三四五六七八九十百千万亿兩两]+个?平台币打赏[。.!！]?"
+            r"(?:谢谢|謝謝|感谢|感謝)"+reader+r"的"
+            r"[0-9０-９零〇一二三四五六七八九十百千万亿兩两]+个?(?:平台币|起点币)打赏[。.!！]?"
         )
         informal = re.fullmatch(r"[ \t\u3000]*(?:"+schedule+"|"+gratitude+r")[ \t\u3000]*", text)
         if informal or re.fullmatch(

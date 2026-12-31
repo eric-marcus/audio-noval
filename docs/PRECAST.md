@@ -142,6 +142,12 @@ This conservative recognizer covers explicit dated update postponement notices
 with a short thanks/apology closure, standalone extra-chapter/wait announcements
 (e.g. `稍晚还会加更两章，大家稍等。`), and bounded reader/platform-currency
 donation gratitude (e.g. `谢谢读者甲的两万个平台币打赏。`), including indentation.
+Schedule forms may put the chapter count before or after `加更`, combine a date
+with `稍晚`/`晚些`, and use `请稍等`. Donation forms permit a bounded ASCII
+account handle without `读者`, mixed Arabic/Chinese amounts and `起点币`.
+These are whole-line grammar alternatives, not keyword deletion; unknown syntax
+and uncertain context still require independent review. Native dialogue/inner/
+reported attribution conflicts continue to hold rather than erase the line.
 Other author notes, vote requests, mixed
 story/editorial lines and ambiguous notifications are not automatically omitted;
 hold them for independent scope review. Quoted or narrated notices remain story.

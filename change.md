@@ -309,3 +309,9 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   raw offsets, source records, attribution-conflict holds and native approvals.
   Synthetic controls cover indentation, quoted/narrative/ambiguous forms and
   native import/dry-run; real chapter classification awaits independent replay.
+
+- #37 second QA follow-up: recognize date-plus-later extra-chapter announcements
+  with either count order and polite wait phrasing; recognize bounded ASCII
+  reader handles and 起点币 amounts. Whole-line matching, exact source coverage,
+  attribution conflict holds and review gates remain; 38 focused offline tests
+  pass, actual private-source classification remains for Dot replay.
