@@ -30,16 +30,18 @@ def processor(project,row):
 
 def target(project,plan,plan_ref,row):
     _,implementation,_=processor(project,row)
-    return dict(version=PROCESS,implementation_sha256=implementation,
+    result=dict(version=PROCESS,implementation_sha256=implementation,
                 raw_audio=row['audio'],binding=row['binding'],recipe=row['processing']['recipe'],
                 derived_audio=row['processing']['derived_audio'],scope=dict(plan_sha256=plan_ref['sha256'],
                 role=row['role'],role_sha256=digest(plan['roles'][row['role']]),voice=row['voice']))
+    if 'container_recovery' in row['processing']:result['container_recovery']=row['processing']['container_recovery']
+    return result
 
 
 def verify(project,plan,plan_ref,row,owners,verifier):
     from external_casting import answer,checked_json,text
     proc=row['processing']
-    require(isinstance(proc,dict) and set(proc)=={'version','implementation_sha256','recipe','derived_audio','scope','approval'},'exact controlled processing fields required')
+    require(isinstance(proc,dict) and set(proc)-{'container_recovery'}=={'version','implementation_sha256','recipe','derived_audio','scope','approval'},'exact controlled processing fields required')
     expected=target(project,plan,plan_ref,row)
     require(proc['version']==PROCESS and proc['implementation_sha256']==expected['implementation_sha256']
             and proc['scope']==expected['scope'],'stale processing implementation or role/plan/voice scope')
@@ -48,6 +50,24 @@ def verify(project,plan,plan_ref,row,owners,verifier):
         require(local_path(project.root,ref['path']).stat().st_size<=interval_gain.LIMIT,'processing audio exceeds bound')
         return interval_gain.bounded_read(casting.checked(project,ref,label),interval_gain.LIMIT)
     raw=audio(row['audio'],'raw processed-candidate take')
+    recovery_info=None;recovery_refs=[]
+    if 'container_recovery' in proc:
+        import stream_wav_recovery as recovery
+        chain=proc['container_recovery']
+        require(isinstance(chain,dict) and set(chain)=={'version','implementation_sha256','canonical_audio','receipt'},
+                'exact container recovery chain required')
+        require(chain['version']==recovery.VERSION and chain['implementation_sha256']==sha256(Path(recovery.__file__).read_bytes()),
+                'unsupported or stale recovery verifier implementation')
+        canonical=audio(chain['canonical_audio'],'exact canonical processing input')
+        record=checked_json(project,chain['receipt'],'original exact container recovery receipt')
+        verified=recovery.verify(casting.checked(project,row['audio'],'original provider stream'),
+            casting.checked(project,chain['canonical_audio'],'canonical processing input'),record)
+        require(verified.get('provider_completeness')=='unknown' and verified.get('approval')=='none'
+                and verified.get('canonical_strict_exit')==0,'container recovery cannot grant completeness or approval')
+        interval_gain.pcm_info(canonical)  # Strict complete format; never process the streaming header.
+        raw=canonical
+        recovery_refs=[chain['canonical_audio'],chain['receipt']]
+        recovery_info=dict(chain,verification=verified)
     recipe=checked_json(project,proc['recipe'],'exact reviewed processing recipe')
     derived=audio(proc['derived_audio'],'processed audition')
     backend,_,processing_class=processor(project,row)
@@ -65,9 +85,11 @@ def verify(project,plan,plan_ref,row,owners,verifier):
     require(set(value)=={'decision','target_sha256','future_use','reason'} and value['decision']=='approved'
             and value['target_sha256']==digest(expected) and value['future_use']==FUTURE and text(value['reason']),
             'exact processing and conditional future-use approval required')
-    refs=[proc['recipe'],proc['derived_audio'],approval['receipt'],approval['answer']]
-    return refs,dict(version=PROCESS,processing_class=processing_class,future_use=FUTURE,
+    refs=[proc['recipe'],proc['derived_audio'],approval['receipt'],approval['answer'],*recovery_refs]
+    requirement=dict(version=PROCESS,processing_class=processing_class,future_use=FUTURE,
                      processing_sha256=digest(proc),scope=proc['scope'],proof=proof)
+    if recovery_info is not None:requirement['container_recovery']=recovery_info
+    return refs,requirement
 
 
 def guard_future_use(project,plan):

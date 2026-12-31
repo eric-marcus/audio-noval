@@ -11,8 +11,7 @@ This version supports exact `interval-gain/1` linear processing and the separate
 PCM16 mono 44100 WAVs within that utility's bounds. It does not infer breaths,
 convert unknown processing scripts, round earlier markers to fit a different
 recipe, edit spoken source or permit unexplained waveform changes. See
-[INTERVAL_GAIN_EXPERIMENT.md](INTERVAL_GAIN_EXPERIMENT.md). An exact rewrap chain
-or a different processing implementation needs a separately supported contract;
+[INTERVAL_GAIN_EXPERIMENT.md](INTERVAL_GAIN_EXPERIMENT.md). An optional verified #42 rewrap chain is supported through [the explicit recovery link](PROCESSED_RECOVERY_CHAIN.md). Other recovery/processing implementations need a separately supported contract;
 never relabel its output as the raw original to fit this one.
 
 ## Packet and approval
@@ -36,6 +35,7 @@ processing: {
     role_sha256: digest(plan.roles[role]),
     voice: exact actual provider voice ID
   },
+  container_recovery: optional exact #42 chain (see PROCESSED_RECOVERY_CHAIN.md),
   approval: {
     owner: genuinely authorized decision identity,
     session: original actual authorization session,
