@@ -172,11 +172,18 @@ def validate(project, chapter, proof, document, *, descriptor_terms=None):
             observations=[c for c in prior['characters'] if c['name']==name
                           and c.get('identity_status')!='unknown'
                           and (c.get('as_of_line') or max(r['end_line'] for r in c['evidence']))<=quoted_line]
-            # Reuse only a literal, cited observation of the established name.
-            # Other historical snapshots/facts are neither imported nor reviewed.
-            supported = any(name in ref['quote'] and ref['start_line']<=quoted_line
-                            and any(r['chapter_id']==previous['id'] and r['start_line']<=ref['start_line']<=r['end_line']
-                                    for c in observations for r in c['evidence']) for ref in evidence)
+            # Compose two already accepted facts, not an inferred new relation:
+            # the name was established in its own profile; the unchanged unknown
+            # actor label's cited observation separately mentions that name.
+            # Identity history is hash-bound by the accepted prior receipt and
+            # is not copied into the event's bounded current review window.
+            established = any(name in old_lines[n-1]
+                              for c in observations for r in c['evidence']
+                              if r['chapter_id']==previous['id']
+                              for n in range(r['start_line'],min(r['end_line'],quoted_line)+1))
+            related = any(name in ref['quote'] and ref['start_line'] in observation_lines
+                          for ref in evidence)
+            supported = established and related
             if supported and not any(c['name']!=name and name in c.get('aliases',[]) for c in prior['characters']):
                 descriptor_terms.add(name)
     return {f"{'prior_event_speaker' if local else 'prior_speaker'}[{previous['id']}]@" + ",".join(map(str, sorted(numbers))): old_lines}

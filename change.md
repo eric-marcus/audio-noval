@@ -373,3 +373,9 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   only demonstrated raw container hold, preserving diagnostics/completeness
   uncertainty and other technical/native hearing/Bible gates. Synthetic tests
   only; actual assets and provider/content completeness remain unverified.
+
+- #39 fifth QA follow-up: compose established prior name evidence and separately
+  accepted cited local-actor relation without requiring line overlap. Both remain
+  bound to the same native accepted source/receipt; no new relation inference,
+  citation growth, source/history rewrite or broader temporal exception. Synthetic
+  disjoint full-gate accept/reload, history tamper and missing-fact controls pass.

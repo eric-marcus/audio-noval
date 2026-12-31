@@ -164,6 +164,11 @@ class EventContinuity(unittest.TestCase):
         (self.book.root/'sources/loss.txt').write_text('“Wait here.”\nThe box hums.\nMarden returns.\n')
         if legacy_many:
             (self.book.root/'sources/arrival.txt').write_text('Marden sets down a box. A strange voice comes from it.\n'+''.join(f'Marden waits at marker {i}.\n' for i in range(2,9))+'The box hums.\n“Wait here.\n')
+        if str(legacy_many).startswith('disjoint'):
+            prior=self.book.root/'sources/arrival.txt'
+            prior.write_text(prior.read_text().replace('The box hums.','The voice comes from the box.' if legacy_many=='disjoint_no_relation' else 'The voice comes from the box Marden left.'))
+            if legacy_many=='disjoint_no_identity':
+                prior.write_text(prior.read_text().replace('Marden waits at marker 8.','The room goes still.'))
         self.project=Project(self.book.config)
         def body(key,label):
             doc=self.body(key)
@@ -173,9 +178,13 @@ class EventContinuity(unittest.TestCase):
             doc['characters'].append(donor)
             if legacy_many and key=='arrival':
                 for n in range(2,9):doc['characters'].append(dict(donor,as_of_line=n,evidence=[self.ref(key,n)]))
+                if legacy_many=='disjoint_no_identity':
+                    for c in doc['characters'][1:]:c['evidence']=[self.ref(key,8)]
                 if legacy_many!='confirmed_many':
                     for c in doc['characters'][1:]:
                         c.pop('identity_status');c.pop('as_of_line')
+                if str(legacy_many).startswith('disjoint'):
+                    doc['characters'][0].update(as_of_line=9,evidence=[self.ref(key,9)])
                 doc['beats'][0]['evidence']=[self.ref(key,n) for n in (1,10)]
                 doc['beats'][0]['scene']['roles'][0]['line']=10
                 doc['beats'][0]['spans'][0].update(line=10,end=len(self.ref(key,10)['quote']))
@@ -187,7 +196,7 @@ class EventContinuity(unittest.TestCase):
         self.run_step('accept','arrival',dict(packet=packet,review=self.approval(packet)))
         order=self.draft_body('loss',body('loss','box voice'))
         proof=known.SpeakerContinuityTests.proof(self);proof.update(speaker=descriptor,identity_scope='source_local')
-        if legacy_many:proof['prior_evidence']=[self.ref('arrival',n) for n in (1,10)]
+        if legacy_many:proof['prior_evidence']=[self.ref('arrival',n) for n in ((9,10) if str(legacy_many).startswith('disjoint') else (1,10))]
         return dict(order=order,action='replace',author='director',changes=body('loss',descriptor),speaker_continuity=proof)
     def test_descriptor_can_retain_prior_known_donor_without_advancing_donor(self):
         proposal=self.descriptor_proposal()
@@ -236,3 +245,24 @@ class EventContinuity(unittest.TestCase):
             candidate=copy.deepcopy(proposal)
             candidate['speaker_continuity']['prior_evidence']=[self.ref('arrival',n) for n in numbers]
             self.run_step('review','loss',candidate,1)
+
+    def test_disjoint_accepted_identity_and_event_relation_compose_without_citation_growth(self):
+        proposal=self.descriptor_proposal(legacy_many='disjoint')
+        previous=prep.analysis_path(self.project,'chapter','arrival');original=previous.read_bytes()
+        packet=self.run_step('review','loss',proposal)
+        self.run_step('accept','loss',dict(packet=packet,review=self.verdict(packet)))
+        doc,_=prep.load_chapter(self.project,self.project.chapter('loss'))
+        self.assertEqual(previous.read_bytes(),original)
+        self.assertEqual(doc['characters'][0]['identity_status'],'unknown')
+        self.assertEqual(doc['characters'][1]['as_of_line'],3)
+        self.assertEqual(len(doc['speaker_continuity']['prior_evidence']),2)
+        source=self.book.root/'sources/arrival.txt'
+        source.write_text(source.read_text().replace('Marden sets down','Newman sets down'))
+        with self.assertRaises(ValueError):prep.load_chapter(self.project,self.project.chapter('loss'))
+
+    def test_disjoint_identity_does_not_invent_uncited_actor_relation(self):
+        proposal=self.descriptor_proposal(legacy_many='disjoint_no_relation')
+        self.run_step('review','loss',proposal,1)
+    def test_disjoint_relation_does_not_invent_unsupported_named_profile(self):
+        proposal=self.descriptor_proposal(legacy_many='disjoint_no_identity')
+        self.run_step('review','loss',proposal,1)

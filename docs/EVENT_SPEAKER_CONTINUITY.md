@@ -63,17 +63,26 @@ artistic/production acceptance belong to independent private replay.
 A source-local actor label can describe a temporary source associated with an
 already observed named person, without claiming the actor is that person.
 Ordered validation may reuse that exact historical label at the opening quote
-only when the same validated continuity proof cites a relevant literal named
-observation covered by an accepted known profile for the embedded name, within
-the existing six-line budget. Only the established name is reused, not every
-historical snapshot or its other facts. Native legacy semantics apply: omitted
-identity_status is known; explicit unknown and unnamed/focal labels are excluded.
-The native prior identity window must establish the name by the closing quote;
-selected profile observations must also be available by then. Missing as_of_line
-uses the existing evidence-end convention. The cited literal named line must be
-inside the selected accepted profile's evidence and no other prior profile may
-claim that name as an alias. Do not concatenate all historical profile citations
-or raise the proof cap. Local-actor evidence requirements are unchanged.
+only by composing two facts already bound to the same accepted prior artifact:
+
+1. The named person is established by the native prior identity window, with
+   literal support in a known profile's own evidence before the closing quote.
+   Native legacy semantics apply: omitted identity_status is known; explicit
+   unknown/unnamed labels are excluded. Missing as_of_line uses the normal
+   evidence-end convention. Other prior alias ownership remains a hold.
+2. The exact unchanged local-actor label is already accepted, and its bounded
+   cited observation contains the established name. This is preservation of an
+   accepted descriptor/relation, not a new association inferred from names
+   merely co-occurring in unrelated prose.
+
+The two evidence sets may be disjoint. The historical identity is reused through
+its verified prior analysis/source/independent receipt; it is not appended to the
+current event's citations or copied with all of that person's historical facts.
+The current six-line event budget and complete local-actor evidence requirements
+are unchanged. Both facts must precede the prior closing quote. Never add an
+unrelated identity line, drop necessary event context, or raise the cap just to
+create an overlap. Independent current adjudication must still reject uncertain
+relations and preserve canonical uncertainty.
 The scope is derived from accepted evidence, not supplied as a bypass field.
 
 The exception covers only the unchanged descriptor's `name` and `speaker` paths
@@ -85,9 +94,10 @@ checks remain reviewable. If the named person was only unknown in prior evidence
 or supporting evidence is absent, retain the temporal hold. Do not rename the
 historical label or rewrite prior artifacts to satisfy this path.
 
-Dot: keep the existing proof and full raw citations; ensure they also establish
-the embedded prior established name through an accepted observation (including
-legacy known profiles without an explicit status). Replay ordered review/accept/reload with real
-independent adjudication of identity, alternatives and source scope. Verify the
-unknown actor stays unknown and the named person's later current as_of_line is
-unchanged. Strict PRECAST and casting/Bible/voice approvals remain separate.
+Dot: keep the existing proof and full raw event citations. Verify the accepted
+prior named profile's literal identity evidence separately from the accepted
+local-actor relation evidence; no overlap is required. Replay ordered review,
+independent acceptance and reload. Confirm the unknown actor stays unknown,
+the named person's later current as_of_line is unchanged, and original prior
+bytes/hashes remain intact. Strict PRECAST and casting/Bible/voice approvals
+remain separate. Missing/ambiguous identity or relation support stays held.
