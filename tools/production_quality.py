@@ -31,6 +31,8 @@ CRITERIA = {
 
 
 def snapshot(project, chapter, plan, plan_sha, run_dir):
+    from processed_casting import guard_future_use
+    guard_future_use(project,plan)
     directory = local_path(project.root, run_dir)
     accepted_copy = False
     if not directory.is_relative_to(project.plan_path(chapter).parent / "renders"):

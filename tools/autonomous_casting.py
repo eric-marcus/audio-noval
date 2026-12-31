@@ -891,6 +891,9 @@ def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
                                       residual_defects=row['residual_defects'])
                         choice['risk'].extend(row['residual_defects'])
                         choice['risk'].append('human voice selection only; no blanket quality or final production approval')
+                        if (name,take['voice']) in external.processing:
+                            choice['processing_requirement']=external.processing[name,take['voice']]
+                            choice['risk'].append('processed presentation only; controlled per-asset processing and independent quality required for future use')
                     used.setdefault(take['voice'],[]).append(name); used_audio.setdefault(take['audio']['sha256'],[]).append(name)
                     break
                 if name in selected:

@@ -13,6 +13,8 @@ VERSION='external-casting/1'
 
 
 def attestation(version):
+    if version=='external-casting/3':
+        return 'verified immutable raw originals, exact reproducible derived audio, genuine authorized processing and conditional future-use approval, distinct owner choice and independent processed hearing, accurate request/profile/usage provenance'
     if version==VERSION:
         return 'verified originals, authorized independent hearing and accurate request/profile/usage provenance'
     return 'verified originals, genuine authorized human decision, required independent hearing and accurate actual request/profile/usage provenance'
@@ -98,10 +100,12 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers,owners=None):
     plan=current_plan(project,plan_ref)
     packet=checked_json(project,packet_ref,'external evidence packet')
     from human_casting import VERSION as HUMAN_VERSION
-    human=packet.get('schema_version')==HUMAN_VERSION
+    from processed_casting import VERSION as PROCESSED_VERSION,heard_audio,verify
+    processed=packet.get('schema_version')==PROCESSED_VERSION
+    human=packet.get('schema_version') in (HUMAN_VERSION,PROCESSED_VERSION)
     fields={'schema_version','project_id','plan','producer','takes','reviews'}
     require(set(packet)==fields|({'human_decisions'} if human else set()),'strict external evidence packet fields required')
-    require(packet['schema_version'] in (VERSION,HUMAN_VERSION) and packet['project_id']==project.id and packet['plan']==plan_ref,'external packet plan/project mismatch')
+    require(packet['schema_version'] in (VERSION,HUMAN_VERSION,PROCESSED_VERSION) and packet['project_id']==project.id and packet['plan']==plan_ref,'external packet plan/project mismatch')
     require(text(verifier) and text(packet['producer']),'named external verifier and producer required')
     require(isinstance(reviewers,list) and (0 if human and not packet['reviews'] else 1)<=len(reviewers)<=16 and all(text(r) for r in reviewers),'explicit authorized external reviewers required')
     allowed={r.strip().casefold() for r in reviewers}
@@ -111,7 +115,7 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers,owners=None):
     takes={};durations={};refs=[plan_ref,packet_ref,plan['outline'],plan['catalog'],*plan['analyses'],*plan['source']]
     refs.extend(v['evidence'] for v in plan['voices'].values() if isinstance(v.get('evidence'),dict))
     for row in packet['takes']:
-        require(set(row)-({'delivery_revision'} if human else set())=={'role','voice','binding','audio','request_receipt','usage'},'strict external take fields required')
+        require(set(row)-(({'delivery_revision'} if human else set())|({'processing'} if processed else set()))=={'role','voice','binding','audio','request_receipt','usage'},'strict external take fields required')
         name,voice=row['role'],row['voice']
         require(name in plan['roles'] and voice in plan['roles'][name]['candidates'],'external take role/stage or voice outside current plan')
         from human_casting import revised_binding
@@ -124,6 +128,8 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers,owners=None):
         require(audio.stat().st_size<=50000000,'external original exceeds 50 MB')
         durations[name,voice]=wave_data(audio.read_bytes())[2]
         require(row['usage'] is None or isinstance(row['usage'],dict),'external usage must retain actual object or null')
+        if 'processing' in row:
+            extra,_=verify(project,plan,plan_ref,row,owners or [],verifier);refs.extend(extra)
         takes[name,voice]=row
         refs.extend([row['audio'],row['request_receipt']])
     if human:
@@ -139,11 +145,14 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers,owners=None):
         require(receipt.stat().st_size>0,'original external hearing receipt empty')
         target_rows=[];names=set();keys=[]
         for target in row['targets']:
-            require(set(target)-({'binding_sha256'} if human else set())=={'slot','role','voice','audio_sha256','role_sha256'},'exact external hearing slot/role/stage/profile/audio binding required')
+            require(set(target)-(({'binding_sha256'} if human else set())|({'processing_sha256'} if processed else set()))=={'slot','role','voice','audio_sha256','role_sha256'},'exact external hearing slot/role/stage/profile/audio binding required')
             name,voice=target['role'],target['voice'];key=(name,voice)
-            require(key in takes and target['audio_sha256']==takes[key]['audio']['sha256'] and target['role_sha256']==digest(plan['roles'][name]),
+            require(key in takes and target['audio_sha256']==heard_audio(takes[key])['sha256'] and target['role_sha256']==digest(plan['roles'][name]),
                     'external hearing audio or current role/stage/profile differs')
-            if 'delivery_revision' in takes[key]:
+            if 'processing' in takes[key]:
+                require(target.get('processing_sha256')==digest(takes[key]['processing']),'hearing must bind exact processing approval/recipe')
+            else:require('processing_sha256' not in target,'raw hearing cannot claim processing')
+            if 'delivery_revision' in takes[key] or 'processing' in takes[key]:
                 require(target.get('binding_sha256')==digest(takes[key]['binding']),'revised delivery hearing needs exact actual request binding')
             elif 'binding_sha256' in target:
                 require(target['binding_sha256']==digest(takes[key]['binding']),'external hearing request binding differs')
@@ -152,7 +161,7 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers,owners=None):
         require(len(keys)==len(set(keys)),'duplicate heard external target')
         require(len({t['slot'] for t in row['targets']})==len(row['targets']),'external heard slots must be unique')
         if row['kind']=='role':
-            require(not any('delivery_revision' in takes[k] for k in keys),'revised delivery uses human decision, not planned autonomous ratings')
+            require(not any('delivery_revision' in takes[k] or 'processing' in takes[k] for k in keys),'revised delivery uses human decision, not planned autonomous ratings')
             require(len(names)==1,'role hearing cannot mix separate roles/stages')
             require(row['criterion']=='role-fit','external role hearing criterion differs')
             validate_scores(plan,next(iter(names)),target_rows,answer(project,row))
@@ -187,6 +196,12 @@ class Evidence:
         require(self.packet['plan']==self.audit['plan'] and self.plan['source']==sources(project,project.data['chapters']),'external admission source or plan changed')
         self.takes={(r['role'],r['voice']):r for r in self.packet['takes']}
         self.human={r['targets'][0]['role']:r for r in self.packet.get('human_decisions',[])}
+        self.processing={}
+        from processed_casting import verify
+        for key,row in self.takes.items():
+            if 'processing' in row:
+                _,self.processing[key]=verify(project,self.plan,self.audit['plan'],row,
+                    self.audit.get('authorized_owners',[]),self.audit['verifier'])
 
     def human_choice(self,name):
         row=self.human.get(name)
@@ -206,9 +221,12 @@ class Evidence:
         from autonomous_casting import wave_data
         try:row=self.takes[name,voice]
         except KeyError:raise MissingEvidence('missing admitted original for '+name) from None
-        raw=casting.checked(self.project,row['audio'],'external original audio').read_bytes()
-        record=dict(origin=VERSION,admission=self.admission,role=name,voice=voice,audio=row['audio'],duration=wave_data(raw)[2])
+        from processed_casting import heard_audio
+        audio=heard_audio(row)
+        raw=casting.checked(self.project,audio,'external heard audio').read_bytes()
+        record=dict(origin=VERSION,admission=self.admission,role=name,voice=voice,audio=audio,duration=wave_data(raw)[2])
         if name in self.human:record.update(origin=self.packet['schema_version'],binding=row['binding'])
+        if 'processing' in row:record.update(raw_audio=row['audio'],processing=row['processing'])
         ref=casting.publish(self.project,'external-takes',record)
         return ref,record
 
@@ -273,6 +291,8 @@ def operate(project,args,result):
     from autonomous_casting import execute_plan
     decision=execute_plan(project,plan_ref,plan,external=evidence)
     decision_ref=casting.publish(project,'external-decisions',decision)
+    conditional=[n for n,r in decision['selected'].items() if 'processing_requirement' in r]
+    if conditional:result['metrics'].update(conditional_processing_roles=conditional,ordinary_render_supported=False)
     result['artifacts'].update(external_admission=ref['path'],casting_decision=decision_ref['path'])
     result['metrics'].update(complete=decision['complete'],unresolved=decision['unresolved'],
                              external_usage=[dict(kind=kind,receipt=r['request_receipt'] if kind=='synthesis' else r['receipt'],usage=r['usage'])

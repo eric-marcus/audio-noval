@@ -1,0 +1,74 @@
+"""Opt-in controlled audition derivatives; never raw provider takes or automatic processing."""
+from pathlib import Path
+import casting
+from artistic_brief import require
+from execution_control import digest
+from pipeline_contract import sha256,local_path
+import interval_gain
+
+VERSION='external-casting/3'
+PROCESS='controlled-processing/1'
+CLASS='manual-interval-gain/1'
+FUTURE='per-asset-controlled-processing-and-independent-quality-required'
+
+
+def heard_audio(row):
+    return row['processing']['derived_audio'] if 'processing' in row else row['audio']
+
+
+def target(project,plan,plan_ref,row):
+    return dict(version=PROCESS,implementation_sha256=sha256(Path(interval_gain.__file__).read_bytes()),
+                raw_audio=row['audio'],binding=row['binding'],recipe=row['processing']['recipe'],
+                derived_audio=row['processing']['derived_audio'],scope=dict(plan_sha256=plan_ref['sha256'],
+                role=row['role'],role_sha256=digest(plan['roles'][row['role']]),voice=row['voice']))
+
+
+def verify(project,plan,plan_ref,row,owners,verifier):
+    from external_casting import answer,checked_json,text
+    proc=row['processing']
+    require(isinstance(proc,dict) and set(proc)=={'version','implementation_sha256','recipe','derived_audio','scope','approval'},'exact controlled processing fields required')
+    expected=target(project,plan,plan_ref,row)
+    require(proc['version']==PROCESS and proc['implementation_sha256']==expected['implementation_sha256']
+            and proc['scope']==expected['scope'],'stale processing implementation or role/plan/voice scope')
+    def audio(ref,label):
+        require(isinstance(ref,dict) and set(ref)=={'path','sha256'},'exact processing audio reference required')
+        require(local_path(project.root,ref['path']).stat().st_size<=interval_gain.LIMIT,'processing audio exceeds bound')
+        return interval_gain.bounded_read(casting.checked(project,ref,label),interval_gain.LIMIT)
+    raw=audio(row['audio'],'raw processed-candidate take')
+    recipe=checked_json(project,proc['recipe'],'exact reviewed processing recipe')
+    derived=audio(proc['derived_audio'],'processed audition')
+    computed,proof=interval_gain.transform(raw,recipe)
+    require(computed==derived,'derived audio is not exact approved transformation; unintended bytes changed')
+    approval=proc['approval']
+    require(isinstance(approval,dict) and set(approval)-{'answer_pointer'}=={'owner','session','receipt','answer'},'processing approval provenance required')
+    allowed={o.strip().casefold() for o in owners}
+    require(text(approval['owner']) and approval['owner'].strip().casefold() in allowed
+            and approval['owner'].strip().casefold()!=verifier.strip().casefold() and text(approval['session']),
+            'processing owner/session not authorized or independent of operator')
+    receipt=casting.checked(project,approval['receipt'],'original processing authorization')
+    require(receipt.stat().st_size>0,'original processing authorization empty')
+    value=answer(project,approval)
+    require(set(value)=={'decision','target_sha256','future_use','reason'} and value['decision']=='approved'
+            and value['target_sha256']==digest(expected) and value['future_use']==FUTURE and text(value['reason']),
+            'exact processing and conditional future-use approval required')
+    refs=[proc['recipe'],proc['derived_audio'],approval['receipt'],approval['answer']]
+    return refs,dict(version=PROCESS,processing_class=CLASS,future_use=FUTURE,
+                     processing_sha256=digest(proc),scope=proc['scope'],proof=proof)
+
+
+def guard_future_use(project,plan):
+    """No native per-render processing admission yet: fail closed, never raw fallback."""
+    from preproduction import approved_bible
+    from pipeline_contract import read_json
+    bible,_=approved_bible(project)
+    if not bible or not bible.get('casting_decision'):return
+    decision=read_json(casting.checked(project,bible['casting_decision'],'conditional casting decision'))
+    if not any('processing_requirement' in r for r in decision.get('selected',{}).values()):return
+    casting_plan=read_json(casting.checked(project,decision['plan'],'conditional casting plan'))
+    speakers={project.aliases.get(s['speaker'],s['speaker']) for scene in plan['scenes'] for s in scene['segments']}
+    for role,choice in decision['selected'].items():
+        if 'processing_requirement' not in choice:continue
+        canonical=casting_plan['roles'][role].get('canonical_role',role)
+        if canonical in speakers:
+            raise ValueError('controlled processing required for '+canonical+
+                '; ordinary raw rendering/promotion/delivery held pending per-asset processing and independent quality admission')

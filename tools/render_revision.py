@@ -266,6 +266,8 @@ def render(args):
         project = Project(args.project)
         chapter = project.chapter(original.get("chapter_id"))
         project.validate_plan(original, chapter)
+        from processed_casting import guard_future_use
+        guard_future_use(project,original)
         config = project.data.get("render", {}).get("config")
         expected = fish.load_config(local_path(project.root, config) if config else None)[0]
         if (project.plan_path(chapter) != path.resolve() or not args.strict_voices or cfg != expected

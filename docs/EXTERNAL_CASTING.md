@@ -1,5 +1,7 @@
 # Verified external audition evidence
 
+Explicit controlled **processed** candidates use the separate opt-in [packet V3 contract](PROCESSED_CASTING.md); never put their WAVs in a V1/V2 raw-original field. Conditional future rendering remains held as documented there.
+
 Refs #29. `casting-reuse` is an explicit offline admission path for genuine
 existing originals and independent listening. It never calls TTS or a hearing
 provider, never creates native provider events, and never fills missing scores,

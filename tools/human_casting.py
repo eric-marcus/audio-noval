@@ -79,10 +79,16 @@ def inspect_decisions(project,plan,packet,owners,verifier,takes,durations,review
         require(text(row['owner']) and row['owner'].strip().casefold() in allowed and text(row['session']),'human owner/session is not authorized')
         require(isinstance(row['targets'],list) and len(row['targets'])==1,'owner decision binds one exact selected role/take')
         target=row['targets'][0]
-        require(set(target)=={'slot','role','voice','audio_sha256','role_sha256','binding_sha256'} and target['slot']=='selected','exact human role/profile/request/audio target required')
+        require(set(target)-{'processing_sha256'}=={'slot','role','voice','audio_sha256','role_sha256','binding_sha256'} and target['slot']=='selected','exact human role/profile/request/audio target required')
         name,voice=target['role'],target['voice'];key=(name,voice)
         require(key in takes and name not in seen,'missing or duplicate human selected take')
-        require(target['audio_sha256']==takes[key]['audio']['sha256'] and target['role_sha256']==digest(plan['roles'][name])
+        from processed_casting import heard_audio
+        take=takes[key]
+        if 'processing' in take:
+            require('qualification' in row and target.get('processing_sha256')==digest(take['processing']),
+                    'processed owner choice requires exact processing and separate independent qualification')
+        else:require('processing_sha256' not in target,'raw owner choice cannot claim processing')
+        require(target['audio_sha256']==heard_audio(take)['sha256'] and target['role_sha256']==digest(plan['roles'][name])
                 and target['binding_sha256']==digest(takes[key]['binding']),'human selection audio/profile/actual request differs')
         receipt=casting.checked(project,row['receipt'],'original human owner decision receipt')
         require(receipt.stat().st_size>0,'original human owner decision receipt empty')
@@ -107,6 +113,6 @@ def inspect_decisions(project,plan,packet,owners,verifier,takes,durations,review
         else:
             validate_answer(plan,name,durations[key],answer(project,row))
         refs.extend([row['receipt'],row['answer']]);seen.add(name)
-    revised={r['role'] for r in packet['takes'] if 'delivery_revision' in r}
+    revised={r['role'] for r in packet['takes'] if 'delivery_revision' in r or 'processing' in r}
     require(revised<=seen,'adjusted delivery requires explicit exact human selection')
     return refs

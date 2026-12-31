@@ -414,6 +414,9 @@ def operate(args, project, chapter, result):
     plan_sha = sha256(plan_bytes)
     result["metrics"]["plan_sha256"] = plan_sha
     result["artifacts"]["plan"] = output_artifact(project, plan_path)
+    if args.command in ("render","quality-template","listen-review","quality","deliver","revision-template","revision-accept"):
+        from processed_casting import guard_future_use
+        guard_future_use(project,plan)
     if args.command in ("revision-accept", "deliver"):
         from director_gate import verify_run
         run = read_json(local_path(project.root, args.run_dir) / "run.json")
