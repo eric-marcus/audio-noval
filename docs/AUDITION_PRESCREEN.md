@@ -60,3 +60,11 @@ resumed and completed; do not infer savings from metric runtime or a held asset.
 This is an explicit pre-hearing operating step, not an automatic change to native
 provider queues or historical approval validity. No measured production saving
 or calibration on private clips has been established by DEV.
+
+For the narrowly observed open-ended PCM WAV case, see
+[explicit lossless container recovery](STREAM_WAV_RECOVERY.md). An optional
+`container_recovery` receipt reference can resolve the raw container-only hold
+when its full mechanical proof is reverified against exact raw/canonical files.
+Raw integrity diagnostics and provider-completeness-unknown warning remain;
+other technical holds and genuine independent hearing are unaffected. Ordinary
+files or manifests without that explicit proof retain the behavior above.

@@ -49,7 +49,7 @@ def screen(manifest_path):
         raise ValueError('choose 1–16 assets')
     seen, reports, cache = set(), [], {}
     for asset in assets:
-        if (not isinstance(asset,dict) or set(asset) != {'id','raw','review_audio'}
+        if (not isinstance(asset,dict) or set(asset)-{'container_recovery'} != {'id','raw','review_audio'}
                 or not isinstance(asset['id'],str) or not asset['id'].strip()
                 or len(asset['id'])>80 or asset['id'] in seen):
             raise ValueError('distinct bounded asset IDs and exact raw/review_audio refs required')
@@ -81,6 +81,24 @@ def screen(manifest_path):
                 flags.extend(kind+':'+f for f in context)
             if file_sha256(audio) != actual:
                 raise ValueError('audio changed during measurement')
+        if 'container_recovery' in asset:
+            ref=asset['container_recovery']
+            if not isinstance(ref,dict) or set(ref)!={'path','sha256'}:
+                raise ValueError('recovery receipt needs exact path/SHA')
+            receipt=local_path(path.parent,ref['path'])
+            if receipt.stat().st_size>65536 or file_sha256(receipt)!=ref['sha256']:
+                raise ValueError('stale recovery receipt')
+            from stream_wav_recovery import verify
+            import subprocess
+            try:
+                record=verify(local_path(path.parent,asset['raw']['path']),local_path(path.parent,asset['review_audio']['path']),json.loads(receipt.read_text()))
+            except (OSError,subprocess.SubprocessError) as exc:
+                raise ValueError('container recovery verification unavailable; keep technical hold') from exc
+            if file_sha256(receipt)!=ref['sha256']:
+                raise ValueError('recovery receipt changed during verification')
+            if (record['raw_strict_exit']!=0 and measurements['review_audio']['status']=='measured'):
+                findings=[f for f in findings if f!='raw:strict_decode_or_tool_hold']
+            flags.append('lossless_container_rewrap_provider_completeness_unknown')
         reports.append(dict(**asset,measurements=measurements,holds=findings,context_flags=flags,
             status='technical_hold' if findings else 'technical_pass_requires_hearing',
             artistic_status='not_assessed',next_action='investigate_without_overwriting_raw' if findings else 'independent_artistic_hearing_required'))

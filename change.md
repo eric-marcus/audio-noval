@@ -366,3 +366,10 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   local-actor evidence remain; no history rewrite or generic temporal exception.
   Combined legacy/multi-observation native fixture and explicit-history controls
   pass; actual private full-gate acceptance remains pending.
+
+- #42: explicit same-format streamed PCM WAV rewrap with immutable raw hash,
+  exact available-PCM bytes/frames, lenient-original/strict-canonical decode
+  equality and separate receipt. Optional #40 prescreen verification resolves
+  only demonstrated raw container hold, preserving diagnostics/completeness
+  uncertainty and other technical/native hearing/Bible gates. Synthetic tests
+  only; actual assets and provider/content completeness remain unverified.
