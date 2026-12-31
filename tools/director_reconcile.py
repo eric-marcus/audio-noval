@@ -86,9 +86,15 @@ def review_fields(project, chapter, doc):
     if "speaker_continuity" in doc:
         proof = doc["speaker_continuity"]
         extra.extend(prior_checks)
-        extra.append(f"speaker_continuity@{proof['current_evidence']['start_line']}")
+        from speaker_continuity import current_check
+        extra.append(current_check(proof))
         warnings.append({"reason": "speaker_continuity", "line": proof["current_evidence"]["start_line"],
-                         "verify": "independently verify the prior accepted speaker, exact repeated quote and current speech; reject ambiguous continuity",
+                         "verify": ("Independently adjudicate the same local event across exact prior/current lines; "
+                                    "canonical identity must stay unknown and no voice is granted. Each event check row needs "
+                                    "same_event_speaker=true, canonical_speaker=null, voice_assigned=false, competing_speakers=[], "
+                                    "and rationale event/continuity/identity/alternatives/scope. Reject uncertain or competing continuation."
+                                    if proof.get('identity_scope')=='source_local' else
+                                    "independently verify the prior accepted speaker, exact repeated quote and current speech; reject ambiguous continuity"),
                          "proof": proof})
     extra.extend(listener_targets)
     from voice_stages import presentation_checks

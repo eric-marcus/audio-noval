@@ -26,13 +26,18 @@ def validate(project, chapter, proof, document):
     from preproduction import analysis_path, file_ref, sources
     from source_ingest import narration_start
 
-    if not isinstance(proof, dict) or set(proof) != {
+    local = isinstance(proof, dict) and proof.get("identity_scope") == "source_local"
+    if not isinstance(proof, dict) or set(proof) - ({"identity_scope"} if local else set()) != {
             "speaker", "analysis", "source", "prior_evidence", "current_evidence"}:
         raise ValueError("expected exact speaker continuity proof fields")
     members = list(prior_chapters(project, chapter))
     if not members:
         raise ValueError("speaker continuity requires an accepted preceding chapter")
     previous = members[-1]
+    if local:
+        ids = [c['id'] for c in project.data['chapters']]
+        if ids.index(chapter['id']) != ids.index(previous['id'])+1:
+            raise ValueError('event speaker continuity requires adjacent chapters')
     path = analysis_path(project, "chapter", previous["id"])
     if not path.is_file() or proof["analysis"] != file_ref(project, path):
         raise ValueError("speaker continuity prior accepted analysis changed or is missing")
@@ -67,17 +72,32 @@ def validate(project, chapter, proof, document):
     if len(set(numbers)) != len(numbers) or min(numbers) < max(1, len(old_lines)-11):
         raise ValueError("speaker continuity requires distinct closing evidence")
     speaker = proof["speaker"]
-    profiles = [c for c in prior["characters"] if c["name"] == speaker
-                and c.get("identity_status") != "unknown"]
-    if (speaker.casefold() in {"unknown", "narrator", "he", "she", "they", "it", "you", "i", "他", "她", "你", "我"}
-            or not profiles or not any(
-                re.search(r"(?<!\w)" + re.escape(speaker) + r"(?!\w)", r["quote"])
-                if speaker.isascii() else speaker in r["quote"] for r in evidence)):
-        raise ValueError("speaker continuity needs explicit named prior evidence, not pronouns")
-    if any(c["name"] != speaker and speaker in c.get("aliases", []) for c in prior["characters"]):
-        raise ValueError("speaker continuity identity is ambiguous in prior profiles")
-    if not any(c["name"] == speaker and c.get("identity_status") != "unknown" for c in document["characters"]):
-        raise ValueError("speaker continuity requires an explicit current identity proposal")
+    if local:
+        for body in (prior, document):
+            profiles = [c for c in body['characters'] if c['name'] == speaker]
+            if (not profiles or any(c.get('identity_status') != 'unknown' or c.get('aliases')
+                    or c.get('voice_profile') != 'unknown' for c in profiles)
+                    or any(c['name'] != speaker and speaker in c.get('aliases',[]) for c in body['characters'])
+                    or speaker.casefold() in {'unknown','narrator','he','she','they','it','you','i','他','她','你','我'}):
+                raise ValueError('event continuity needs observed unknown profiles without canonical aliases or voice')
+        if not any(speaker in r['quote'] for r in evidence):
+            raise ValueError('event continuity needs literal observed local speaker evidence')
+        cited_lines = set(numbers)
+        if any(r['chapter_id'] != previous['id'] or r['start_line'] not in cited_lines
+               for c in prior['characters'] if c['name']==speaker for r in c['evidence']):
+            raise ValueError('event continuity needs cited prior observation evidence')
+    else:
+        profiles = [c for c in prior["characters"] if c["name"] == speaker
+                    and c.get("identity_status") != "unknown"]
+        if (speaker.casefold() in {"unknown", "narrator", "he", "she", "they", "it", "you", "i", "他", "她", "你", "我"}
+                or not profiles or not any(
+                    re.search(r"(?<!\w)" + re.escape(speaker) + r"(?!\w)", r["quote"])
+                    if speaker.isascii() else speaker in r["quote"] for r in evidence)):
+            raise ValueError("speaker continuity needs explicit named prior evidence, not pronouns")
+        if any(c["name"] != speaker and speaker in c.get("aliases", []) for c in prior["characters"]):
+            raise ValueError("speaker continuity identity is ambiguous in prior profiles")
+        if not any(c["name"] == speaker and c.get("identity_status") != "unknown" for c in document["characters"]):
+            raise ValueError("speaker continuity requires an explicit current identity proposal")
     matches = []
     for n in numbers:
         if old_lines[n-1].strip().startswith(('“', '「', '『', '"')):
@@ -86,6 +106,17 @@ def validate(project, chapter, proof, document):
     if len(matches) != 1:
         raise ValueError("speaker continuity requires one exact repeated prior utterance")
     quoted_line = matches[0]
+    if local:
+        from precast import editorial
+        remaining = [n for n in range(quoted_line+1,len(old_lines)+1)
+                     if old_lines[n-1].strip() and not editorial(old_lines[n-1])]
+        if remaining:
+            raise ValueError('event continuity must repeat the closing utterance without intervening text')
+    if local:
+        prior_rows = [r for b in prior['beats'] for r in [*b.get('spans',[]),*b.get('scene',{}).get('roles',[])] if r['line']==quoted_line]
+        if (any(r.get('speaker') != speaker or r.get('mode') != 'dialogue' for r in prior_rows)
+                or any(c['as_of_line']>quoted_line for c in prior['characters'] if c['name']==speaker)):
+            raise ValueError('event continuity has competing attribution or later observation')
     # Accepted body attribution is necessary as well as literal source overlap.
     attributed = {r["speaker"] for b in prior["beats"]
                   for r in [*b.get("spans", []), *b.get("scene", {}).get("roles", [])]
@@ -98,4 +129,9 @@ def validate(project, chapter, proof, document):
                          or r.get("listener_status") != "unknown" or "to" in r for r in roles)
             or any(r["speaker"] != speaker or r.get("mode") != "dialogue" for r in spans)):
         raise ValueError("speaker continuity must preserve dialogue and an unknown listener")
-    return {f"prior_speaker[{previous['id']}]@" + ",".join(map(str, sorted(numbers))): old_lines}
+    return {f"{'prior_event_speaker' if local else 'prior_speaker'}[{previous['id']}]@" + ",".join(map(str, sorted(numbers))): old_lines}
+
+
+def current_check(proof):
+    prefix = 'event_speaker_continuity' if proof.get('identity_scope') == 'source_local' else 'speaker_continuity'
+    return f"{prefix}@{proof['current_evidence']['start_line']}"

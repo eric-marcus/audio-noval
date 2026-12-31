@@ -315,3 +315,9 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   reader handles and 起点币 amounts. Whole-line matching, exact source coverage,
   attribution conflict holds and review gates remain; 38 focused offline tests
   pass, actual private-source classification remains for Dot replay.
+
+- #39: optional explicit source-local speaker continuity proof for a repeated
+  closing/opening utterance across adjacent accepted chapters; unknown identity
+  and voice remain unknown. Exact prior/current evidence plus structured distinct
+  independent event adjudication and receipt revalidation required. Canonical
+  continuity remains compatible; no provider calls or private production claim.

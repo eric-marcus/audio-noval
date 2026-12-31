@@ -47,7 +47,7 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
         rows = review["checks"][name]
         target = (listener_targets or {}).get(name)
         attribution_target = (attribution_targets or {}).get(name)
-        if legacy and not target and not attribution_target and not name.startswith(("postposed_speaker[", "postposed_proof[")) and isinstance(rows, str) and rows.strip():
+        if legacy and not target and not attribution_target and not name.startswith(("postposed_speaker[", "postposed_proof[", "prior_event_speaker[", "event_speaker_continuity@")) and isinstance(rows, str) and rows.strip():
             continue
         required_lines = {int(n) for n in name.partition("@")[2].split(",")} if "@" in name else set()
         if not isinstance(rows, list) or not rows:
@@ -63,6 +63,15 @@ def check_review(review, key, author, checks=CHECKS, *, lines, legacy=False, sou
                 raise ValueError(f"invalid independent source quote for {name}")
             if name.startswith(("postposed_speaker[", "postposed_proof[")) and quote != evidence_lines[line-1]:
                 raise ValueError("independent postposed attribution requires full raw source lines")
+            if name.startswith(('prior_event_speaker[','event_speaker_continuity@')):
+                reasons = row.get('rationale')
+                keys = {'event','continuity','identity','alternatives','scope'}
+                if (quote != evidence_lines[line-1] or row.get('same_event_speaker') is not True
+                        or row.get('canonical_speaker', 'missing') is not None
+                        or row.get('voice_assigned') is not False or row.get('competing_speakers') != []
+                        or not isinstance(reasons,dict) or set(reasons)!=keys
+                        or any(not isinstance(v,str) or not v.strip() or len(v)>500 for v in reasons.values())):
+                    raise ValueError('independent event-local continuity adjudication required')
             if attribution_target:
                 expected = attribution_target
                 reasons = row.get("rationale")
@@ -528,7 +537,8 @@ def verify_receipt(project, doc, lines):
         from speaker_continuity import validate as validate_continuity
         source_lines = {**(source_lines or {}), **validate_continuity(project, project.chapter(doc["scope_id"]), doc["speaker_continuity"], doc)}
         continuity_identity = doc["speaker_continuity"]["speaker"], doc["speaker_continuity"]["current_evidence"]["start_line"]
-        required = {*source_lines, f"speaker_continuity@{doc['speaker_continuity']['current_evidence']['start_line']}"}
+        from speaker_continuity import current_check
+        required = {*source_lines, current_check(doc["speaker_continuity"])}
         if not required <= set(packet["checks"]):
             raise ValueError("missing independent speaker continuity review")
     if "listener_proofs" in doc:

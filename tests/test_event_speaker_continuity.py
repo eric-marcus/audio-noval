@@ -1,0 +1,92 @@
+"""Synthetic event-local continuity, never canonical identity or voice approval."""
+import copy
+import unittest
+import test_speaker_continuity as known
+from pipeline_contract import Project
+from director_synthesis import checked
+import preproduction as prep
+
+class EventContinuity(unittest.TestCase):
+    setUp=known.SpeakerContinuityTests.setUp
+    run_step=known.SpeakerContinuityTests.run_step
+    approval=known.SpeakerContinuityTests.approval
+    ref=known.SpeakerContinuityTests.ref
+    draft_body=known.SpeakerContinuityTests.draft_body
+    def body(self,key):
+        body=known.SpeakerContinuityTests.body(self,key)
+        char=body['characters'][0]
+        char.update(name='box voice',identity_status='unknown',aliases=[],voice_profile='unknown')
+        for beat in body['beats']:
+            for row in [*beat.get('spans',[]),*beat.get('scene',{}).get('roles',[])]:
+                row['speaker']='box voice'
+        return body
+    def proposal(self):
+        (self.book.root/'sources/arrival.txt').write_text('An unidentified box voice speaks.\n“Wait here.\n')
+        (self.book.root/'sources/loss.txt').write_text('“Wait here.”\nThe strange box continues sounding.\n')
+        self.project=Project(self.book.config)
+        order=self.draft_body('arrival',self.body('arrival'))
+        packet=self.run_step('review','arrival',dict(order=order,action='unchanged',author='director'))
+        self.run_step('accept','arrival',dict(packet=packet,review=self.approval(packet)))
+        # Current source-only acceptance stays local; continuity is proposed at order/review.
+        order=self.draft_body('loss',self.body('loss'))
+        proof=known.SpeakerContinuityTests.proof(self)
+        proof.update(speaker='box voice',identity_scope='source_local')
+        return dict(order=order,action='replace',author='director',changes=self.body('loss'),speaker_continuity=proof)
+    def test_candidate_requires_unknown_event_scope(self):
+        proposal=self.proposal()
+        packet=self.run_step('review','loss',proposal)
+        self.assertEqual(checked(self.project,packet)['document']['characters'][0]['identity_status'],'unknown')
+    def verdict(self,packet):
+        review=self.approval(packet)
+        for key in review['checks']:
+            if key.startswith('prior_event_speaker['):
+                review['checks'][key]=[dict(line=n,quote=self.ref('arrival',n)['quote'],decision='accept') for n in (1,2)]
+            if key.startswith(('prior_event_speaker[','event_speaker_continuity@')):
+                for row in review['checks'][key]:
+                    row.update(same_event_speaker=True,canonical_speaker=None,voice_assigned=False,competing_speakers=[],
+                        rationale={k:'Synthetic independent adjudication of exact cited source, no canonical identity inference.' for k in ('event','continuity','identity','alternatives','scope')})
+        return review
+    def test_accept_reload_and_review_fail_closed(self):
+        proposal=self.proposal();packet=self.run_step('review','loss',proposal)
+        self.assertIn('prior_event_speaker[arrival]@1,2',checked(self.project,packet)['checks'])
+        for kind in ('unstructured','competing','identity','voice','missing','same_author','reject'):
+            review=self.verdict(packet)
+            row=review['checks']['event_speaker_continuity@1'][0]
+            if kind=='unstructured':row.pop('rationale')
+            elif kind=='competing':row['competing_speakers']=['another voice']
+            elif kind=='identity':row['canonical_speaker']='keeper'
+            elif kind=='voice':row['voice_assigned']=True
+            elif kind=='missing':del review['checks']['prior_event_speaker[arrival]@1,2']
+            elif kind=='same_author':review['reviewer']='director'
+            else:row['decision']='reject'
+            with self.subTest(kind=kind):
+                self.run_step('accept','loss',dict(packet=packet,review=review),1)
+        self.run_step('accept','loss',dict(packet=packet,review=self.verdict(packet)))
+        doc,_=prep.load_chapter(self.project,self.project.chapter('loss'))
+        self.assertEqual(doc['characters'][0]['identity_status'],'unknown')
+        self.assertEqual(doc['characters'][0]['voice_profile'],'unknown')
+        from precast import prepare
+        with self.assertRaisesRegex(ValueError,'unknown speaker or mode'):
+            prepare(self.project,['loss'],selection=[])
+        old=self.book.root/'sources/arrival.txt';old.write_text(old.read_text()+'Changed.\n')
+        with self.assertRaises(ValueError):prep.load_chapter(self.project,self.project.chapter('loss'))
+    def test_scope_stale_future_and_ambiguity_holds(self):
+        proposal=self.proposal()
+        for kind in ('known','voice','alias','generic','source','analysis','citation','later','different_speaker'):
+            candidate=copy.deepcopy(proposal);proof=candidate['speaker_continuity'];char=candidate['changes']['characters'][0]
+            if kind=='known':char['identity_status']='known'
+            elif kind=='voice':char['voice_profile']='keeper'
+            elif kind=='alias':char['aliases']=['keeper']
+            elif kind=='generic':proof['speaker']='unknown'
+            elif kind in ('source','analysis'):proof[kind]['sha256']='a'*64
+            elif kind=='citation':proof['prior_evidence']=proof['prior_evidence'][1:]
+            elif kind=='later':proof['current_evidence']=self.ref('loss',2)
+            else:candidate['changes']['beats'][0]['scene']['roles'][0]['speaker']='narrator'
+            with self.subTest(kind=kind):self.run_step('review','loss',candidate,1)
+        # Even an accepted prefix is insufficient if it is no longer adjacent.
+        from unittest.mock import patch
+        from speaker_continuity import validate
+        data=copy.deepcopy(self.project.data)
+        data['chapters'].insert(1,dict(data['chapters'][0],id='intervening'))
+        with patch.object(self.project,'data',data):
+            with self.assertRaises(ValueError):validate(self.project,self.project.chapter('loss'),proposal['speaker_continuity'],prep.wrap(self.project,'chapter','loss',[self.project.chapter('loss')],proposal['changes']))

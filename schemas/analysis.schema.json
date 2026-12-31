@@ -35,7 +35,7 @@
         "evidence":{"type":"array","minItems":2,"maxItems":16,"items":{"$ref":"#/$defs/evidence/items"}}}}},
     "speaker_continuity": {"type":"object","additionalProperties":false,
       "required":["speaker","analysis","source","prior_evidence","current_evidence"],
-      "properties":{"speaker":{"type":"string","minLength":1},"analysis":{"$ref":"#/$defs/input"},
+      "properties":{"identity_scope":{"const":"source_local"},"speaker":{"type":"string","minLength":1},"analysis":{"$ref":"#/$defs/input"},
         "source":{"$ref":"#/$defs/source"},"prior_evidence":{"$ref":"#/$defs/evidence"},
         "current_evidence":{"$ref":"#/$defs/evidence/items"}}},
     "memory_snapshot":{"$ref":"#/$defs/input"},
