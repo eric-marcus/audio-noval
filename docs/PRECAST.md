@@ -126,3 +126,24 @@ grouping/coverage and rerun. Expect structural findings to clear without changin
 unknown attribution. Verify original bytes remain unchanged, then use ordinary
 PRECAST/native review to assess the actual remaining hold. Broader candidate counts
 remain an inventory, not evidence that every flagged line needs a model repair.
+
+### Explicit author announcements (#37)
+
+The narrowly recognized standalone `作者公告：今晚的更新推迟，感谢支持。`
+schedule form is retained verbatim in `nonspoken_source` (line and Unicode
+character offsets), not in spoken source segments. Original source bytes/hash
+and native analysis remain unchanged. The same offset-preserving validation
+view is used for writer fidelity and source comparison. New plan envelopes
+bind the exact records; altered/missing records or speaking the notice fail
+validation. Existing plans containing these notices require a new reviewed
+version; no receipt or approval is transferred automatically.
+
+This conservative recognizer covers explicit dated update postponement notices
+with a short thanks/apology closure. Other author notes, vote requests, mixed
+story/editorial lines and ambiguous notifications are not automatically omitted;
+hold them for independent scope review. Quoted or narrated notices remain story.
+Dot: replay the saved chapter with `precast prepare --skeleton-only` and existing
+grouping/coverage, verify exact `nonspoken_source` and surrounding narrative,
+then create/review a new writer plan and inspect native render dry-run. Source,
+ordered/final semantic review, casting/Bible and render approvals still apply.
+No audio or acoustic improvement is claimed.

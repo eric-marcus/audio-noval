@@ -159,6 +159,10 @@ class Project:
         for key, value in expected.items():
             if plan[key] != value:
                 raise ValueError(f"plan {key} does not match project/current source")
+        from source_ingest import author_notices
+        notices = author_notices(source)
+        if plan.get("nonspoken_source", []) != notices:
+            raise ValueError("plan nonspoken source coverage differs from exact author notices")
         title_line = chapter.get("source_title_line")
         if plan.get("source_title_line") != title_line:
             raise ValueError("plan heading policy differs from chapter")
@@ -189,7 +193,10 @@ class Project:
         if required(self, chapter) or analysis_path(self, "chapter", chapter["id"]).exists():
             # approved_bible already verified the exact input bytes, including the prefix.
             doc, _ = load_chapter(self, chapter, check_memory=bible_sha is None or self.data.get("preproduction", {}).get("basis") == "macro")
-        if doc is not None or title_line is not None:
+        if doc is not None:
+            from source_ingest import validate_notice_scope
+            validate_notice_scope(doc, notices)
+        if doc is not None or title_line is not None or notices:
             from anonymous_voice import project_document,validate_scope
             if doc is not None:doc=project_document(self,chapter,doc)
             validate_scope(self,chapter,plan,checkpoint_window)
@@ -209,13 +216,17 @@ class Project:
         bind(self,chapter,plan,window=checkpoint_window,validate=True,doc=doc)
 
     def envelope(self, body, chapter):
-        raw, _ = self.source(chapter)
+        raw, source = self.source(chapter)
         result = {**body, "schema_version": "1.0", "project_id": self.id, "chapter_id": chapter["id"],
                   "source": {"path": chapter["source"], "sha256": sha256(raw)}}
         from preproduction import approved_bible
         _bible, bible_sha = approved_bible(self)
         if "source_title_line" in chapter:
             result["source_title_line"] = chapter["source_title_line"]
+        from source_ingest import author_notices
+        notices = author_notices(source)
+        if notices:
+            result["nonspoken_source"] = notices
         if bible_sha:
             result["bible_sha256"] = bible_sha
         from macro_bible import enabled, local_ref

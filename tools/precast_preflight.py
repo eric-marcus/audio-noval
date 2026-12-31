@@ -7,7 +7,7 @@ from pipeline_contract import Project,read_json,local_path,sha256,validate_schem
 from preproduction import analysis_path,load_chapter,wrap
 from precast import MODES,editorial
 from execution_control import READ_ONLY
-from source_ingest import narration_start
+from source_ingest import narration_start, author_notices
 
 
 def scan(doc,source,chapter,*,grouping=None,coverage=(),limit=100,approved_performers=()):
@@ -21,7 +21,11 @@ def scan(doc,source,chapter,*,grouping=None,coverage=(),limit=100,approved_perfo
         for r in b.get('scene',{}).get('roles',[]):roles.setdefault(r['line'],[]).append(r)
     known={'narrator',*(c['name'] for c in doc['characters'] if c.get('identity_status')!='unknown')}
     known.update(approved_performers)
-    nonempty={n for n,t in enumerate(lines,1) if n>=start and t.strip()}
+    notice_lines={r['line'] for r in author_notices(source)}
+    for n in sorted(notice_lines):
+        if any((r.get('speaker'),r.get('mode'))!=('narrator','narration') for r in [*spans.get(n,[]),*roles.get(n,[])]):
+            add('author_notice_attribution_conflict',n,interpretation='hold for independent scope review; do not discard narrative')
+    nonempty={n for n,t in enumerate(lines,1) if n>=start and t.strip() and n not in notice_lines}
     for n in sorted(nonempty):
         text=lines[n-1];assigned=sorted(spans.get(n,[]),key=lambda s:s['start'])
         if not assigned:

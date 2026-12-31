@@ -5,6 +5,7 @@
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "project_id", "chapter_id", "source", "title", "summary", "language", "voices", "scenes"],
   "properties": {
+    "nonspoken_source": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["line", "quote", "char_start", "char_end", "kind"], "properties": {"line": {"type": "integer", "minimum": 1}, "quote": {"type": "string", "minLength": 1}, "char_start": {"type": "integer", "minimum": 0}, "char_end": {"type": "integer", "minimum": 1}, "kind": {"const": "author_announcement"}}}},
     "local_analysis": {"type":"object","additionalProperties":false,"required":["path","sha256"],"properties":{"path":{"type":"string","minLength":1},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},
     "artistic_brief": {"type":"object","additionalProperties":false,"required":["path","sha256"],"properties":{"path":{"type":"string","minLength":1},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},
     "schema_version": {"const": "1.0"},

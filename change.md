@@ -297,3 +297,9 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
 - 保留 S3 Pro Free 专用提示词编译、请求预演、缓存与音频响应校验，以及通用返工和交付流程。
 
 - 独立发布副本通过 122 项单测。最小示例完成离线检查、生成预演、剧本导入、校验和渲染预演。
+
+- #37: retain narrowly explicit standalone author update announcements as exact
+  nonspoken source records in PRECAST and native plan envelopes; preserve source
+  bytes, offsets, narrative controls and existing approval gates. Writer inputs
+  expose the scope; unknown/ambiguous forms remain for review. Offline targeted
+  regression only; private production acceptance pending Dot replay.

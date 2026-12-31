@@ -1,0 +1,67 @@
+"""Source-free editorial coverage, no synthesis or implicit story deletion."""
+import unittest
+from unittest.mock import patch
+from source_ingest import author_notices, spoken_source
+from pipeline_contract import Project
+from test_precast import PrecastTests
+import precast
+
+class AuthorNoticeTests(unittest.TestCase):
+    setUp=PrecastTests.setUp
+    fixture=PrecastTests.fixture
+    run_step=PrecastTests.run_step
+    approval=PrecastTests.approval
+    def test_notice_source_mask_and_controls(self):
+        notice='　作者公告：今晚的更新推迟，感谢支持。'
+        source='叙述。\r\n'+notice+'\r\n后文。\r\n'
+        rows=author_notices(source)
+        self.assertEqual(len(rows),1)
+        row=rows[0]
+        self.assertEqual(source[row['char_start']:row['char_end']],notice)
+        view=spoken_source(source,None)
+        self.assertEqual(len(view),len(source))
+        self.assertEqual(view.splitlines(),['叙述。',' '*len(notice),'后文。'])
+        for text in ['他说：“作者公告：今晚更新推迟。”','作者公告：他走入大厅。','更新通知响起。','作者公告可能影响更新。','作者公告：更新城门上的告示。']:
+            self.assertEqual(author_notices(text),[],text)
+    def test_native_preparation_retains_exact_notice_without_spoken_segment(self):
+        project=self.fixture()
+        from preproduction import load_chapter
+        doc,_=load_chapter(project,project.chapter("arrival"))
+        raw,source=project.source(project.chapter('arrival'))
+        source=source.replace('林青点了点头。','作者公告：今晚的更新推迟，感谢支持。')
+        # Only substitute synthetic accepted input to exercise deterministic preparation.
+        with patch('precast.load_chapter',return_value=(doc,{})), patch.object(Project,'source',return_value=(source.encode(),source)):
+            packet=precast.prepare(project,['arrival'],selection=[])
+        chapter=packet['chapters'][0]
+        self.assertEqual(chapter['nonspoken_source'][0]['line'],5)
+        import copy
+        conflict=copy.deepcopy(doc)
+        conflict['beats'][0]['scene']['roles'].append(dict(line=5,speaker='周宁',mode='dialogue'))
+        with patch('precast.load_chapter',return_value=(conflict,{})), patch.object(Project,'source',return_value=(source.encode(),source)):
+            with self.assertRaisesRegex(ValueError,'conflicts with native attribution'):
+                precast.prepare(project,['arrival'],selection=[])
+        from precast_preflight import scan
+        report=scan(conflict,source,project.chapter('arrival'))
+        self.assertIn('author_notice_attribution_conflict',str(report))
+        self.assertFalse(any('作者公告' in s['text'] for s in chapter['source_segments']))
+
+class NoticePlanTests(unittest.TestCase):
+    from test_pipeline import PipelineTests
+    setUp=PipelineTests.setUp
+    cli=PipelineTests.cli
+    def test_import_preview_and_tamper(self):
+        import copy
+        from pipeline_contract import read_json,write_json
+        source=self.root/'sources/arrival.txt'
+        notice='作者公告：今晚的更新推迟，感谢支持。'
+        source.write_text(source.read_text()+'\n'+notice+'\n')
+        result=self.cli('import-plan','--input','input-plan.json')
+        path=self.root/result['artifacts']['plan'];plan=read_json(path)
+        self.assertEqual(plan['nonspoken_source'][0]['quote'],notice)
+        self.assertEqual(self.cli('render','--dry-run')['metrics']['to_synthesize'],3)
+        bad=copy.deepcopy(plan);bad['nonspoken_source'][0]['quote']='changed';write_json(path,bad)
+        self.cli('validate',status=1)
+        bad=copy.deepcopy(plan);bad['scenes'][-1]['segments'].append(dict(speaker='narrator',text=notice));write_json(path,bad)
+        self.cli('validate',status=1)
+        write_json(path,plan);source.write_text(source.read_text()+'后来的叙述。')
+        self.cli('validate',status=1)

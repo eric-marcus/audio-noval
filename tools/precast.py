@@ -11,7 +11,7 @@ from director_semantic_review import validate_voices
 from execution_control import Ledger, READ_ONLY, digest
 from pipeline_contract import Project, SCHEMAS, local_path, read_json, sha256, write_json
 from preproduction import load_chapter
-from source_ingest import CLOSURE, NOTE, narration_start
+from source_ingest import CLOSURE, NOTE, narration_start, author_notices
 
 MODES = {"narration", "dialogue", "inner", "reported"}
 
@@ -45,9 +45,13 @@ def chapter_skeleton(project, chapter, grouping, coverage=(), *, allow_unresolve
             roles.setdefault(row["line"], []).append(row)
     known = {"narrator", *(c["name"] for c in doc["characters"] if c.get("identity_status") != "unknown")}
     known.update(s['speaker'] for b in doc['beats'] for s in b.get('spans',[]) if s.get('anonymous_voice_role')==s['speaker'])
+    notices = author_notices(source)
+    from source_ingest import validate_notice_scope
+    validate_notice_scope(doc, notices)
+    notice_lines = {r["line"] for r in notices}
     segments, formatting = [], []
     for n, text in enumerate(lines, 1):
-        if n < start or not text.strip():
+        if n < start or not text.strip() or n in notice_lines:
             continue
         assigned = sorted(spans.get(n, []), key=lambda r: r["start"])
         if not assigned:
@@ -186,6 +190,7 @@ def chapter_skeleton(project, chapter, grouping, coverage=(), *, allow_unresolve
                 analysis=analysis, source_title_line=chapter.get("source_title_line"), source_text=source,
                 bom_bytes=3 if raw.startswith(b"\xef\xbb\xbf") else 0, scenes=scenes,
                 source_segments=segments, formatting=formatting, coverage_only=coverage_only,
+                **(dict(nonspoken_source=notices) if notices else {}),
                 **(dict(unresolved=[s["id"] for s in segments if s["status"] == "unresolved_vocalization"]) if allow_unresolved else {})), tasks
 
 
