@@ -40,7 +40,7 @@ def event_partition(rows, text, speaker):
     return spoken and cursor == len(text)
 
 
-def validate(project, chapter, proof, document):
+def validate(project, chapter, proof, document, *, descriptor_terms=None):
     from director_reading import prior_chapters
     from director_semantic_review import verify_receipt
     from preproduction import analysis_path, file_ref, sources
@@ -161,6 +161,15 @@ def validate(project, chapter, proof, document):
                          or r.get("listener_status") != "unknown" or "to" in r for r in roles)
             or any(r["speaker"] != speaker or r.get("mode") != "dialogue" for r in spans)):
         raise ValueError("speaker continuity must preserve dialogue and an unknown listener")
+    if local and descriptor_terms is not None:
+        for name in {c['name'] for c in prior['characters'] if c['name'] != speaker and c['name'] in speaker}:
+            observations=[c for c in prior['characters'] if c['name']==name]
+            if (observations and all(c.get('identity_status')=='confirmed' and c['as_of_line']<=quoted_line
+                    and all(r['chapter_id']==previous['id'] and set(range(r['start_line'],r['end_line']+1))<=set(numbers)
+                            for r in c['evidence']) for c in observations)
+                    and any(name in r['quote'] for r in evidence)
+                    and not any(c['name']!=name and name in c.get('aliases',[]) for c in prior['characters'])):
+                descriptor_terms.add(name)
     return {f"{'prior_event_speaker' if local else 'prior_speaker'}[{previous['id']}]@" + ",".join(map(str, sorted(numbers))): old_lines}
 
 

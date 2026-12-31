@@ -57,3 +57,29 @@ the hold and supply genuinely reviewed provenance via the normal workflow.
 
 Synthetic tests establish contract behavior only; actual event continuity and
 artistic/production acceptance belong to independent private replay.
+
+## An established name embedded in an unchanged local descriptor
+
+A source-local actor label can describe a temporary source associated with an
+already observed named person, without claiming the actor is that person.
+Ordered validation may reuse that exact historical label at the opening quote
+only when the same validated continuity proof also cites every evidence line
+of the prior accepted confirmed profile for the embedded name, within the
+existing six-line budget. The name must occur literally in those prior citations,
+be established before the prior quote and have no competing prior alias owner.
+The scope is derived from accepted evidence, not supplied as a bypass field.
+
+The exception covers only the unchanged descriptor's `name` and `speaker` paths
+at the repeated opening line. It does not move the named person's own current
+observation boundary, make the unknown actor canonical, create an alias, change
+voice/POV/knowledge, or authorize later descriptor use. Those claims still need
+ordinary source-time evidence. Lexical hints and all independent source/final
+checks remain reviewable. If the named person was only unknown in prior evidence
+or supporting evidence is absent, retain the temporal hold. Do not rename the
+historical label or rewrite prior artifacts to satisfy this path.
+
+Dot: keep the existing proof and full raw citations; ensure they also establish
+the embedded prior confirmed name. Replay ordered review/accept/reload with real
+independent adjudication of identity, alternatives and source scope. Verify the
+unknown actor stays unknown and the named person's later current as_of_line is
+unchanged. Strict PRECAST and casting/Bible/voice approvals remain separate.

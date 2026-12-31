@@ -158,3 +158,48 @@ class EventContinuity(unittest.TestCase):
             elif kind=='mode':bad[1]['mode']='inner'
             else:bad[1]['end']-=1
             with self.subTest(kind=kind):self.assertFalse(event_partition(bad,source,'box voice'))
+    def descriptor_proposal(self, prior_donor_status="confirmed"):
+        descriptor="voice from Marden's box"
+        (self.book.root/'sources/arrival.txt').write_text('Marden sets down a box. A strange voice comes from it.\n“Wait here.\n')
+        (self.book.root/'sources/loss.txt').write_text('“Wait here.”\nThe box hums.\nMarden returns.\n')
+        self.project=Project(self.book.config)
+        def body(key,label):
+            doc=self.body(key)
+            doc['characters'][0]['name']=label
+            donor=copy.deepcopy(doc['characters'][0]);n=1 if key=='arrival' else 3
+            donor.update(name='Marden',identity_status=prior_donor_status if key=='arrival' else 'confirmed',as_of_line=n,evidence=[self.ref(key,n)])
+            doc['characters'].append(donor)
+            for beat in doc['beats']:
+                for row in [*beat.get('spans',[]),*beat.get('scene',{}).get('roles',[])]:row['speaker']=label
+            return doc
+        order=self.draft_body('arrival',body('arrival',descriptor))
+        packet=self.run_step('review','arrival',dict(order=order,action='unchanged',author='director'))
+        self.run_step('accept','arrival',dict(packet=packet,review=self.approval(packet)))
+        order=self.draft_body('loss',body('loss','box voice'))
+        proof=known.SpeakerContinuityTests.proof(self);proof.update(speaker=descriptor,identity_scope='source_local')
+        return dict(order=order,action='replace',author='director',changes=body('loss',descriptor),speaker_continuity=proof)
+    def test_descriptor_can_retain_prior_known_donor_without_advancing_donor(self):
+        proposal=self.descriptor_proposal()
+        packet=self.run_step('review','loss',proposal)
+        self.run_step('accept','loss',dict(packet=packet,review=self.verdict(packet)))
+        doc,_=prep.load_chapter(self.project,self.project.chapter('loss'))
+        self.assertEqual(doc['characters'][0]['identity_status'],'unknown')
+        self.assertEqual(doc['characters'][1]['as_of_line'],3)
+
+    def test_descriptor_exception_does_not_advance_other_paths_or_people(self):
+        proposal=self.descriptor_proposal()
+        for kind in ('voice','knowledge','pov','later_speaker','canonical_speaker','no_proof'):
+            candidate=copy.deepcopy(proposal);body=candidate['changes']
+            descriptor=candidate['speaker_continuity']['speaker']
+            if kind=='no_proof':del candidate['speaker_continuity']
+            elif kind=='voice':body['characters'][0]['voice_profile']=descriptor
+            elif kind=='knowledge':body['characters'][0]['knowledge']=[descriptor]
+            elif kind=='pov':body['beats'][0]['scene']['pov']=descriptor
+            elif kind=='later_speaker':
+                row=copy.deepcopy(body['beats'][0]['scene']['roles'][0]);row['line']=2
+                body['beats'][0]['scene']['roles'].append(row)
+            else:body['beats'][0]['scene']['roles'][0]['speaker']='Marden'
+            with self.subTest(kind=kind):self.run_step('review','loss',candidate,1)
+    def test_embedded_name_requires_prior_confirmed_identity_not_just_a_label(self):
+        proposal=self.descriptor_proposal(prior_donor_status='unknown')
+        self.run_step('review','loss',proposal,1)

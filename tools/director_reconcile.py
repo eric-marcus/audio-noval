@@ -39,14 +39,16 @@ def review_fields(project, chapter, doc):
     warnings = []
     cases = project.data.get("preproduction", {}).get("address_cases", [])
     prior_checks, continuity_identity = {}, None
+    descriptor_terms, continuity_descriptor = set(), None
     if "speaker_continuity" in doc:
         from speaker_continuity import validate as validate_continuity
         proof = doc["speaker_continuity"]
-        prior_checks = validate_continuity(project, chapter, proof, doc)
+        prior_checks = validate_continuity(project, chapter, proof, doc, descriptor_terms=descriptor_terms)
+        continuity_descriptor = (proof["speaker"], proof["current_evidence"]["start_line"], descriptor_terms)
         continuity_identity = proof["speaker"], proof["current_evidence"]["start_line"]
     contextual, listener_warnings, listener_targets = validate_listeners(project, chapter, doc, continuity_identity)
     validate(doc, project.source(chapter)[1].splitlines(), warnings=warnings, address_cases=cases,
-             continuity_identity=continuity_identity, contextual_listeners=contextual)
+             continuity_identity=continuity_identity, contextual_listeners=contextual, continuity_descriptor=continuity_descriptor)
     from speaker_attribution_proofs import entries as attribution_entries
     attribution_warnings, attribution_targets = attribution_entries(doc, project.source(chapter)[1].splitlines())
     from speaker_attribution_proofs import validate_aliases

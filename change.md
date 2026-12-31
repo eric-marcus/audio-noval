@@ -353,3 +353,9 @@ Audio Noval v4 本轮以 `c9e818a` 为基线。首轮 96 组表演指令盲评�
   current project/chapter/source hash to prevent bare span-ID scope reuse. Recheck
   at enqueue/dispatch/receipt/acceptance; ordinary legacy tasks unchanged. No
   historical receipt relabeling or unknown/denied retry. Offline tests only.
+
+- #39 descriptor QA follow-up: validated source-local continuity can preserve its
+  exact unchanged label at opening name/speaker paths when an embedded name is
+  independently established by cited prior confirmed-profile evidence. No global
+  identity/voice/knowledge/POV or later-line exception; current named-person
+  timeline unchanged. Synthetic native accept/reload and negative paths tested.

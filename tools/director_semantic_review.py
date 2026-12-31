@@ -270,12 +270,16 @@ def guard_cue(names, text, line):
             raise ValueError(f"writer cue future identity L{line} before L{boundary}")
 
 
-def consistency(doc, lines, first, warnings, continuity_identity=None):
+def consistency(doc, lines, first, warnings, continuity_identity=None, continuity_descriptor=None):
     """Keep focal identity, speaker identity and their evidence windows separate."""
     names, mentions, unknown = identity_windows(doc, lines)
 
     def check(text, line, path, attribution=None):
         for name, boundary in names.items():
+            if (continuity_descriptor and text == continuity_descriptor[0]
+                    and line == continuity_descriptor[1] and name in continuity_descriptor[2]
+                    and path.rsplit('.',1)[-1] in {'name','speaker'}):
+                continue
             if (continuity_identity == (name, line) and text == name
                     and path.rsplit(".", 1)[-1] in ("name", "speaker")):
                 continue
@@ -437,7 +441,7 @@ def adjacent_address(doc, role, refs, lines, cases):
     return None
 
 
-def validate(doc, lines, *, screen=True, warnings=None, address_cases=(), continuity_identity=None, contextual_listeners=()):
+def validate(doc, lines, *, screen=True, warnings=None, address_cases=(), continuity_identity=None, contextual_listeners=(), continuity_descriptor=None):
     first = future_index(lines) if screen else {}
     present = {"narrator": 0, "unknown": 0}
     for char in doc["characters"]:
@@ -445,7 +449,7 @@ def validate(doc, lines, *, screen=True, warnings=None, address_cases=(), contin
         seen = min(ref["end_line"] for ref in char["evidence"])
         present[name] = min(present.get(name, seen), seen)
     if screen:
-        consistency(doc, lines, first, warnings, continuity_identity)
+        consistency(doc, lines, first, warnings, continuity_identity, continuity_descriptor)
     from postposed_attribution import candidate as postposed_candidate
     ends = {}
     for beat in doc["beats"]:
