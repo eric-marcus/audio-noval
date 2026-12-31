@@ -667,3 +667,14 @@ class ReadingTests(unittest.TestCase):
         path.write_text("The traveler arrived.\n")
         unrelated, _ = project_memory(project, chapter, history)
         self.assertFalse(any(entry.get("carryover") for entry in unrelated))
+
+
+class CastCueTests(unittest.TestCase):
+    def test_silent_source_addressee_is_not_a_cast_requirement(self):
+        from director_reading import visible_cues
+        notes={'c':[dict(line=1,speaker='approved',to='observed listener',play='Quietly')]}
+        cue=visible_cues(notes,'c',1,1,{}, {'approved'})[0]
+        self.assertEqual(cue['speaker'],'approved');self.assertEqual(cue['to'],'observed listener')
+        with self.assertRaises(ValueError):visible_cues(notes,'c',1,1,{},set())
+        notes['c'][0]['speaker']='unknown'
+        with self.assertRaises(ValueError):visible_cues(notes,'c',1,1,{}, {'approved'})

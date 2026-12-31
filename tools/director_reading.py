@@ -157,12 +157,13 @@ def visible_cues(notes, chapter, start, end, aliases, active):
         if not start <= note["line"] <= end:
             continue
         cue = {k: note[k] for k in PUBLIC if k in note}
-        for field in ("speaker", "to"):
-            if field in cue:
-                name = aliases.get(cue[field], cue[field])
-                if name not in active:
-                    raise ValueError("reviewed scene participant missing from cast")
-                cue[field] = name
+        name=aliases.get(cue["speaker"],cue["speaker"])
+        if name not in active:
+            raise ValueError("reviewed scene participant missing from cast")
+        cue["speaker"]=name
+        if "to" in cue:
+            # Reviewed source addressee only: no voice/identity allocation.
+            cue["to"]=aliases.get(cue["to"],cue["to"])
         key = (cue["line"], cue["speaker"])
         if key in seen:
             raise ValueError("aliases collapse distinct director cues at one line")

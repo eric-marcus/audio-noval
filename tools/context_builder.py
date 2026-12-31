@@ -103,11 +103,13 @@ class ContextBuilder:
         if chapter_id not in self.documents:
             self.documents[chapter_id], self.analysis_refs[chapter_id] = load_chapter(
                 self.project, chapter, check_memory=self.bible_sha is None or (self.bible or {}).get("basis") == "macro")
-            if (self.bible or {}).get("basis") == "macro":
-                from director_reading import proposals
-                self.scene_notes.update(proposals({chapter_id: self.documents[chapter_id]}))
         from anonymous_voice import project_document
-        return project_document(self.project,chapter,self.documents[chapter_id])
+        projected=project_document(self.project,chapter,self.documents[chapter_id])
+        if (self.bible or {}).get("basis") == "macro":
+            from director_reading import proposals
+            # Replace even an empty projection; never retain the original unknown cue.
+            self.scene_notes[chapter_id]=proposals({chapter_id:projected}).get(chapter_id,[])
+        return projected
 
     def source_window(self, chapter, start, end):
         raw, text = self.project.source(chapter)
@@ -176,7 +178,7 @@ class ContextBuilder:
                     guard_text(first, value, cue["line"], hints)
         for cue in cues:
             active.add(cue["speaker"])
-            if "to" in cue:
+            if "to" in cue and cue["to"] in voices:
                 active.add(cue["to"])
         selected_aliases = {alias: name for alias, name in aliases.items() if name in active and matches(alias, visible)}
 
@@ -240,6 +242,7 @@ class ContextBuilder:
                        "Keep the known situation and goals within the visible source.\n")
         if cues:
             header += ("Apply each scene_direction only on its numbered source line and speaker. "
+                       "Its to label is a source addressee, not voice permission; use only SPEAKERS for audible output. "
                        "Prefer this specific action over conflicting general cues. "
                        "Play the action toward the addressee, respect avoid, never speak the notes "
                        "or infer a later revelation. Stay within the permitted output format.\n")

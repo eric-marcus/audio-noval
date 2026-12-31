@@ -38,13 +38,14 @@ class AnonymousVoice(unittest.TestCase):
         p=self.prepare();result=self.admit();self.cli('approve-bible','--input',result['artifacts']['casting_approval'])
         return Project(self.config)
 
-    def accept(self,*,reject_final=False):
+    def accept(self,*,reject_final=False,scene_roles=None):
         p=Project(self.config);lines=p.source(p.chapter('arrival'))[1].splitlines();line=lines[1];cut=line.index('"')
         ordered=test_reconcile.Ordered();ordered.book=self.book;original=self.book.body
         def body(chapter='arrival'):
             doc=original(chapter);doc['characters']=[]
             doc['beats'][0]['evidence']=[dict(chapter_id=chapter,start_line=n,end_line=n,quote=t) for n,t in enumerate(lines,1)]
             doc['beats'][0]['spans']=[dict(line=2,start=0,end=cut,speaker='narrator',mode='narration'),dict(line=2,start=cut,end=len(line),speaker='unknown',mode='dialogue',anonymous_voice_role='keeper')]
+            if scene_roles is not None:doc['beats'][0]['scene']=dict(pov='external',distance='distant',roles=scene_roles)
             return doc
         base=ordered.approval
         def approval(ref):
@@ -120,3 +121,14 @@ class AnonymousVoice(unittest.TestCase):
         bible=self.root/p.data['preproduction']['bible'];changed=read_json(bible);changed['status']='draft';write_json(bible,changed)
         with self.assertRaises(ValueError):project_document(p,p.chapter('arrival'),doc)
         self.assertIs(project_document(p,p.chapter('arrival'),doc,partial=True),doc)
+
+    def test_macro_scene_notes_follow_verified_anonymous_projection(self):
+        p=self.approved()
+        self.accept(scene_roles=[dict(line=2,speaker='unknown',want='Cry out',obstacle='Alarm',surface='Audible cry',
+            subtext='Unknown',knows='Unknown',play='Brief cry',avoid='Invented identity',mode='dialogue',listener_status='none')])
+        from context_builder import ContextBuilder
+        path=analysis_path(p,'chapter','arrival');before=path.read_bytes()
+        builder=ContextBuilder(p);builder.prepare(p.chapter('arrival'),1,2)
+        self.assertEqual(builder.scene_notes['arrival'],[])
+        self.assertEqual(path.read_bytes(),before)
+        self.cli('generate','--chapter','arrival','--dry-run')

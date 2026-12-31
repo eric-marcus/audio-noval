@@ -87,3 +87,17 @@ class NativeTests(unittest.TestCase):
         output=io.StringIO()
         with redirect_stdout(output):self.assertEqual(main(['--project',str(self.book.config),'--chapters','arrival','--input','stale.json']),1)
         report=json.loads(output.getvalue());self.assertFalse(report['approval']);self.assertNotIn('chapters',report)
+
+
+class CastInventoryTests(unittest.TestCase):
+    def test_labels_not_people_or_voice_allocations(self):
+        from precast_preflight import cast_inventory
+        doc=dict(beats=[dict(spans=[],scene=dict(roles=[
+            dict(line=1,speaker='short-name',mode='dialogue',to='silent observer'),
+            dict(line=2,speaker='different actor',mode='dialogue'),
+            dict(line=3,speaker='unknown',mode='dialogue'),dict(line=4,speaker='locked',mode='unknown')]))])
+        result=cast_inventory(doc,{'locked'}, {'short-name':'locked'},32)
+        self.assertEqual(result['counts'],dict(configured_speaker=1,source_addressee_only=1,unassigned_speaker=1,unresolved_mode_or_identity=2))
+        self.assertFalse(result['approval'])
+        self.assertTrue(next(r for r in result['labels'] if r['label']=='short-name')['declared_alias'])
+        self.assertEqual(cast_inventory(doc,{'locked'},{},1)['omitted'],4)

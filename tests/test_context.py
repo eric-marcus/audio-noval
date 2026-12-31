@@ -281,3 +281,15 @@ class ContextTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SilentReceiverContextTests(unittest.TestCase):
+    setUp=ContextTests.setUp
+    manual_project=ContextTests.manual_project
+    def test_source_receiver_is_not_added_to_speaking_voice_inventory(self):
+        p=self.manual_project();builder=ContextBuilder(p)
+        builder.scene_notes={'arrival':[dict(line=1,speaker='narrator',to='source-local observer',play='Quietly')]}
+        prompt,packet=builder.prepare(p.chapter('arrival'),1,1)
+        self.assertNotIn('source-local observer',packet['speakers'])
+        self.assertIn('source-local observer',prompt)
+        self.assertIn('not voice permission',prompt)

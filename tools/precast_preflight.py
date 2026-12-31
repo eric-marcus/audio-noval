@@ -78,6 +78,26 @@ def scan(doc,source,chapter,*,grouping=None,coverage=(),limit=100,approved_perfo
                 not_exhaustive=True,counts=counts,counts_may_overlap=True,total_findings=len(findings),truncated=len(findings)>limit,findings=findings[:limit])
 
 
+def cast_inventory(doc,voices,aliases,limit=32):
+    """Labels against configured locks only; never infer people, aliases or approval."""
+    entries={}
+    for beat in doc['beats']:
+        for row in [*beat.get('spans',[]),*beat.get('scene',{}).get('roles',[])]:
+            label=row['speaker'];name=aliases.get(label,label);mode=row.get('mode')
+            kind=('unresolved_mode_or_identity' if label=='unknown' or mode not in MODES else
+                  'configured_speaker' if name in voices else 'unassigned_speaker')
+            item=dict(line=row['line'],label=label,resolved=name,mode=mode,kind=kind,
+                      declared_alias=name!=label,event_only=row.get('anonymous_voice_role')==label)
+            entries[(row['line'],label,mode,'speaker')]=item
+            if 'to' in row:
+                target=row['to']
+                entries[(row['line'],target,None,'addressee')]=dict(line=row['line'],label=target,
+                    kind='source_addressee_only',requires_voice=False)
+    rows=sorted(entries.values(),key=lambda r:(r['line'],r['kind'],r['label']))
+    return dict(status='configured_catalog_comparison_only',approval=False,
+                counts=dict(Counter(r['kind'] for r in rows)),labels=rows[:limit],omitted=max(0,len(rows)-limit))
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project',required=True);parser.add_argument('--chapters',required=True)
@@ -114,6 +134,7 @@ def main(argv=None):
                 except (ValueError,OSError,KeyError,TypeError):native_error='AnonymousAssignmentHold'
             report=scan(doc,source,chapter,grouping=grouping.get(key),coverage=coverage.get(key,()),limit=args.limit,
                         approved_performers={s['speaker'] for s in mapped})
+            report['cast_label_inventory']=cast_inventory(doc,project.voices,project.aliases,args.limit)
             report['anonymous_performance_assignments']=[dict(line=s['line'],start=s['start'],end=s['end'],source_identity='unknown',performer='approved_event_only') for s in mapped[:args.limit]]
             report.update(chapter_id=key,source_sha256=sha256(raw),analysis_sha256=sha256(data),analysis_status=acceptance,native_validation_error=native_error)
             reports.append(report)
