@@ -12,6 +12,12 @@ from preproduction import file_ref, sources
 VERSION='external-casting/1'
 
 
+def attestation(version):
+    if version==VERSION:
+        return 'verified originals, authorized independent hearing and accurate request/profile/usage provenance'
+    return 'verified originals, genuine authorized human decision, required independent hearing and accurate actual request/profile/usage provenance'
+
+
 def active_if_registered(project,plan_sha):
     """Offline admission must not revive an explicitly cancelled native scope."""
     from execution_control import Ledger
@@ -87,14 +93,17 @@ def answer(project,row):
     return value
 
 
-def inspect(project,plan_ref,packet_ref,verifier,reviewers):
+def inspect(project,plan_ref,packet_ref,verifier,reviewers,owners=None):
     from autonomous_casting import wave_data,validate_scores,validate_pair
     plan=current_plan(project,plan_ref)
     packet=checked_json(project,packet_ref,'external evidence packet')
-    require(set(packet)=={'schema_version','project_id','plan','producer','takes','reviews'},'strict external evidence packet fields required')
-    require(packet['schema_version']==VERSION and packet['project_id']==project.id and packet['plan']==plan_ref,'external packet plan/project mismatch')
+    from human_casting import VERSION as HUMAN_VERSION
+    human=packet.get('schema_version')==HUMAN_VERSION
+    fields={'schema_version','project_id','plan','producer','takes','reviews'}
+    require(set(packet)==fields|({'human_decisions'} if human else set()),'strict external evidence packet fields required')
+    require(packet['schema_version'] in (VERSION,HUMAN_VERSION) and packet['project_id']==project.id and packet['plan']==plan_ref,'external packet plan/project mismatch')
     require(text(verifier) and text(packet['producer']),'named external verifier and producer required')
-    require(isinstance(reviewers,list) and 1<=len(reviewers)<=16 and all(text(r) for r in reviewers),'explicit authorized external reviewers required')
+    require(isinstance(reviewers,list) and (0 if human and not packet['reviews'] else 1)<=len(reviewers)<=16 and all(text(r) for r in reviewers),'explicit authorized external reviewers required')
     allowed={r.strip().casefold() for r in reviewers}
     require(len(allowed)==len(reviewers) and verifier.strip().casefold() not in allowed and packet['producer'].strip().casefold() not in allowed,
             'external hearing must be independent of producer and admitting operator')
@@ -102,10 +111,12 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers):
     takes={};durations={};refs=[plan_ref,packet_ref,plan['outline'],plan['catalog'],*plan['analyses'],*plan['source']]
     refs.extend(v['evidence'] for v in plan['voices'].values() if isinstance(v.get('evidence'),dict))
     for row in packet['takes']:
-        require(set(row)=={'role','voice','binding','audio','request_receipt','usage'},'strict external take fields required')
+        require(set(row)-({'delivery_revision'} if human else set())=={'role','voice','binding','audio','request_receipt','usage'},'strict external take fields required')
         name,voice=row['role'],row['voice']
         require(name in plan['roles'] and voice in plan['roles'][name]['candidates'],'external take role/stage or voice outside current plan')
-        require(row['binding']==binding(plan,name,voice),'external original request differs from current plan')
+        from human_casting import revised_binding
+        expected=revised_binding(project,plan,row) if human else binding(plan,name,voice)
+        require(row['binding']==expected,'external original request differs from current plan or declared actual delivery')
         require((name,voice) not in takes,'duplicate external take for role/voice')
         receipt=casting.checked(project,row['request_receipt'],'original external request receipt')
         require(receipt.stat().st_size>0,'original external request receipt empty')
@@ -115,6 +126,9 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers):
         require(row['usage'] is None or isinstance(row['usage'],dict),'external usage must retain actual object or null')
         takes[name,voice]=row
         refs.extend([row['audio'],row['request_receipt']])
+    if human:
+        from human_casting import inspect_decisions
+        refs.extend(inspect_decisions(project,plan,packet,owners or [],verifier,takes,durations))
     seen=set()
     for row in packet['reviews']:
         require(set(row)-{'answer_pointer'}=={'kind','criterion','reviewer','session','receipt','answer','targets','usage'},'strict external review fields required')
@@ -125,15 +139,20 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers):
         require(receipt.stat().st_size>0,'original external hearing receipt empty')
         target_rows=[];names=set();keys=[]
         for target in row['targets']:
-            require(set(target)=={'slot','role','voice','audio_sha256','role_sha256'},'exact external hearing slot/role/stage/profile/audio binding required')
+            require(set(target)-({'binding_sha256'} if human else set())=={'slot','role','voice','audio_sha256','role_sha256'},'exact external hearing slot/role/stage/profile/audio binding required')
             name,voice=target['role'],target['voice'];key=(name,voice)
             require(key in takes and target['audio_sha256']==takes[key]['audio']['sha256'] and target['role_sha256']==digest(plan['roles'][name]),
                     'external hearing audio or current role/stage/profile differs')
+            if 'delivery_revision' in takes[key]:
+                require(target.get('binding_sha256')==digest(takes[key]['binding']),'revised delivery hearing needs exact actual request binding')
+            elif 'binding_sha256' in target:
+                require(target['binding_sha256']==digest(takes[key]['binding']),'external hearing request binding differs')
             names.add(name);keys.append(key)
             target_rows.append((target['slot'],dict(duration=durations[key])))
         require(len(keys)==len(set(keys)),'duplicate heard external target')
         require(len({t['slot'] for t in row['targets']})==len(row['targets']),'external heard slots must be unique')
         if row['kind']=='role':
+            require(not any('delivery_revision' in takes[k] for k in keys),'revised delivery uses human decision, not planned autonomous ratings')
             require(len(names)==1,'role hearing cannot mix separate roles/stages')
             require(row['criterion']=='role-fit','external role hearing criterion differs')
             validate_scores(plan,next(iter(names)),target_rows,answer(project,row))
@@ -150,8 +169,8 @@ def inspect(project,plan_ref,packet_ref,verifier,reviewers):
     # Freeze every dependency, including actual external receipt bytes, not just
     # editable pointers or a newly constructed rating shape.
     dependencies=sorted({(r['path'],r['sha256']) for r in refs})
-    audit=dict(schema_version=VERSION,project_id=project.id,plan=plan_ref,packet=packet_ref,
-               verifier=verifier,authorized_reviewers=reviewers,dependencies=[dict(path=p,sha256=s) for p,s in dependencies])
+    audit=dict(schema_version=packet['schema_version'],project_id=project.id,plan=plan_ref,packet=packet_ref,
+               verifier=verifier,authorized_reviewers=reviewers,**({'authorized_owners':owners or []} if human else {}),dependencies=[dict(path=p,sha256=s) for p,s in dependencies])
     return plan,packet,audit
 
 
@@ -159,7 +178,7 @@ class Evidence:
     def __init__(self,project,admission):
         self.project=project;self.admission=admission
         self.seal=checked_json(project,admission,'external evidence authorization')
-        require(set(self.seal)=={'audit','attestation'} and self.seal['attestation']=='verified originals, authorized independent hearing and accurate request/profile/usage provenance',
+        require(set(self.seal)=={'audit','attestation'} and self.seal['attestation']==attestation(self.seal['audit']['schema_version']),
                 'explicit external verification attestation required')
         self.audit=self.seal['audit'];self.plan=checked_json(project,self.audit['plan'],'external admitted plan')
         authorization(project,self.audit,admission)
@@ -167,6 +186,16 @@ class Evidence:
         self.packet=checked_json(project,self.audit['packet'],'external admitted packet')
         require(self.packet['plan']==self.audit['plan'] and self.plan['source']==sources(project,project.data['chapters']),'external admission source or plan changed')
         self.takes={(r['role'],r['voice']):r for r in self.packet['takes']}
+        self.human={r['targets'][0]['role']:r for r in self.packet.get('human_decisions',[])}
+
+    def human_choice(self,name):
+        row=self.human.get(name)
+        return row['targets'][0]['voice'] if row else None
+
+    def human_judgment(self,name):
+        row=self.human[name]
+        record=dict(origin=self.packet['schema_version'],admission=self.admission,decision=row)
+        return casting.publish(self.project,'human-casting-decisions',record),answer(self.project,row)
 
     def take(self,name,voice):
         from autonomous_casting import wave_data
@@ -174,6 +203,7 @@ class Evidence:
         except KeyError:raise MissingEvidence('missing admitted original for '+name) from None
         raw=casting.checked(self.project,row['audio'],'external original audio').read_bytes()
         record=dict(origin=VERSION,admission=self.admission,role=name,voice=voice,audio=row['audio'],duration=wave_data(raw)[2])
+        if name in self.human:record.update(origin=self.packet['schema_version'],binding=row['binding'])
         ref=casting.publish(self.project,'external-takes',record)
         return ref,record
 
@@ -225,13 +255,14 @@ def validate_approval(project,document):
 def operate(project,args,result):
     plan_path=local_path(project.root,args.plan);packet_path=local_path(project.root,args.input)
     plan_ref=file_ref(project,plan_path);packet_ref=file_ref(project,packet_path)
-    plan,packet,audit=inspect(project,plan_ref,packet_ref,args.verifier,args.authorized_reviewer)
+    plan,packet,audit=inspect(project,plan_ref,packet_ref,args.verifier,args.authorized_reviewer,getattr(args,'authorized_owner',None))
     audit_sha=digest(audit)
     result['metrics'].update(admission_sha256=audit_sha,takes=len(packet['takes']),reviews=len(packet['reviews']),new_dispatches=0)
+    if packet['schema_version']!=VERSION:result['metrics']['human_decisions']=len(packet['human_decisions'])
     if args.approved_sha256 is None:
         result['status']='dry_run';return
     require(args.approved_sha256==audit_sha and args.attest_verified,'exact admission SHA and explicit authentic-evidence attestation required')
-    ref=casting.publish(project,'external-authorizations',dict(audit=audit,attestation='verified originals, authorized independent hearing and accurate request/profile/usage provenance'))
+    ref=casting.publish(project,'external-authorizations',dict(audit=audit,attestation=attestation(audit['schema_version'])))
     authorization(project,audit,ref,create=True)
     evidence=Evidence(project,ref)
     from autonomous_casting import execute_plan

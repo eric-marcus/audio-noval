@@ -154,3 +154,119 @@ missing-evidence list. Confirm altered request/profile/clip/receipt or unauthori
 reviewer holds. Complete only genuine required evidence, then check the ordinary
 Final Bible gate. DEV's source-free fixtures validate mechanisms, not actual
 private hearing quality or provenance authenticity.
+
+## Owner-authorized human selection (opt-in packet v2)
+
+Refs #29. Genuine human casting selection has decision authority. It is a
+separate authority from autonomous numerical ranking, not a converted score or
+a claim that the voice is defect-free. Existing `external-casting/1` packets,
+authorizations, ratings and approvals retain their original validation. Preserve
+those files; use a **new private packet filename** for a new admission. Do not
+rewrite a prior packet/receipt to add another role. Unchanged evidence can be
+referenced from the new packet when the current plan/profile/request/clip scope
+still matches. Admission never updates or revokes other authorization rows.
+
+Use `schema_version: "external-casting/2"`, retain the v1 fields, and add
+`human_decisions: [...]`. Roles without a human decision still use the original
+numeric review and allocation path. Every human row binds one selected take:
+
+```text
+{
+  owner: genuine human decision authority identity,
+  session: retained actual owner thread/turn or equivalent,
+  receipt: ref to retained original owner decision/hearing provenance,
+  answer: ref to the faithfully recorded qualitative decision below,
+  answer_pointer: optional pointer to that object,
+  targets: [{
+    slot: "selected", role, voice, audio_sha256, role_sha256,
+    binding_sha256: digest(the take's ACTUAL binding object)
+  }]
+}
+```
+
+The qualitative object has exactly:
+
+```text
+{
+  decision: "select", heard_complete: true,
+  identity: "pass", role_fit: "pass", pronunciation: "pass",
+  hard: {each current required trait: {verdict: "pass", note, trial: 1-based}},
+  reason: actual selection rationale, findings: actual qualitative hearing findings,
+  trials: [{trial: 1-based, start: actual seconds, end: actual seconds, note}],
+  residual_defects: [actual known remaining defects, or genuinely none],
+  quality_approval: false
+}
+```
+
+No `fit/range/clarity/naturalness/consistency` scores are accepted or generated
+for this path. Timing is evidence, not a score: every current source trial must
+have an ordered in-clip observation. Identity, pronunciation, role fit and all
+mandatory traits must have genuine passing findings; selection alone does not
+supply them. Preserve known defects verbatim in the decision's risks. A faithful
+structured record may be made from retained human statements and matching actual
+hearing evidence, but never fill a missing finding from inference, a prior
+nonmatching clip, or the mere fact of selection. Keep the originals as the
+receipt. Missing evidence needs an authentic supplement, not invented fields.
+An uncertain/conflicting finding remains a hold. Single-event roles retain the
+existing native event-count review path; v2 human selection does not replace it.
+
+Pass `--authorized-owner "$actual_owner"` in **both** the preview and attestation
+commands above (repeatable). The owner must differ from the admitting operator. A human-only partial packet
+with no rated role/pair review needs no invented `--authorized-reviewer`; once
+any rated review is supplied its genuine independent reviewer is required.
+The operator must authenticate the original owner statement, its selected clip
+and the supporting current findings before attesting. The v2 authorization
+explicitly records human authority separately from independent rated hearing.
+It is still the existing local trust boundary: hashes and an identity string
+cannot authenticate a human or remote session. A hand-written owner JSON file
+alone has no grant; a verifier must not attest an unverified/forged statement.
+The command cannot detect a malicious authorized operator making a false
+attestation. This is not remote identity authentication or a digital signature.
+
+### Adjusted delivery, truthful actual request
+
+A v2 take can add `delivery_revision: [delivery_object, ...]` with one native S3
+compiler delivery object per **existing trial, in the same order**. Each object
+uses the existing action/intensity/focus/effect contract (`{}` means plain).
+Python recompiles the unchanged reviewed trial words with the current locked
+pronunciation configuration. Only these delivery cues can differ. The take's
+`binding.compiled` must equal this actual revised compilation, while voice,
+request controls, language and S3 Free model remain exact. The original request
+receipt must substantiate that actual binding, not the obsolete planned string.
+No new synthesis occurs. An unrepresentable request, changed words/trial count,
+wrong voice, or unsupported control is held; do not recast it as the old plan.
+
+A revised take requires an exact human decision. An old planned role score is
+not reused for that changed delivery. Required ensemble/presentation pair hearing
+is still independently rated against the **actual exact clips**. Its target
+for a revised take must additionally contain `binding_sha256`; old pair evidence
+is reusable only if the actual clip and request are identical. Missing pair
+hearing, distinctness violations, duplicate audio and unapproved shared actors
+remain holds. Human selection does not auto-fill them.
+
+The selected record uses `authority: "verified-human-owner"`, `human_decision`,
+`quality_approval: false` and explicit `residual_defects`; it has no numerical
+`quality` or `score`. The take retains the actual binding. The existing immutable
+decision and admission remain linked from any subsequent Bible lock, including
+these residual risks. Partial results cannot yield an approval document. A
+complete casting result only emits the ordinary approval **input**; it does not
+run `approve-bible`, alter source/order/final review, approve a screenplay, or
+waive later listening/delivery gates. Nothing here certifies acoustic improvement.
+
+### Minimal private replay
+
+1. Preserve all current approved originals, packets, ledger and Bible. Work on a
+   private project copy with the same exact current preview. Confirm unchanged
+   previously admitted packets still replay.
+2. Create a new v2 packet referencing matching existing rated evidence for the
+   other roles and the owner-selected actual original/request/retained statement.
+   Add the actual delivery revision only if it recompiles exactly. Record real
+   qualitative findings and remaining defects; do not invent scores or evidence.
+3. Preview `casting-reuse` with the existing reviewer flags plus the genuine
+   `--authorized-owner`. Verify exact bindings and the new admission SHA. Only
+   after provenance verification attest that SHA. Expect zero new dispatches;
+   missing evidence must produce a hold, with no provider fallback.
+4. Check the selected human record and actual take binding, preserved defects,
+   unchanged other roles, and every required actual-clip ensemble comparison.
+   Try stale/mismatched copies: they must fail. Check the normal Bible gate
+   separately on the private copy; selection is not production acceptance.

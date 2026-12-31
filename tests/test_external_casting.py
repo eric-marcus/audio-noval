@@ -233,3 +233,185 @@ class ExternalCasting(unittest.TestCase):
         row['answer_pointer']='/nonexistent';self.save()
         self.cli('casting-reuse',*self.args(),status=1)
 
+
+    def human_packet(self, revised=False, pairs=False, existing=False):
+        from external_casting import binding
+        import s3_free
+        p=Project(self.config) if existing else self.prepare(pairs=pairs)
+        self.packet['schema_version']='external-casting/2'
+        self.packet['human_decisions']=[]
+        name='narrator';take=next(r for r in self.packet['takes'] if r['role']==name)
+        if revised:
+            deliveries=[{} for _ in self.plan['roles'][name]['trials']]
+            take['delivery_revision']=deliveries
+            take['binding']['compiled']='\n'.join(s3_free.segment(dict(text=t['text'],delivery=d),{})
+                for t,d in zip(self.plan['roles'][name]['trials'],deliveries))
+            path=self.root/take['request_receipt']['path']
+            write_json(path,dict(synthetic=True,binding=take['binding']))
+            take['request_receipt']=file_ref(p,path)
+        target=self.target(name,'selected')
+        target['binding_sha256']=digest(take['binding'])
+        answer=dict(decision='select',heard_complete=True,identity='pass',role_fit='pass',pronunciation='pass',
+            hard=read_json(self.root/self.packet['reviews'][0]['answer']['path'])['candidates'][0]['hard'],reason='Synthetic owner choice, not autonomous scores',findings='Synthetic complete hearing',
+            trials=read_json(self.root/self.packet['reviews'][0]['answer']['path'])['candidates'][0]['trials'],
+            residual_defects=['Synthetic known breath defect retained'],quality_approval=False)
+        write_json(self.root/'owner-answer.json',answer)
+        write_json(self.root/'owner-receipt.json',dict(synthetic=True,owner='fixture-owner',heard=take['audio']))
+        self.packet['human_decisions'].append(dict(owner='fixture-owner',session='fixture-owner-thread/turn',
+            receipt=file_ref(p,self.root/'owner-receipt.json'),answer=file_ref(p,self.root/'owner-answer.json'),targets=[target]))
+        self.packet['reviews']=[r for r in self.packet['reviews'] if r['targets'][0]['role']!=name]
+        self.save()
+        return p
+
+    def human_args(self):
+        return (*self.args(),'--authorized-owner','fixture-owner')
+
+    def admit_human(self,status=0):
+        preview=self.cli('casting-reuse',*self.human_args())
+        return self.cli('casting-reuse',*self.human_args(),'--approved-sha256',preview['metrics']['admission_sha256'],
+                        '--attest-verified',status=status)
+
+    def test_genuine_owner_choice_revised_delivery_no_scores_and_native_bible_gate(self):
+        p=self.human_packet(revised=True)
+        result=self.admit_human()
+        decision=read_json(self.root/result['artifacts']['casting_decision'])
+        selected=decision['selected']['narrator']
+        self.assertNotIn('quality',selected);self.assertNotIn('score',selected)
+        self.assertEqual(selected['authority'],'verified-human-owner')
+        self.assertEqual(selected['slot'],'selected')
+        self.assertFalse(selected['quality_approval'])
+        self.assertIn('Synthetic known breath defect retained',selected['risk'])
+        actual=read_json(self.root/selected['take']['path'])
+        self.assertEqual(actual['binding'],self.packet['takes'][0]['binding'])
+        self.assertNotEqual(actual['binding']['compiled'],self.plan['roles']['narrator']['compiled'])
+        self.assertEqual(result['metrics']['new_dispatches'],0)
+        self.assertNotEqual(read_json(__import__('preproduction').bible_path(p))['status'],'approved')
+        self.cli('approve-bible','--input',result['artifacts']['casting_approval'])
+        with Ledger(p).db() as db:self.assertEqual(db.execute('SELECT count(*) FROM events').fetchone()[0],0)
+        (self.root/'owner-receipt.json').write_text('{}')
+        from preproduction import approved_bible
+        with self.assertRaisesRegex(ValueError,'SHA changed'):approved_bible(Project(self.config))
+
+    def test_owner_scope_missing_forged_stale_and_request_mismatch_hold(self):
+        self.human_packet(revised=True);good=copy.deepcopy(self.packet)
+        self.cli('casting-reuse',*self.args(),status=1)
+        for mutate in (lambda d:d['human_decisions'][0].update(owner='impostor'),
+                       lambda d:d['human_decisions'][0]['targets'][0].update(binding_sha256='0'*64),
+                       lambda d:d['human_decisions'][0]['targets'][0].update(role_sha256='0'*64),
+                       lambda d:d['takes'][0]['binding'].update(compiled='Different source words'),
+                       lambda d:d['takes'][0].update(delivery_revision=[])):
+            self.packet=copy.deepcopy(good);mutate(self.packet);self.save()
+            self.cli('casting-reuse',*self.human_args(),status=1)
+        self.packet=good;self.save()
+        preview=self.cli('casting-reuse',*self.human_args())
+        from external_casting import inspect,Evidence
+        p=Project(self.config)
+        _,_,audit=inspect(p,self.plan_ref,file_ref(p,self.root/'external.json'),'fixture-authorized-operator',
+                          ['fixture-independent-hearer'],['fixture-owner'])
+        forged=casting.publish(p,'external-authorizations',dict(audit=audit,attestation=__import__('external_casting').attestation(audit['schema_version'])))
+        with self.assertRaisesRegex(ValueError,'operator authorization'):Evidence(p,forged)
+        (self.root/'owner-answer.json').write_text('{}')
+        self.cli('casting-reuse',*self.human_args(),'--approved-sha256',preview['metrics']['admission_sha256'],'--attest-verified',status=1)
+
+    def test_owner_selection_cannot_override_identity_pronunciation_or_required_hearing(self):
+        self.human_packet();row=self.packet['human_decisions'][0];path=self.root/row['answer']['path'];good=read_json(path)
+        for change in (lambda d:d.update(identity='uncertain'),lambda d:d.update(pronunciation='conflict'),
+                       lambda d:d.update(role_fit='uncertain'),lambda d:d.update(heard_complete=False),
+                       lambda d:d.update(quality_approval=True),lambda d:d['trials'].pop(),
+                       lambda d:d.update(fit=5)):
+            bad=copy.deepcopy(good);change(bad);write_json(path,bad)
+            row['answer']=file_ref(Project(self.config),path);self.save()
+            self.cli('casting-reuse',*self.human_args(),status=1)
+
+    def test_owner_choice_preserves_other_rated_roles_and_missing_pair_hold(self):
+        self.human_packet();result=self.admit_human()
+        decision=read_json(self.root/result['artifacts']['casting_decision'])
+        self.assertIn('score',decision['selected']['keeper'])
+        self.assertNotIn('authority',decision['selected']['keeper'])
+        self.packet['reviews']=[];self.save()
+        held=self.admit_human(status=3)
+        self.assertNotIn('casting_approval',held['artifacts'])
+
+    def test_human_revised_take_needs_current_actual_ensemble_evidence(self):
+        p=self.human_packet(revised=True,pairs=True)
+        held=self.admit_human(status=3)
+        self.assertNotIn('casting_approval',held['artifacts'])
+        self.assertTrue(any('ensemble' in v for v in held['metrics']['unresolved'].values()))
+        names=self.plan['role_order']
+        for i,name in enumerate(names):
+            for other in names[:i]:
+                if sorted((name,other)) not in self.plan['co_scene_pairs']:continue
+                targets=[self.target(name,'left'),self.target(other,'right')]
+                for t in targets:
+                    take=next(r for r in self.packet['takes'] if r['role']==t['role'])
+                    if 'delivery_revision' in take:t['binding_sha256']=digest(take['binding'])
+                self.review(self.packet,'pair',targets,dict(distinctness=4,reason='Synthetic actual-clip ensemble evidence',
+                    observations=[dict(slot=s,start=0,end=.5,note='Synthetic observed pair') for s in ('left','right')]),name+'-'+other)
+        self.save();self.assertTrue(self.admit_human()['metrics']['complete'])
+        for r in self.packet['reviews']:
+            for t in r['targets']:
+                if 'binding_sha256' in t:
+                    t.pop('binding_sha256');self.save()
+                    self.cli('casting-reuse',*self.human_args(),status=1)
+                    return
+        self.fail('fixture did not include actual revised pair binding')
+
+    def test_unchanged_previous_admission_survives_separate_human_packet(self):
+        p=self.prepare()
+        write_json(self.root/'prior-external.json',self.packet)
+        prior=list(self.args());prior[3]='prior-external.json'
+        preview=self.cli('casting-reuse',*prior)
+        old=self.cli('casting-reuse',*prior,'--approved-sha256',preview['metrics']['admission_sha256'],'--attest-verified')
+        self.human_packet(existing=True)
+        self.assertTrue(self.admit_human()['metrics']['complete'])
+        from external_casting import validate_approval
+        document=read_json(self.root/old['artifacts']['casting_approval'])
+        self.assertEqual(validate_approval(p,document),document['casting_decision'])
+
+    def test_human_owner_cannot_self_attest_or_rebind_actual_clip(self):
+        self.human_packet();good=copy.deepcopy(self.packet)
+        args=list(self.human_args());args[5]='fixture-owner'
+        self.cli('casting-reuse',*args,status=1)
+        for change in (lambda d:d['human_decisions'][0]['targets'][0].update(audio_sha256='0'*64),
+                       lambda d:d['human_decisions'][0]['targets'][0].update(voice='not-a-candidate'),
+                       lambda d:d['takes'][0]['binding'].update(language='other'),
+                       lambda d:d['takes'][0]['binding'].update(tts_model='paid-model'),
+                       lambda d:d['takes'][0]['binding']['request'].update(normalize=False)):
+            self.packet=copy.deepcopy(good);change(self.packet);self.save()
+            self.cli('casting-reuse',*self.human_args(),status=1)
+
+    def test_human_only_partial_packet_does_not_need_invented_independent_reviewer(self):
+        self.human_packet();self.packet['reviews']=[];self.save()
+        args=(*self.args()[:-2],'--authorized-owner','fixture-owner')
+        preview=self.cli('casting-reuse',*args)
+        result=self.cli('casting-reuse',*args,'--approved-sha256',preview['metrics']['admission_sha256'],'--attest-verified',status=3)
+        decision=read_json(self.root/result['artifacts']['casting_decision'])
+        self.assertEqual(set(decision['selected']),{'narrator'})
+        self.assertNotIn('casting_approval',result['artifacts'])
+
+    def test_owner_decision_is_not_an_invented_replacement_numeric_score(self):
+        self.prepare()
+        row=self.packet['reviews'][0];path=self.root/row['answer']['path'];low=read_json(path)
+        low['candidates'][0]['naturalness']=1
+        write_json(path,low);row['answer']=file_ref(Project(self.config),path);self.save()
+        legacy=self.admit(status=3)
+        self.assertNotIn('casting_approval',legacy['artifacts'])
+        self.human_packet(existing=True)
+        result=self.admit_human()
+        choice=read_json(self.root/result['artifacts']['casting_decision'])['selected']['narrator']
+        self.assertNotIn('quality',choice)
+        self.assertFalse(choice['quality_approval'])
+        self.assertTrue(choice['residual_defects'])
+        # A hard requirement, unlike an overridden numerical ranking, stays held.
+        row=self.packet['human_decisions'][0];path=self.root/row['answer']['path'];value=read_json(path)
+        self.assertTrue(value['hard'])
+        next(iter(value['hard'].values()))['verdict']='conflict'
+        write_json(path,value);row['answer']=file_ref(Project(self.config),path);self.save()
+        self.cli('casting-reuse',*self.human_args(),status=1)
+
+    def test_source_change_invalidates_human_admission_preview(self):
+        self.human_packet(revised=True)
+        preview=self.cli('casting-reuse',*self.human_args())
+        (self.root/'sources/arrival.txt').write_text('Changed synthetic source.\n')
+        result=self.cli('casting-reuse',*self.human_args(),'--approved-sha256',preview['metrics']['admission_sha256'],'--attest-verified',status=1)
+        self.assertNotIn('casting_approval',result['artifacts'])

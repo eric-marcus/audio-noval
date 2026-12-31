@@ -796,6 +796,8 @@ def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
             continue
         first=3 if role['tier']=='core' else 2
         groups=[role['candidates'][i:i+first] for i in range(0,len(role['candidates']),first)]
+        human=external.human_choice(name) if external is not None else None
+        if human:groups=[[human]]
         try:
             for group in groups:
                 # Blind ordering does not disclose ranking or voice identifiers.
@@ -809,7 +811,7 @@ def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
                     if external is None and read_only and load_cached(project,_take_task(batch,name,role,voice,plan)) is None:
                         raise ValueError('missing actual audition during approval replay')
                     ref,take=external.take(name,voice) if external is not None else make_take(project,ledger,plan,batch,name,voice)
-                    slot=f'candidate-{i:02}'
+                    slot='selected' if human else f'candidate-{i:02}'
                     round_rows.append((slot,take))
                     references[slot]=ref
                 if not round_rows:
@@ -819,13 +821,18 @@ def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
                 if external is None and read_only and load_cached(project,_judgment_task(batch,plan['model'],prompt,take_records)) is None:
                     raise ValueError('missing actual audio review during approval replay')
                 validate=lambda answer:validate_scores(plan,name,round_rows,answer)
-                ref,scores=(external.judge(name,prompt,take_records,validate) if external is not None else
-                            judge(project,ledger,batch,plan['model'],name,prompt,take_records,validate,engine=plan['engine']))
-                info['rounds'].append({'takes':references,'score':ref})
+                if human:
+                    ref,verdict=external.human_judgment(name)
+                    scores={round_rows[0][0]:verdict}
+                else:
+                    ref,scores=(external.judge(name,prompt,take_records,validate) if external is not None else
+                                judge(project,ledger,batch,plan['model'],name,prompt,take_records,validate,engine=plan['engine']))
+                info['rounds'].append({'takes':references,'human_decision' if human else 'score':ref})
                 ranked=[]
                 for slot,take in round_rows:
                     row=scores[slot]
-                    quality=candidate_quality(row,role)
+                    # Zero is only an internal singleton ordering key, never a rating.
+                    quality=0 if human else candidate_quality(row,role)
                     if quality is None:
                         info['rejected'].append({'voice':take['voice'],'reason':'identity, required vocal trait or quality floor not met','score':ref,'slot':slot})
                     elif conflicts(name,used_audio.get(take['audio']['sha256'],[])):
@@ -866,7 +873,7 @@ def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
                     if role['limited_source']:
                         risk.append('one distinct source excerpt; alternate delivery is not multiple representative lines')
                     if role.get('audition_scope')=='single_event':risk.append('one approved audible event only; no range, consistency or identity-continuity assessment')
-                    if min(row[k] for k in dimensions(role))==3:
+                    if not human and min(row[k] for k in dimensions(role))==3:
                         risk.append('one or more quality dimensions only meet minimum')
                     if take['voice'] in used:
                         from voice_stages import same_character
@@ -877,6 +884,13 @@ def execute_plan(project,plan_ref,plan,*,read_only=False,external=None):
                                     'voice reused only for non-overlapping supporting roles')
                     selected[name]={'voice':take['voice'],'take':references[slot],'score':ref,'slot':slot,'quality':quality,
                                     'rationale':row['reason'],'risk':risk}
+                    if human:
+                        choice=selected[name]
+                        choice.pop('score');choice.pop('quality')
+                        choice.update(authority='verified-human-owner',human_decision=ref,quality_approval=False,
+                                      residual_defects=row['residual_defects'])
+                        choice['risk'].extend(row['residual_defects'])
+                        choice['risk'].append('human voice selection only; no blanket quality or final production approval')
                     used.setdefault(take['voice'],[]).append(name); used_audio.setdefault(take['audio']['sha256'],[]).append(name)
                     break
                 if name in selected:

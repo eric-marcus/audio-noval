@@ -748,7 +748,8 @@ def main(argv=None):
     reuse.add_argument('--plan',required=True,help='current native casting preview relative to project')
     reuse.add_argument('--input',required=True,help='private external evidence packet relative to project')
     reuse.add_argument('--verifier',required=True,help='authorized operator who actually verified original provenance')
-    reuse.add_argument('--authorized-reviewer',required=True,action='append',help='explicitly authorized independent hearing identity; repeatable')
+    reuse.add_argument('--authorized-reviewer',action='append',default=[],help='explicitly authorized independent hearing identity; repeatable')
+    reuse.add_argument('--authorized-owner',action='append',default=[],help='genuine human decision authority verified by a distinct operator; repeatable')
     reuse.add_argument('--approved-sha256',help='exact inspected admission SHA, not plan SHA')
     reuse.add_argument('--attest-verified',action='store_true',help='attest genuine originals, independent hearing and accurate provenance')
     for name in ("casting-plan", "casting-audition", "casting-score", "casting-select"):
