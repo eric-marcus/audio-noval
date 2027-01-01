@@ -1,6 +1,8 @@
 """Local ASR command contract and a whisper.cpp adapter for preinstalled models."""
 
 import argparse
+import array
+import wave
 import json
 import math
 import os
@@ -158,6 +160,8 @@ class _Parser(argparse.ArgumentParser):
 
 def _parser():
     parser = _Parser(description="Transcribe a WAV file using a local whisper.cpp model", allow_abbrev=False)
+    parser.add_argument("--engine", choices=("whisper", "tinyasr"), default="whisper")
+    parser.add_argument("--vad", type=Path)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--binary", default="whisper-cli")
     parser.add_argument("--language", default="auto")
@@ -195,12 +199,40 @@ def identify_adapter(command):
             return None
         paths = {"adapter": Path(argv[1]).absolute(), "binary": Path(binary).absolute(),
                  "model": args.model.absolute()}
+        if args.engine == "tinyasr":
+            if not args.vad or args.language != "zh" or args.binary == "whisper-cli":
+                raise ValueError("missing TinyASR runner, Mandarin or VAD")
+            paths["vad"] = args.vad.absolute()
         assets = {path: _file_stamp(path) for path in paths.values()}
         fields = {name + "_sha256": file_sha256(path) for name, path in paths.items()}
     except (ValueError, OSError):
         return None
     verify_assets(assets)
+    if args.engine == "tinyasr":
+        fields.update(engine="tinyasr", beam=4, mode="full-context")
     return {"version": CACHE_VERSION, "language": args.language, "threads": args.threads, **fields}, assets
+
+
+def tinyasr(args):
+    """Trusted local runner ABI. No shell, no provider, no inferred confidence."""
+    if args.language != "zh" or args.binary == "whisper-cli" or not args.vad or not args.vad.is_file():
+        raise ValueError("Mandarin runner and VAD required")
+    with wave.open(str(args.audio), "rb") as source:
+        if source.getparams()[:3] != (1, 2, 16000):
+            raise ValueError("expected mono 16k PCM16")
+        samples = array.array("h", source.readframes(source.getnframes()))
+        if len(samples) != source.getnframes() or not samples:
+            raise ValueError("incomplete input")
+    if sys.byteorder != "little":
+        samples.byteswap()
+    pcm = array.array("f", (value / 32768 for value in samples))
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    command = [args.binary, "--model", str(args.model.resolve()), "--vad", str(args.vad.resolve()),
+               "--language", "zh", "--beam", "4", "--threads", str(args.threads), "--full-context"]
+    result = subprocess.run(command, input=pcm.tobytes(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            timeout=ASR_TIMEOUT - 5, check=True)
+    return validated_transcript(json.loads(result.stdout))["text"]
 
 
 def main():
@@ -212,6 +244,9 @@ def main():
     except ValueError as exc:
         argparse.ArgumentParser.error(parser, str(exc))
     try:
+        if args.engine == "tinyasr":
+            print(json.dumps({"text": tinyasr(args)}, ensure_ascii=False))
+            return
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "transcript"
             subprocess.run([args.binary, "-m", str(args.model.resolve()), "-f", str(args.audio.resolve()),
@@ -220,8 +255,8 @@ def main():
             value = json.loads(output.with_suffix(".json").read_bytes())
             lines = value["transcription"]
             transcript = " ".join(segment["text"].strip() for segment in lines)
-    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
-        parser.exit(1, "whisper.cpp could not produce a local transcript\n")
+    except (OSError, wave.Error, EOFError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
+        parser.exit(1, "Local ASR could not produce a local transcript\n")
     print(json.dumps({"text": transcript}, ensure_ascii=False))
 
 

@@ -794,6 +794,7 @@ def main(argv=None):
         cmd.add_argument("--asr-command", help="JSON argv for a trusted local ASR command")
         cmd.add_argument("--gemini-seconds", type=int, default=0, help="opt-in audio input budget, default off")
         if name == "machine-qc":
+            cmd.add_argument("--dots-review", help="opt in to scene listening with exact mix SHA and seconds (JSON)")
             cmd.add_argument("--codex-review", help="record text-only dispositions for this run, without reassessment")
             cmd.add_argument("--full-review-audio-sha256", help="explicitly authorize full review of this exact mix")
             cmd.add_argument("--chapter", required=True)

@@ -44,14 +44,14 @@ def render(project, chapter, plan_sha, *, redo=None, select=None, scope=None, re
     return result
 
 
-def evaluate(project, chapter, directory, asr, seconds, reserve=None, *, full_sha=None, technical_only=False):
+def evaluate(project, chapter, directory, asr, seconds, reserve=None, *, full_sha=None, technical_only=False, dots=None):
     from machine_quality import assess
     from audiobook import check
     plan = read_json(project.plan_path(chapter))
     check(project, chapter, plan)
     focus = [] if technical_only else focus_runs(plan, read_json(directory / "run.json"))
     report = assess(project, chapter, directory, asr_command=asr, gemini_seconds=seconds,
-                    focus=focus, reserve_seconds=reserve, full_sha=full_sha)
+                    focus=focus, reserve_seconds=reserve, full_sha=full_sha, **({"dots": dots} if dots is not None else {}))
     path = directory / "machine-reviews" / f"{uuid.uuid4().hex}.json"
     write_json(path, report)
     ref = file_ref(project, path)
@@ -468,10 +468,15 @@ def operate(project, chapter, args, result):
         directory = local_path(project.root, args.run_dir)
         if not directory.is_relative_to(project.plan_path(chapter).parent / "renders"):
             raise ValueError("machine QC requires this chapter's render")
+        dots = getattr(args, "dots_review", None)
+        if dots is not None:
+            dots = json.loads(dots)
+            if not isinstance(dots, dict) or args.codex_review or args.gemini_seconds or args.full_review_audio_sha256:
+                raise ValueError("Dots requires a separate scoped machine-qc request")
         if getattr(args, "codex_review", None):
             from intent_review import record
             return record(project, chapter, directory, args, result)
-        report, ref = evaluate(project, chapter, directory, asr, args.gemini_seconds, full_sha=args.full_review_audio_sha256)
+        report, ref = evaluate(project, chapter, directory, asr, args.gemini_seconds, full_sha=args.full_review_audio_sha256, dots=dots)
         result["metrics"]["machine_report_sha256"] = ref["sha256"]
         result["artifacts"]["machine_review"] = ref["path"]
         result["metrics"].update(technical_status=report["technical_status"], artistic_status="pending",

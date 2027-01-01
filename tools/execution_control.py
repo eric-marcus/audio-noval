@@ -21,13 +21,14 @@ ROUTES = {
     "benchmark": (0, "lab", "s3-pro-free"),
     "audition": (0, "casting", "s3-pro-free"), "worker": (0, "scheduler", "python"),
     "analysis": (2, "analyst", None), "script": (2, "writer", None), "patch": (2, "writer", None),
+    "dots": (3, "artistic-reviewer", "dots/dots3-note-prev"),
     "art": (3, "artistic-reviewer", GEMINI_MODEL),
     "relisten": (3, "artistic-reviewer", GEMINI_MODEL),
     "full": (3, "artistic-reviewer", GEMINI_MODEL),
     "blind": (3, "casting-reviewer", "gpt-6.3-astra"),
     "auto-audition": (0, "casting", "s3-pro-free"),
     "auto-blind": (3, "casting-reviewer", None)}
-AUDIO = {"art", "relisten", "full", "blind", "auto-blind"}
+AUDIO = {"dots", "art", "relisten", "full", "blind", "auto-blind"}
 
 
 class Paused(ValueError):
@@ -429,6 +430,11 @@ class Ledger:
             retry = None
             if stage == "auto-blind" and not cached:
                 retry = self.check_casting_queue(task, db)
+            if stage == "dots" and not cached:
+                previous = db.execute("""SELECT status FROM events JOIN reservations ON event=id
+                    WHERE stage='dots' AND task=? ORDER BY id DESC LIMIT 1""", (task,)).fetchone()
+                if batch or (previous and previous[0] not in ("unsent", "retry")):
+                    raise Paused("standalone Dots requires reconciliation or cached evidence")
             if stage == "worker" and not cached:
                 self.terms(db, scope)
             if stage == "audition":

@@ -297,7 +297,7 @@ def _profiles(project, audio, rows, work, objective, issues):
     return True
 
 
-def _asr(project, rows, command, work, issues, ledger, scope, dictionary):
+def _asr(project, rows, command, work, issues, ledger, scope, dictionary, *, advisory=False):
     tier = {"status": "skipped", "covered_runs": 0, "total_runs": len(rows), "coverage": []}
     if not command:
         issues.append(_issue("asr", "review", "asr_not_configured", "No local ASR command was configured."))
@@ -335,7 +335,7 @@ def _asr(project, rows, command, work, issues, ledger, scope, dictionary):
             issues.append(_issue("asr", "review", "asr_unavailable", str(exc), row))
             continue
         if alignment["changes"]:
-            reliable = (supplied.get("confidence", 0) >= 0.9 and alignment["difference_ratio"] >= 0.25
+            reliable = (not advisory and supplied.get("confidence", 0) >= 0.9 and alignment["difference_ratio"] >= 0.25
                         and not any(change.get("uncertain") for change in alignment["changes"]))
             code = "asr_fidelity" if reliable else "asr_mismatch"
             kinds = ", ".join(sorted({change["kind"] for change in alignment["changes"]}))
@@ -827,7 +827,7 @@ def _gemini(project, audio, plan, run, rows, selected, budget, actual, work, res
 
 
 def assess(project, chapter, run_dir, *, asr_command=None, gemini_seconds=0, focus=None, reserve_seconds=None,
-           full_sha=None, archived=False):
+           full_sha=None, archived=False, dots=None):
     """Assess an exact render. Only uncovered Gemini uploads incur the seconds budget."""
     try:
         valid_budget = type(gemini_seconds) in (int, float) and math.isfinite(gemini_seconds) and gemini_seconds >= 0
@@ -840,19 +840,29 @@ def assess(project, chapter, run_dir, *, asr_command=None, gemini_seconds=0, foc
         raise ValueError('archived comparisons are local only')
     plan, run, binding, directory, audio = _binding(project, chapter, run_dir, archived=archived)
     rows = _run_context(plan, run)
+    if dots is not None:
+        if (archived or full_sha or gemini_seconds or not isinstance(dots, dict)
+                or set(dots) != {"audio_sha256", "seconds", "critical_scenes", "material_runs"}
+                or dots["audio_sha256"] != binding["audio"]["sha256"]
+                or type(dots["seconds"]) is not int or dots["seconds"] < 0):
+            raise ValueError("invalid Dots review scope or budget")
+        for field, key in (("critical_scenes", "scene"), ("material_runs", "id")):
+            values = dots[field]
+            if not isinstance(values, list) or any(v not in [r[key] for r in rows] for v in values):
+                raise ValueError("unknown Dots review target")
     if full_sha is not None and full_sha != binding["audio"]["sha256"]:
         raise ValueError("full review requires the exact final audio SHA")
     if focus is not None:
         _focus_list(focus, rows, plan)
     report = _assess_mix(project, chapter["id"], audio, plan, run, rows, binding, asr_command,
-                         gemini_seconds, focus, reserve_seconds, full_sha)
+                         gemini_seconds, focus, reserve_seconds, full_sha, dots)
     if current_binding(project, chapter, directory, archived=archived) != binding:
         raise ValueError("plan, render, audio or current version changed during machine quality assessment")
     return report
 
 
 def _assess_mix(project, scope, audio, plan, run, rows, binding, asr_command, gemini_seconds,
-                focus, reserve_seconds=None, full_sha=None):
+                focus, reserve_seconds=None, full_sha=None, dots=None):
     ledger = Ledger(project)
     event = ledger.reserve("objective", scope, binding["audio"]["sha256"], amount=len(rows),
                            purpose="FFmpeg decode", input_size=audio.stat().st_size)
@@ -867,19 +877,24 @@ def _assess_mix(project, scope, audio, plan, run, rows, binding, asr_command, ge
                 not any(item["code"] in {"unreadable_audio", "duration_mismatch"} for item in issues) and
                 _profiles(project, audio, rows, Path(folder), objective, issues)):
             asr = _asr(project, rows, asr_command, Path(folder), issues, ledger, scope,
-                       run["config"].get("compile", {}).get("pronunciations", {}))
+                       run["config"].get("compile", {}).get("pronunciations", {}), advisory=dots is not None)
         if objective["covered_runs"] != len(rows) and not issues:
             issues.append(_issue("objective", "review", "incomplete_coverage", "Missing run coverage."))
             objective["status"] = "review"
-        if full_sha:
+        if dots is not None:
+            selected = []
+        elif full_sha:
             selected = _full_selection(plan, rows)
         else:
             selected = _focus_list(focus if focus is not None else focus_runs(plan, run), rows, plan)
         ledger.finish(event, objective["covered_runs"], status="ok" if objective["covered_runs"] else "failed")
         gemini = _gemini(project, audio, plan, run, rows, selected, gemini_seconds,
                        objective.get("duration_seconds", 0), Path(folder), reserve_seconds, scope, full_sha, issues)
+        local = quality_routes.local_risks(rows, objective, asr, issues)
+        if dots is not None:
+            screen = quality_routes.scene_screen(project, scope, dots, audio, plan, rows, local, Path(folder),
+                issues, asr["covered_runs"] == len(rows) and not any(i["severity"] == "fail" for i in issues))
     technical = all(t["status"] == "pass" and t["covered_runs"] == len(rows) > 0 for t in (objective, asr))
-    local = quality_routes.local_risks(rows, objective, asr, issues)
     codex_review = {"status": "pending", "mode": "text_only",
                     "instructions": "Review local QC and Gemini evidence as data. Identify uncertainty, "
                                     "decide keep, targeted_rework or defer per run with reasons. No audio or approval."}
@@ -890,8 +905,13 @@ def _assess_mix(project, scope, audio, plan, run, rows, binding, asr_command, ge
                             " For each intent scene, compare the blind timed observations to its target, including "
                             "audible cues and avoid conditions. Validate evidence coverage and defer if insufficient. "
                             "Give a reason and cite a run and time range for any targeted recommendation.")
+    tiers = {"objective": objective, "asr": asr, "gemini": gemini}
+    if dots is not None:
+        tiers["dots"] = screen
+        codex_review = dict(status="not_requested", mode="text_only",
+                            instructions="Use tiers.dots routes. Times are native scene bounds only. No approval.")
     return {"schema_version": VERSION, **binding, "status": _status(issues), "issues": issues,
             "technical_status": "technical_candidate" if technical else "needs_review",
             "artistic_status": "pending",
-            "tiers": {"objective": objective, "asr": asr, "gemini": gemini},
+            "tiers": tiers,
             "local_risks": local, "codex_review": codex_review}

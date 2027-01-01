@@ -104,3 +104,66 @@ def intent_reviews(plan, rows, gemini, local):
             review["evidence_limit"] = window["detail"]
         reviews.append(review)
     return reviews
+
+
+def scene_screen(project, scope, policy, audio, plan, rows, local, work, issues, ready):
+    """One complete scene per request. Only native mix bounds locate the evidence."""
+    import audio_measurements
+    import dots_audio
+
+    tier = dict(model=dots_audio.MODEL, policy=policy, timing="native_scene_bounds_only",
+                budget_seconds=policy["seconds"], charged_seconds=0,
+                coverage=[], astra_queue=[], status="blocked")
+    if not ready:
+        return tier
+    for scene in plan["scenes"]:
+        sid = scene["id"]
+        members = [r for r in rows if r["scene"] == sid]
+        ids = [r["id"] for r in members]
+        start = members[0]["start"]
+        end = members[-1]["start"] + members[-1]["duration"]
+        arc = scene.get("performance", {})
+        entry = dict(scene_id=sid, run_ids=ids, start=start, end=end,
+                     local_codes=sorted({r["code"] for r in local if r["run_id"] in [None, *ids]}))
+        reasons = []
+        if sid in policy["critical_scenes"] or arc.get("beat") == "climax":
+            reasons.append("critical_scene")
+        if set(ids).intersection(policy["material_runs"]):
+            reasons.append("material_risk")
+        if reasons:
+            entry["status"] = "direct_review"
+        elif end - start > 60:
+            entry["status"] = "context_limit"
+        elif tier.get("paused"):
+            entry["status"] = "pending"
+        else:
+            clip = work / "scene.wav"
+            try:
+                seconds = audio_measurements.extract(audio, clip, start, end)
+            except audio_measurements.AudioError:
+                entry["status"] = "extraction_hold"
+            else:
+                context = dict(id=sid, lines=[s["text"] for s in scene["segments"]], intent=arc)
+                entry.update(dots_audio.listen(project, scope, context, clip, seconds,
+                                               policy["seconds"] - tier["charged_seconds"]))
+                tier["charged_seconds"] += entry["charged_seconds"]
+            if entry["status"] != "observed":
+                tier["paused"] = entry["status"]
+            elif entry["observation"]["verdict"] == "major":
+                reasons.append("major_defect")
+        if reasons:
+            tier["astra_queue"].append(dict(scene_id=sid, run_ids=ids, start=start, end=end, reasons=reasons))
+            route = "astra"
+        elif entry["status"] != "observed":
+            route = "hold"
+        elif entry["local_codes"] or entry["observation"]["verdict"] != "clear":
+            route = "verify_evidence"
+        else:
+            route = "routine"
+        entry["route"] = route
+        tier["coverage"].append(entry)
+        if route != "routine":
+            issues.append(dict(tier="dots", severity="review", code=route, reason=entry["status"],
+                               run_id=ids[0], start=start, end=end, retryable=False))
+    tier["status"] = "review" if any(e["route"] != "routine" for e in tier["coverage"]) else "pass"
+    return tier
