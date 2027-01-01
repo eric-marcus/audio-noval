@@ -128,7 +128,10 @@ def check(project, chapter, plan, *, checkpoint_window=None):
     plan_runs(plan, options)
     _, source = project.source(chapter)
     from source_ingest import spoken_source
-    source = spoken_source(source, chapter.get("source_title_line"))
+    if "joint_writer" in plan:
+        from local_writer import spoken_source as joint_source
+        source=joint_source(project,chapter,plan)
+    else:source = spoken_source(source, chapter.get("source_title_line"))
     errors = repeated_beyond_source(plan, source)
     # Fidelity checks are deterministic. They do not certify dialogue meaning
     # or missing lines, which remain part of human review.
@@ -267,9 +270,16 @@ def operate(args, project, chapter, result):
                                         prompt=output_artifact(project, directory / "prompt.txt"))
             result["metrics"].update(packet["metrics"], omitted=packet["omitted"])
         return
+    if chapter and (args.command in ('generate','import-plan') or args.command=='analyze' and getattr(args,'stage',None) in ('order','review','accept')):
+        from local_writer import legacy_write_guard
+        legacy_write_guard(project,chapter)
     if args.command in ("index-sources", "analyze", "summarize-volume", "summarize-range", "build-bible", "outline-review", "approve-bible"):
         from preproduction import operate as prepare
         prepare(project, args, result)
+        return
+    if args.command == "writer":
+        from local_writer import operate as joint_operate
+        joint_operate(project,chapter,args,result)
         return
     if args.command == "inspect":
         result["metrics"] = {"chapters": len(project.data["chapters"]),
@@ -984,6 +994,14 @@ def main(argv=None):
             cmd.add_argument("--input", required=True, help="human-reviewed Casting v1 JSON")
         else:
             cmd.add_argument("--force", action="store_true")
+    joint = sub.add_parser('writer',help='default-off native joint/2 writer, review and materialization; no provider calls')
+    joint.add_argument('--project',required=True,type=Path)
+    joint.add_argument('--chapter',required=True)
+    joint.add_argument('--action',required=True,choices=('prepare','task','submit','review-task','review','materialize','rebase','status'))
+    for field in ('packet','candidate','task','input','previous-review','targets','performers','author','ledger-task'):
+        joint.add_argument('--'+field)
+    joint.add_argument('--attest-manual',action='store_true',help='authentic manual response provenance, never fabricated model receipt')
+    joint.add_argument('--force',action='store_true')
     args = parser.parse_args(argv)
     result = {"schema_version": "1.0", "operation": args.command, "status": "ok", "project_id": None,
               "chapter_id": getattr(args, "chapter", None), "artifacts": {}, "metrics": {}, "errors": []}

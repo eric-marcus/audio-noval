@@ -1,0 +1,218 @@
+[
+  {
+    "id": "ordinary-plain",
+    "family": "ordinary",
+    "style": "plain",
+    "source": "keeper and traveler stood by the gate.\nkeeper said, \"Please wait.\"\ntraveler replied, \"All right.\"",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "ordinary-formal",
+    "family": "ordinary",
+    "style": "formal",
+    "source": "keeper 与 traveler 相对而立。\nkeeper 说道：“且慢。”\ntraveler 答道：“好。”",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "ordinary-nonlinear",
+    "family": "ordinary",
+    "style": "nonlinear",
+    "source": "In that memory, keeper and traveler each silently thought in turn.\nkeeper 想：“等一等。”\ntraveler 想：“此刻可以走了。”",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "inner"
+  },
+  {
+    "id": "performer_label-plain",
+    "family": "performer_label",
+    "style": "plain",
+    "source": "A visitor and a traveler stood by the gate.\nThe visitor said, \"Please wait.\"\nThe traveler replied, \"All right.\"\nLater, the badge read keeper.",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "performer_label-formal",
+    "family": "performer_label",
+    "style": "formal",
+    "source": "一名行旅与候者立在门前。\n行旅说道：“且慢。”\n候者答道：“好。”\nLater, the badge read keeper.",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "performer_label-nonlinear",
+    "family": "performer_label",
+    "style": "nonlinear",
+    "source": "The remembered visitor and listener waited.\nThe visitor said, “等一等。”\nThe listener replied, “此刻可以走了。”\nLater, the badge read keeper.",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "local_audience-plain",
+    "family": "local_audience",
+    "style": "plain",
+    "source": "A visitor faced the named listener Listener.\nThe visitor addressed Listener, \"Please wait.\"\nListener replied, \"All right.\"",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "local_audience-formal",
+    "family": "local_audience",
+    "style": "formal",
+    "source": "一名行旅与 Listener 相对而立。\n行旅对 Listener 说道：“且慢。”\nListener 答道：“好。”",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "local_audience-nonlinear",
+    "family": "local_audience",
+    "style": "nonlinear",
+    "source": "In that memory, a visitor faced Listener.\nThe visitor addressed Listener, “等一等。”\nListener replied, “此刻可以走了。”",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "postposed_report-plain",
+    "family": "postposed_report",
+    "style": "plain",
+    "source": "\"Please wait.\"\nThe visitor said, then set down the lamp.\n\"All right.\"\nThe listener replied.",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "postposed_report-formal",
+    "family": "postposed_report",
+    "style": "formal",
+    "source": "“且慢。”\n坐在门边的行旅缓缓说道，随后放下灯。\n“好。”\n一旁的候者答道。",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "postposed_report-nonlinear",
+    "family": "postposed_report",
+    "style": "nonlinear",
+    "source": "The manuscript records two historical voices, not present address.\n“等一等。”\nThe record identifies that first old voice as the visitor speaking.\n“此刻可以走了。”\nThe record identifies that reply as the old listener speaking.",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "reported"
+  },
+  {
+    "id": "transferable_title-plain",
+    "family": "transferable_title",
+    "style": "plain",
+    "source": "The former warden faced the current warden.\nThe former warden said, \"Please wait.\"\nThe current warden replied, \"All right.\"",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "transferable_title-formal",
+    "family": "transferable_title",
+    "style": "formal",
+    "source": "前任总管与新任总管相对而坐。\n前任总管说道：“且慢。”\n新任总管答道：“好。”",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "transferable_title-nonlinear",
+    "family": "transferable_title",
+    "style": "nonlinear",
+    "source": "The scene returns to the former holder meeting the new title holder.\nThe former holder said, “等一等。”\nThe new holder replied, “此刻可以走了。”",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "event_return-plain",
+    "family": "event_return",
+    "style": "plain",
+    "source": "keeper and traveler stood by the gate.\nkeeper said, \"Please wait.\"\nkeeper repeated, \"Please wait.\"",
+    "same_actor": true,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "event_return-formal",
+    "family": "event_return",
+    "style": "formal",
+    "source": "keeper 与 traveler 相对而立。\nkeeper 说道：“且慢。”\nkeeper 重复说道：“且慢。”",
+    "same_actor": true,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "event_return-nonlinear",
+    "family": "event_return",
+    "style": "nonlinear",
+    "source": "Memory returned to keeper and traveler at the gate.\nkeeper 说道：“等一等。”\nkeeper 重复说道：“等一等。”",
+    "same_actor": true,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "editorial_layout-plain",
+    "family": "editorial_layout",
+    "style": "plain",
+    "source": "keeper and traveler stood by the gate.\nkeeper said, \"Please wait.\"\ntraveler replied, \"All right.\"\nNOTICE: a delayed update, thank you.\n——\n(本章完)",
+    "same_actor": false,
+    "editorial": true,
+    "mode": "dialogue"
+  },
+  {
+    "id": "editorial_layout-formal",
+    "family": "editorial_layout",
+    "style": "formal",
+    "source": "keeper 与 traveler 相对而立。\nkeeper 说道：“且慢。”\ntraveler 答道：“好。”\nNOTICE: a delayed update, thank you.\n——\n(本章完)",
+    "same_actor": false,
+    "editorial": true,
+    "mode": "dialogue"
+  },
+  {
+    "id": "editorial_layout-nonlinear",
+    "family": "editorial_layout",
+    "style": "nonlinear",
+    "source": "Memory returned to keeper and traveler at the gate.\nkeeper 说道：“等一等。”\ntraveler 答道：“此刻可以走了。”\nNOTICE: a delayed update, thank you.\n——\n(本章完)",
+    "same_actor": false,
+    "editorial": true,
+    "mode": "dialogue"
+  },
+  {
+    "id": "partial_repair-plain",
+    "family": "partial_repair",
+    "style": "plain",
+    "source": "keeper and traveler stood by the gate.\nkeeper said, \"Please wait.\"\ntraveler replied, \"All right.\"",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "partial_repair-formal",
+    "family": "partial_repair",
+    "style": "formal",
+    "source": "keeper 与 traveler 相对而立。\nkeeper 说道：“且慢。”\ntraveler 答道：“好。”",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  },
+  {
+    "id": "partial_repair-nonlinear",
+    "family": "partial_repair",
+    "style": "nonlinear",
+    "source": "Memory returned to keeper and traveler at the gate.\nkeeper 说道：“等一等。”\ntraveler 答道：“此刻可以走了。”",
+    "same_actor": false,
+    "editorial": false,
+    "mode": "dialogue"
+  }
+]

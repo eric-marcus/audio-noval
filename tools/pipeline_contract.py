@@ -150,8 +150,9 @@ class Project:
         _bible, bible_sha = approved_bible(self)
         if bible_sha is not None and plan.get("bible_sha256") != bible_sha:
             raise ValueError("plan is not based on the currently approved Final Bible")
+        joint = "joint_writer" in plan
         from macro_bible import enabled, local_ref
-        if enabled(self) and plan.get("local_analysis") != local_ref(self, chapter):
+        if not joint and enabled(self) and plan.get("local_analysis") != local_ref(self, chapter):
             raise ValueError("plan local analysis changed or missing")
         raw, source = self.source(chapter)
         expected = {"project_id": self.id, "chapter_id": chapter["id"], "language": self.data["language"],
@@ -161,7 +162,7 @@ class Project:
                 raise ValueError(f"plan {key} does not match project/current source")
         from source_ingest import author_notices
         notices = author_notices(source)
-        if plan.get("nonspoken_source", []) != notices:
+        if not joint and plan.get("nonspoken_source", []) != notices:
             raise ValueError("plan nonspoken source coverage differs from exact author notices")
         title_line = chapter.get("source_title_line")
         if plan.get("source_title_line") != title_line:
@@ -190,20 +191,27 @@ class Project:
         from preproduction import analysis_path, load_chapter
         from director_semantic_review import required, validate_voices
         doc = None
-        if required(self, chapter) or analysis_path(self, "chapter", chapter["id"]).exists():
+        if joint:
+            if checkpoint_window is not None:raise ValueError("joint plan requires its full reviewed source scope")
+            from local_writer import validate_native
+            validate_native(self,chapter,plan)
+        if not joint and (required(self, chapter) or analysis_path(self, "chapter", chapter["id"]).exists()):
             # approved_bible already verified the exact input bytes, including the prefix.
             doc, _ = load_chapter(self, chapter, check_memory=bible_sha is None or self.data.get("preproduction", {}).get("basis") == "macro")
         if doc is not None:
             from source_ingest import validate_notice_scope
             validate_notice_scope(doc, notices)
-        if doc is not None or title_line is not None or notices:
+        if not joint and (doc is not None or title_line is not None or notices):
             from anonymous_voice import project_document,validate_scope
             if doc is not None:doc=project_document(self,chapter,doc)
             validate_scope(self,chapter,plan,checkpoint_window)
             validate_voices(doc if doc is not None else {"beats": []}, source, plan, self.aliases,
                             source_title_line=title_line, checkpoint_window=checkpoint_window)
         from source_ingest import spoken_source
-        source = spoken_source(source, title_line)
+        if joint:
+            from local_writer import spoken_source as joint_source
+            source=joint_source(self,chapter,plan)
+        else:source = spoken_source(source, title_line)
         from dialogue_particles import validate_dialogue
         validate_dialogue(plan, source, self.data.get("dialogue_particles", False))
         for speaker, voice in plan["voices"].items():
@@ -213,7 +221,7 @@ class Project:
             if voice["id"] != locked["id"]:
                 raise ValueError(f"voice differs from project: {speaker}")
         from voice_stages import bind
-        bind(self,chapter,plan,window=checkpoint_window,validate=True,doc=doc)
+        if not joint:bind(self,chapter,plan,window=checkpoint_window,validate=True,doc=doc)
 
     def envelope(self, body, chapter):
         raw, source = self.source(chapter)
@@ -230,7 +238,7 @@ class Project:
         if bible_sha:
             result["bible_sha256"] = bible_sha
         from macro_bible import enabled, local_ref
-        if enabled(self):
+        if enabled(self) and "joint_writer" not in body:
             result["local_analysis"] = local_ref(self, chapter)
         from source_ingest import guard, test_mode
         guard(self, chapter)

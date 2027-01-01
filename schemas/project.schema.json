@@ -8,6 +8,7 @@
   "oneOf": [{"required": ["voices"], "not": {"required": ["voice_catalog"]}},
             {"required": ["voice_catalog"], "not": {"anyOf": [{"required": ["voices"]}, {"required": ["aliases"]}]}}],
   "properties": {
+    "joint_writer":{"type":"object","additionalProperties":false,"required":["version","reviewers"],"properties":{"version":{"const":"joint/2"},"reviewers":{"type":"array","minItems":1,"maxItems":16,"uniqueItems":true,"items":{"type":"string","minLength":1}}}},
     "artistic_brief": {"type":"object","additionalProperties":false,"required":["path","sha256"],"properties":{"path":{"type":"string","minLength":1},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},
     "schema_version": {"const": "1.0"},
     "id": {"$ref": "#/$defs/id"},
