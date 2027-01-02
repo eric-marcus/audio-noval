@@ -3,6 +3,8 @@ import copy
 import json
 import math
 import shutil
+import struct
+import wave
 from datetime import datetime
 from pathlib import Path
 
@@ -47,6 +49,65 @@ def scope_ids(runs, old_runs, value):
     import fish_audiobook as fish
     combined = {r["id"]: r for r in [*old_runs, *runs]}
     return set(fish.match_runs(list(combined.values()), value.split(","))) if value else set()
+
+
+def seam_duration(assembly, frozen_manifest=None):
+    # Preserve the assembly of versions made before seam processing existed.
+    if frozen_manifest is not None:
+        return frozen_manifest.get("seam_fade", {}).get("milliseconds", 0)
+    ms = assembly.get("seam_fade_ms", 2)
+    if type(ms) not in (float, int) or not 0 <= ms <= 5:
+        raise ValueError("assembly.seam_fade_ms must be between 0 and 5")
+    return ms
+
+
+def smooth_joins(joined, parts, rate, ms):
+    """Apply raised-cosine half windows only to speech edges on the scratch mix."""
+    report = dict(milliseconds=ms, curve="half_cosine_v1", sample_rate=rate, edits=[])
+    if not ms or len(parts) < 2:
+        return report
+    # Use decoded frame counts, never the rounded run timeline or assumed WAV header size.
+    spans = []
+    cursor = 0
+    for path, silence in parts:
+        with wave.open(str(path), "rb") as src:
+            frames = src.getnframes()
+        if frames:
+            spans.append((cursor, frames, silence))
+            cursor += frames
+    width = max(2, round(rate * ms / 1000))
+    with joined.open("r+b") as stream, wave.open(stream, "rb") as audio:
+        if audio.getparams()[:4] != (1, 2, rate, cursor):
+            raise ValueError("unexpected PCM format or length in scratch mix")
+
+        def samples(start, count):
+            audio.setpos(start)
+            raw = audio.readframes(count)
+            return struct.unpack(f"<{count}h", raw), stream.tell() - len(raw)
+
+        for left, right in zip(spans, spans[1:]):
+            at = right[0]
+            if min(left[1], right[1]) < 2:
+                continue
+            (a, b, c, d), _ = samples(at - 2, 4)
+            # Ignore near-zero joins and ordinary continuing slopes between touching clips.
+            if abs(b-c) <= 32 or (not left[2] and not right[2] and
+                                  abs(b-c) <= 2 * max(abs(b-a), abs(d-c))):
+                continue
+            for incoming, (_, length, silence) in enumerate((left, right)):
+                count = min(width, length // 2)
+                if silence or count < 2:
+                    continue
+                start = at if incoming else at - count
+                block, offset = samples(start, count)
+                ramp = [0.5 - 0.5 * math.cos(math.pi * i / (count - 1)) for i in range(count)]
+                if not incoming:
+                    ramp.reverse()
+                stream.seek(offset)
+                stream.write(struct.pack(f"<{count}h", *(round(v*g) for v,g in zip(block,ramp))))
+                report["edits"].append(dict(start_frame=start, frames=count,
+                                            direction="in" if incoming else "out"))
+    return report
 
 
 def gap_before(previous, current, defaults):
@@ -175,6 +236,7 @@ def prepare(args):
         reused = [identity for identity in reused if identity not in timing_targets]
     allowed = scope_ids(runs, list(previous.values()), getattr(args, "scope", None))
     global_mix = bool(getattr(args, "global_remix", False))
+    seam_duration(cfg["assembly"])
     if old:
         if (set(changed) | set(removed)) - allowed:
             raise ValueError("changes outside explicit --scope: " + ", ".join(sorted((set(changed) | set(removed)) - allowed)))
@@ -394,10 +456,11 @@ def render(args):
         row["_trimmed"].unlink(missing_ok=True)
         if prev:
             gap_ms, boundary = gap_before(prev, row, cfg["assembly"]["gap_ms"])
-            if gap_ms not in gaps:
+            if gap_ms and gap_ms not in gaps:
                 gaps[gap_ms] = out / "scenes" / f".gap-{len(gaps)}.wav"
                 fish.make_silence(gaps[gap_ms], gap_ms, sr)
-            concat.append(gaps[gap_ms])
+            if gap_ms:
+                concat.append((gaps[gap_ms], True))
             clock += gap_ms / 1000
             if boundary:
                 row["applied_boundary_before"] = boundary
@@ -405,11 +468,12 @@ def render(args):
         row.update(output=str(clip.relative_to(out)), output_sha256=file_sha256(clip),
                    duration=round(duration, 3), start=round(clock, 3), end=round(clock + duration, 3))
         clock += duration
-        concat.append(clip)
+        concat.append((clip, False))
         prev = row
     listing, joined = out / ".concat.txt", out / ".joined.wav"
-    listing.write_text("".join(f"file '{p.resolve()}'\n" for p in concat))
+    listing.write_text("".join(f"file '{p.resolve()}'\n" for p, _ in concat))
     fish.ff(["-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(joined)])
+    fade = smooth_joins(joined, concat, sr, seam_duration(cfg["assembly"], old if frozen else None))
     measured = fish.measure_lufs(joined)
     if not measured or not all(math.isfinite(float(measured[k])) for k in ("input_i", "input_tp")):
         raise ValueError("cannot measure mix loudness/peak; candidate cannot be completed")
@@ -468,7 +532,7 @@ def render(args):
                 "plan_sha256": sha256(raw), "title": plan["title"], "summary": plan["summary"], "language": plan["language"],
                 "model": args.model, "config": cfg, "voice_map": voices, "speaker_gain_db": gains, "master_gain_db": master_gain,
                 "baseline": ref(old_path) if old_path else None, "impact": impact, "rework_status": "failed" if failures else "complete",
-                "failures": failures, "scenes": rows, "runs_total": len(rows),
+                "seam_fade": fade, "failures": failures, "scenes": rows, "runs_total": len(rows),
                 "runs_synthesized": sum(r["_needs_synth"] and r["rework_status"] == "complete" for r in runs),
                 "runs_from_cache": sum(r["cached"] for r in runs), "final_output": str(audio),
                 "audio_file": audio.name, "audio_sha256": file_sha256(audio), "master_sha256": file_sha256(master),
