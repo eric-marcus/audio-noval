@@ -840,7 +840,14 @@ def assess(project, chapter, run_dir, *, asr_command=None, gemini_seconds=0, foc
         raise ValueError('archived comparisons are local only')
     plan, run, binding, directory, audio = _binding(project, chapter, run_dir, archived=archived)
     rows = _run_context(plan, run)
-    if dots is not None:
+    routed = isinstance(dots,dict) and "roles" in dots
+    if routed:
+        from execution_control import CURRENT_BATCH
+        if (not CURRENT_BATCH.get() or archived or full_sha or gemini_seconds
+                or set(dots) != {"roles","seconds","audio_sha256"}
+                or dots["audio_sha256"] != binding["audio"]["sha256"]):
+            raise ValueError("invalid production listening scope")
+    elif dots is not None:
         if (archived or full_sha or gemini_seconds or not isinstance(dots, dict)
                 or set(dots) != {"audio_sha256", "seconds", "critical_scenes", "material_runs"}
                 or dots["audio_sha256"] != binding["audio"]["sha256"]
@@ -907,9 +914,9 @@ def _assess_mix(project, scope, audio, plan, run, rows, binding, asr_command, ge
                             "Give a reason and cite a run and time range for any targeted recommendation.")
     tiers = {"objective": objective, "asr": asr, "gemini": gemini}
     if dots is not None:
-        tiers["dots"] = screen
+        tiers["listening" if "roles" in dots else "dots"] = screen
         codex_review = dict(status="not_requested", mode="text_only",
-                            instructions="Use tiers.dots routes. Times are native scene bounds only. No approval.")
+                            instructions="Use scene routes. Times are native scene bounds only. No approval.")
     return {"schema_version": VERSION, **binding, "status": _status(issues), "issues": issues,
             "technical_status": "technical_candidate" if technical else "needs_review",
             "artistic_status": "pending",

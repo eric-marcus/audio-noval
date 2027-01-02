@@ -17,6 +17,8 @@ def add_options(args):
 
 
 def price(route):
+    if len(route) == 2 and all("/" in part for part in route):
+        return [price([part.partition("/")[0]]) for part in route]
     provider = "gemini" if route[0] == "s3-pro-free" else route[0]
     try:
         fee = provider_quote(provider)[0]

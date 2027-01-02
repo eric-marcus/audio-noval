@@ -800,6 +800,7 @@ def main(argv=None):
             cmd.add_argument("--chapter", required=True)
             cmd.add_argument("--run-dir", required=True)
         else:
+            cmd.add_argument("--listening-seconds", type=int)
             cmd.add_argument("--chapter", dest="members", action="append", required=True,
                              help="repeat for each chapter with a reviewed plan")
             cmd.add_argument("--max-model-calls", type=int, default=20)

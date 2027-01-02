@@ -86,6 +86,8 @@ def render(project, change, old, key):
     target = read_json(path)
     if file_sha256(path) != key or json_sha(target) != key:
         raise ValueError("invalid auto-production preview SHA")
+    if target.get("listening") != old.get("listening"):
+        raise ValueError("cannot transfer listening decisions across different review settings")
     if target.get("observe_extra_takes", False) != old.get("observe_extra_takes", False):
         raise ValueError("migration cannot change alternate listening authorization")
     if (target.get("extra_take_percent", 0) != old.get("extra_take_percent", 0)
@@ -139,7 +141,7 @@ def render(project, change, old, key):
         raise ValueError("migration cannot increase the retry policy")
     new_state = {"batch_sha256": key, "syntheses_reserved": 0, "gemini_seconds_reserved": 0,
                  "chapters": resume}
-    change["migration"] = {"batch": key, "route": ["s3-pro-free", target["gemini_model"]],
+    change["migration"] = {"batch": key, "route": target.get("route") or ["s3-pro-free", target["gemini_model"]],
                            "scopes": scopes, "contract": relative(project, path),
                            "resumed": sorted(set(resume) - set(carry)), "prior_redos": carry,
                            "snapshot_sha256": digest(new_state)}

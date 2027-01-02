@@ -21,6 +21,8 @@ ROUTES = {
     "benchmark": (0, "lab", "s3-pro-free"),
     "audition": (0, "casting", "s3-pro-free"), "worker": (0, "scheduler", "python"),
     "analysis": (2, "analyst", None), "script": (2, "writer", None), "patch": (2, "writer", None),
+    "daily": (3, "artistic-reviewer", None),
+    "expedited": (3, "artistic-reviewer", None),
     "dots": (3, "artistic-reviewer", "dots/dots3-note-prev"),
     "art": (3, "artistic-reviewer", GEMINI_MODEL),
     "relisten": (3, "artistic-reviewer", GEMINI_MODEL),
@@ -28,7 +30,7 @@ ROUTES = {
     "blind": (3, "casting-reviewer", "gpt-6.3-astra"),
     "auto-audition": (0, "casting", "s3-pro-free"),
     "auto-blind": (3, "casting-reviewer", None)}
-AUDIO = {"dots", "art", "relisten", "full", "blind", "auto-blind"}
+AUDIO = {"daily", "expedited", "dots", "art", "relisten", "full", "blind", "auto-blind"}
 
 
 class Paused(ValueError):
@@ -411,7 +413,7 @@ class Ledger:
         synth = stage in {"render", "audition", "benchmark", "auto-audition"}
         request = digest([stage, scope, target, request_id or task])
         amounts = dict(syntheses=amount if synth else 0, calls=int(tier >= 2),
-                       gemini_seconds=amount if stage in {"art", "relisten", "full", "auto-blind"} else 0, microusd=0)
+                       gemini_seconds=amount if stage in {"daily", "expedited", "art", "relisten", "full", "auto-blind"} else 0, microusd=0)
         if (fixed and model and model != fixed) or (not fixed and (not model or not model.partition("/")[0] or not model.partition("/")[2])):
             raise ValueError("model outside the assigned execution tier")
         unit = "seconds" if stage in AUDIO else "runs" if stage in {"render", "benchmark", "repair", "objective", "asr"} else "calls"
@@ -430,11 +432,12 @@ class Ledger:
             retry = None
             if stage == "auto-blind" and not cached:
                 retry = self.check_casting_queue(task, db)
-            if stage == "dots" and not cached:
+            if stage in {"dots","daily","expedited"} and not cached:
                 previous = db.execute("""SELECT status FROM events JOIN reservations ON event=id
-                    WHERE stage='dots' AND task=? ORDER BY id DESC LIMIT 1""", (task,)).fetchone()
-                if batch or (previous and previous[0] not in ("unsent", "retry")):
-                    raise Paused("standalone Dots requires reconciliation or cached evidence")
+                    WHERE stage IN ('dots','daily','expedited') AND task=? ORDER BY id DESC LIMIT 1""", (task,)).fetchone()
+                wrong_scope = bool(batch) if stage == "dots" else not batch
+                if wrong_scope or (previous and previous[0] not in ("unsent", "retry")):
+                    raise Paused("listening requires matching scope, reconciliation or cached evidence")
             if stage == "worker" and not cached:
                 self.terms(db, scope)
             if stage == "audition":
@@ -493,6 +496,8 @@ class Ledger:
                 if not reason and (provider or synth):
                     try:
                         self._admit(db, batch, request, provider, amounts, explicit_retry)
+                        if stage in {"daily","expedited"} and amounts["microusd"]:
+                            raise Paused("listening requires zero-cost authorization")
                         if retry and amounts["microusd"]:
                             raise Paused("503 replay requires a zero-cost provider quote")
                     except Paused as exc:
@@ -621,7 +626,7 @@ def report(project, result):
         lines.append(f"| {row['stage']} | {row['model']} | " + " | ".join(
             "未知" if value is None else str(value) for value in amounts) + " |")
     for batch, used in summary["batches"].items():
-        lines.append(f"\n批次 {batch} 已占用合成 {used['syntheses']} 次，Gemini {used['gemini_seconds']:g} 秒，"
+        lines.append(f"\n批次 {batch} 已占用合成 {used['syntheses']} 次，听审 {used['gemini_seconds']:g} 秒，"
                      f"模型 {used['calls']} 次，供应商预算 {used['microusd']} 微美元。")
     path = ledger.path.with_name("cost-report.md")
     atomic_write(path, ("\n".join(lines) + "\n").encode())

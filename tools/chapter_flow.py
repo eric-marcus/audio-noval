@@ -19,6 +19,7 @@ def options(cmd):
     cmd.add_argument("--chunk-chars", type=int, default=8000)
     cmd.add_argument("--task-id", help="existing auto-production contract SHA")
     cmd.add_argument("--approved-batch-sha256", help="explicit approval required for resume")
+    cmd.add_argument("--listening-seconds", type=int)
     cmd.add_argument("--asr-command", help="trusted local ASR argv JSON, repeat on resume")
     for key in ("max-syntheses", "max-redos", "gemini-seconds", "max-model-calls", "max-provider-microusd"):
         cmd.add_argument("--" + key, type=int)
@@ -153,7 +154,7 @@ def load_task(project, args, metrics):
     if file_sha256(path) != key:
         raise ValueError("task contract changed")
     contract = read_json(path)
-    if args.members or any(getattr(args, k) is not None for k in (*LIMITS, "max_redos")):
+    if args.members or args.listening_seconds is not None or any(getattr(args, k) is not None for k in (*LIMITS, "max_redos")):
         raise ValueError("task scope and ceilings are fixed")
     args.members = [row["chapter_id"] for row in contract["chapters"]]
     args.max_redos = contract["max_redos"]
@@ -259,6 +260,8 @@ def flow(project, args, result):
     for field in (*LIMITS, "max_redos"):
         if getattr(args, field) is None:
             setattr(args, field, 0)
+    from quality_routes import production_config
+    production_config(args)
     asr = json.loads(args.asr_command) if args.asr_command else None
     validate_command(asr)
     progress = m.get("progress", {})
@@ -300,12 +303,14 @@ def flow(project, args, result):
         m["next"] = "prepare" if args.action == "status" and not contract else "approve_or_resume"
         if not asr:
             m["next"] = "configure_local_asr"
+        elif current.get("listening") and (not m["ceilings"]["gemini_seconds"] or not m["ceilings"]["calls"]):
+            m["next"] = "review_budget"
         elif m["estimated_syntheses"] > m["ceilings"]["syntheses"] - m.get("used", {}).get("syntheses", 0):
             m["next"] = "review_budget"
         return
     if not asr:
         raise ValueError("configure local ASR before production")
-    if m["ceilings"]["gemini_seconds"]:
+    if m["ceilings"]["gemini_seconds"] and not current.get("listening"):
         m["next"] = "verify_quota"
         check_quota()
         fee, _remaining, _stamp = provider_quote("gemini")

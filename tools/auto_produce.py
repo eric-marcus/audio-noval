@@ -79,6 +79,13 @@ def preview(project, args, asr, result):
                 "config_sha256": file_sha256(local_path(project.root, config)) if config else None,
                 "max_syntheses": args.max_syntheses, "max_redos": args.max_redos,
                 "gemini_model": gemini_audio.MODEL, "gemini_seconds": args.gemini_seconds, "asr_argv_sha256": digest(asr), "chapters": []}
+    if getattr(args, "listening", None):
+        if not adapter:
+            raise ValueError("production listening requires a fingerprinted local ASR adapter")
+        contract.update(version=4, listening=args.listening, gemini_model=None,
+                        route=[args.listening[r]["provider"] + "/" + args.listening[r]["model"]
+                               for r in ("daily", "expedited")])
+        result["metrics"]["listening"] = args.listening
     if getattr(args, "observe_extra_takes", False):
         if not extra_percent or not args.gemini_seconds:
             raise ValueError("--observe-extra-takes needs approved extra takes and Gemini seconds")
@@ -92,6 +99,11 @@ def preview(project, args, asr, result):
         guard(project, chapter, "render")
         path = project.plan_path(chapter)
         plan_sha = file_sha256(path)
+        if contract.get("listening"):
+            scenes = read_json(path)["scenes"]
+            nominated = contract["listening"]["critical_scenes"].get(identity, [])
+            if set(nominated) - {scene["id"] for scene in scenes}:
+                raise ValueError("unknown critical scene in listening policy")
         dry = render(project, chapter, plan_sha, persist=not getattr(args, "read_only_preview", False))
         metrics = dry["metrics"]
         # Cache availability changes during a job. Bind actual requests, not cache hit counts.
@@ -198,8 +210,20 @@ class Production:
                 # The render was persisted before ASR or any metered assessment.
                 attempt = history[-1]
                 remaining = self.policy["gemini_seconds"] - self.state["gemini_seconds_reserved"]
-                report, ref = evaluate(project, chapter, local_path(project.root, attempt["directory"]),
-                                       self.asr, remaining, None)
+                directory = local_path(project.root, attempt["directory"])
+                if self.policy.get("listening"):
+                    if not (adapter := identify_adapter(self.asr)) or adapter[0] != self.policy["asr_adapter"]:
+                        raise ValueError("local ASR assets changed since approval")
+                    policy = dict(roles=self.policy["listening"], seconds=max(0, remaining),
+                                  audio_sha256=read_json(directory / "manifest.json")["audio_sha256"])
+                    report, ref = evaluate(project, chapter, directory, self.asr, 0, dots=policy)
+                    screen = report["tiers"]["listening"]
+                    if screen.get("paused"):
+                        job.update(last_error=ref)
+                        self.save()
+                        raise Paused("listening: " + screen["paused"])
+                else:
+                    report, ref = evaluate(project, chapter, directory, self.asr, remaining, None)
                 if report.get("tiers", {}).get("gemini", {}).get("paused"):
                     job.update(last_error=ref)
                     self.save()
@@ -458,6 +482,9 @@ class Production:
 
 
 def operate(project, chapter, args, result):
+    if args.command != "machine-qc":
+        from quality_routes import production_config
+        production_config(args)
     asr = json.loads(args.asr_command) if args.asr_command is not None else None
     if args.asr_command is not None and asr is None:
         raise ValueError("--asr-command must be a JSON array")
@@ -497,6 +524,9 @@ def operate(project, chapter, args, result):
         return
     if args.approved_batch_sha256 != key:
         raise ValueError("batch SHA mismatch; review the current plans, requests and budgets")
+    if contract.get("listening") and not (folder / "progress.json").exists() and (
+            not contract["gemini_seconds"] or not contract["ceilings"]["calls"]):
+        raise Paused("configure listening seconds and model call authorization before approving")
     production = Production(project, contract, key, folder, asr)
     production.save()
     result["artifacts"]["progress"] = relative(project, production.path)
@@ -530,6 +560,9 @@ def operate(project, chapter, args, result):
     result["metrics"]["chapters"] = summaries
     for name, summary in summaries.items():
         job = production.state["chapters"][name]
+        if contract.get("listening"):
+            summary["evidence"] = job["evidence"]
+            result["metrics"]["listening_seconds_reserved"] = production.state["gemini_seconds_reserved"]
         pending = False
         if extras := job.get("extra_takes"):
             summary["extra_takes"] = {pivot: {key: entry[key] for key in ("status", "packet", "observation") if key in entry}

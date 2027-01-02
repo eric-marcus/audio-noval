@@ -111,11 +111,14 @@ def scene_screen(project, scope, policy, audio, plan, rows, local, work, issues,
     import audio_measurements
     import dots_audio
 
-    tier = dict(model=dots_audio.MODEL, policy=policy, timing="native_scene_bounds_only",
-                budget_seconds=policy["seconds"], charged_seconds=0,
-                coverage=[], astra_queue=[], status="blocked")
+    roles = policy.get("roles")
+    tier = dict(policy=policy, timing="native_scene_bounds_only", budget_seconds=policy["seconds"],
+                charged_seconds=0, coverage=[], status="blocked")
+    if not roles:
+        tier.update(model=dots_audio.MODEL, astra_queue=[])
     if not ready:
         return tier
+    previous = {}
     for scene in plan["scenes"]:
         sid = scene["id"]
         members = [r for r in rows if r["scene"] == sid]
@@ -126,13 +129,27 @@ def scene_screen(project, scope, policy, audio, plan, rows, local, work, issues,
         entry = dict(scene_id=sid, run_ids=ids, start=start, end=end,
                      local_codes=sorted({r["code"] for r in local if r["run_id"] in [None, *ids]}))
         reasons = []
-        if sid in policy["critical_scenes"] or arc.get("beat") == "climax":
+        nominated = roles.get("critical_scenes", {}).get(scope, []) if roles else policy["critical_scenes"]
+        if sid in nominated or arc.get("beat") == "climax":
             reasons.append("critical_scene")
-        if set(ids).intersection(policy["material_runs"]):
+        if set(ids).intersection(policy.get("material_runs", [])):
             reasons.append("material_risk")
-        if reasons:
+        if roles:
+            entry["receipts"] = []
+            for seg in scene["segments"]:
+                speaker = seg["speaker"]
+                stage = (seg.get("voice_presentation"), seg.get("voice_id"))
+                if speaker in roles["critical_speakers"] and speaker not in previous:
+                    reasons.append("critical_speaker")
+                if speaker in previous and previous[speaker] != stage:
+                    reasons.append("presentation_change")
+                previous[speaker] = stage
+            if ("asr_mismatch" in entry["local_codes"] and
+                    set(entry["local_codes"]) & {"long_pause","relative_speech_rate","level_step"}):
+                reasons.append("combined_local_risk")
+        if reasons and not roles:
             entry["status"] = "direct_review"
-        elif end - start > 60:
+        elif end - start > (roles["max_scene_seconds"] if roles else 60):
             entry["status"] = "context_limit"
         elif tier.get("paused"):
             entry["status"] = "pending"
@@ -144,26 +161,112 @@ def scene_screen(project, scope, policy, audio, plan, rows, local, work, issues,
                 entry["status"] = "extraction_hold"
             else:
                 context = dict(id=sid, lines=[s["text"] for s in scene["segments"]], intent=arc)
-                entry.update(dots_audio.listen(project, scope, context, clip, seconds,
-                                               policy["seconds"] - tier["charged_seconds"]))
-                tier["charged_seconds"] += entry["charged_seconds"]
-            if entry["status"] != "observed":
-                tier["paused"] = entry["status"]
-            elif entry["observation"]["verdict"] == "major":
-                reasons.append("major_defect")
-        if reasons:
+                if roles:
+                    context["speakers"] = [s["speaker"] for s in scene["segments"]]
+                sequence = ["dots"]
+                if roles:
+                    sequence = ["expedited"] if reasons else ["daily", "expedited"]
+                for role in sequence:
+                    receipt = dots_audio.listen(project, scope, context, clip, seconds,
+                        policy["seconds"] - tier["charged_seconds"], role=role,
+                        route=roles[role] if roles else None)
+                    tier["charged_seconds"] += receipt["charged_seconds"]
+                    entry["status"] = receipt["status"]
+                    if roles:
+                        entry["receipts"].append(receipt)
+                    else:
+                        entry.update(receipt)
+                    if receipt["status"] != "observed":
+                        tier["paused"] = receipt["status"]
+                        break
+                    verdict = receipt["observation"]["verdict"]
+                    if verdict == "major":
+                        reasons.append("major_defect")
+                    if role == "daily" and verdict in ("major","uncertain"):
+                        reasons.append("daily_" + verdict)
+                        continue
+                    break
+        if reasons and not roles:
             tier["astra_queue"].append(dict(scene_id=sid, run_ids=ids, start=start, end=end, reasons=reasons))
             route = "astra"
         elif entry["status"] != "observed":
             route = "hold"
-        elif entry["local_codes"] or entry["observation"]["verdict"] != "clear":
+        elif entry["local_codes"] or verdict != "clear" or "major_defect" in reasons:
             route = "verify_evidence"
         else:
             route = "routine"
         entry["route"] = route
+        entry["reasons"] = sorted(set(reasons))
         tier["coverage"].append(entry)
         if route != "routine":
-            issues.append(dict(tier="dots", severity="review", code=route, reason=entry["status"],
-                               run_id=ids[0], start=start, end=end, retryable=False))
+            issues.append(dict(tier="listening" if roles else "dots", severity="review", code=route,
+                               reason=entry["status"], run_id=ids[0], start=start, end=end, retryable=False))
     tier["status"] = "review" if any(e["route"] != "routine" for e in tier["coverage"]) else "pass"
     return tier
+
+
+def production_config(args):
+    """Resolve trusted installation settings once per CLI invocation, outside signed book data."""
+    import json
+    import os
+    import re
+    import sys
+    from pathlib import Path
+    import local_asr
+    from pipeline_contract import read_json, file_sha256
+
+    if hasattr(args, "listening"):
+        return
+    args.listening = None
+    path = os.getenv("AUDIOBOOK_QUALITY_FILE")
+    if not path:
+        if getattr(args, "listening_seconds", None) is not None:
+            raise ValueError("configure AUDIOBOOK_QUALITY_FILE before allocating listening seconds")
+        return
+    cfg = read_json(Path(path))
+    scenes = cfg.pop("critical_scenes", {}) if isinstance(cfg,dict) else {}
+    if not isinstance(scenes, dict) or any(not isinstance(ids, list) or any(
+            not isinstance(s, str) or not s.strip() for s in ids) for ids in scenes.values()):
+        raise ValueError("expected chapter to scene ID lists")
+    maximum = cfg.pop("max_scene_seconds", 60) if isinstance(cfg,dict) else None
+    if type(maximum) is not int or not 1 <= maximum <= 600:
+        raise ValueError("set a supported complete scene limit in seconds (1..600)")
+    if (not isinstance(cfg, dict) or set(cfg) != {"version","tinyasr","daily","expedited","critical_speakers"}
+            or cfg["version"] != 1 or not isinstance(cfg["critical_speakers"], list)
+            or any(not isinstance(k,str) or not k.strip() for k in cfg["critical_speakers"])):
+        raise ValueError("invalid listening configuration")
+    if getattr(args, "observe_extra_takes", False) or getattr(args, "extra_take_percent", 0):
+        raise ValueError("alternate-take observation uses the legacy contract")
+    if args.gemini_seconds and not getattr(args, "task_id", None):
+        raise ValueError("use --listening-seconds for configured review roles")
+    if getattr(args, "listening_seconds", None) is not None:
+        args.gemini_seconds = args.listening_seconds
+    for role in ("daily", "expedited"):
+        route = cfg[role]
+        if (not isinstance(route,dict) or route.get("audio_artistic") is not True
+                or any(not isinstance(route.get(k),str) or not re.fullmatch(r"[A-Za-z0-9_.-]+",route[k])
+                       for k in ("provider","model"))):
+            raise ValueError("each listening role needs an authorized audio-artistic model")
+        keys = {"transport","provider","model","audio_artistic"}
+        if route.get("transport") == "worker" and set(route) == keys | {"executable"}:
+            exe = Path(route["executable"])
+            if not exe.is_absolute() or not exe.is_file() or not os.access(exe,os.X_OK):
+                raise ValueError("trusted listening worker unavailable")
+            route["sha256"] = file_sha256(exe)
+        else:
+            import dots_audio
+            if (set(route) != keys or route["transport"] != "dots" or
+                    (route["provider"],route["model"]) != ("dots", dots_audio.MODEL)):
+                raise ValueError("unsupported audio transport binding")
+    if all(cfg["daily"][k] == cfg["expedited"][k] for k in ("provider","model")):
+        raise ValueError("independent escalation requires a different audio model")
+    tiny = cfg.pop("tinyasr")
+    if not isinstance(tiny,dict) or set(tiny) != {"binary","model","vad"} or any(
+            not isinstance(p,str) or not Path(p).is_absolute() for p in tiny.values()):
+        raise ValueError("configure absolute TinyASR asset paths")
+    if args.asr_command is None:
+        args.asr_command = json.dumps([sys.executable, local_asr.__file__, "--engine","tinyasr",
+            "--language","zh","--binary",tiny["binary"],"--model",tiny["model"],"--vad",tiny["vad"],"{audio}"])
+    cfg["critical_scenes"] = scenes
+    cfg["max_scene_seconds"] = maximum
+    args.listening = cfg
